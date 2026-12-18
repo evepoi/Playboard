@@ -474,7 +474,7 @@ const catalog = [
 ]
 const upgradeSeconds = [300,900,1800,3600,7200,10800,14400,21600,40200]
 const state = ref({level:0, next:600, tick:0, serial:0, missions:[]})
-const missions = computed(()=>state.value.missions)
+const missions = computed(()=>[...state.value.missions].sort((a,b)=>a.end-b.end || a.id-b.id))
 let timer, db, last, ready=false
 const interval = ()=>600-state.value.level*10
 function save(){
