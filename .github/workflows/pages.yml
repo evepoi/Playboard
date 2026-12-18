@@ -48,6 +48,18 @@ jobs:
           name: github-pages-${{ github.run_attempt }}
       - name: Allow time for artifact registration
         run: sleep 8
+      - name: Clear failed legacy Pages deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deployment=949adc55bdb664c6e9ffae978f8840187314edb7
+          endpoint="repos/$GITHUB_REPOSITORY/pages/deployments/$deployment"
+          if gh api --method POST "$endpoint/cancel"; then
+            echo "Legacy deployment cancellation requested"
+            sleep 15
+          else
+            echo "::warning::Legacy deployment cancellation unavailable; proceeding with normal deployment"
+          fi
       - name: Deploy to GitHub Pages
         id: deployment
         continue-on-error: true
