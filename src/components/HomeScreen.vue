@@ -74,6 +74,14 @@ function install() {
   }, 120)
 }
 onUnmounted(() => clearInterval(task))
+const engines = [
+  { name: '이야기 엔진', version: '2026.12.18', status: '개발 중', kind: 'engine', symbol: 'book' },
+  { name: '경영 엔진', version: null, status: '개발 예정', symbol: 'chart' },
+  { name: '시뮬레이션 엔진', version: null, status: '개발 예정', symbol: 'cube' },
+  { name: '커스텀 엔진', version: null, status: '개발 예정', symbol: 'blocks' },
+]
+const sortedEngines = computed(() => [...engines].sort((a,b) =>
+  Number(!a.version) - Number(!b.version) || a.name.localeCompare(b.name, 'ko')))
 const phases = [
   [
     "엔진 스토어",
@@ -203,24 +211,19 @@ const phases = [
         </div>
         <div class="inner" :class="{ 'road-inner': page === 'road' }">
           <template v-if="page === 'store'">
-            <div class="item">
-              <AppIcon kind="engine" />
-              <div>
-                <strong>이야기 엔진</strong>
-                <div class="sub">선택형 스토리</div>
+            <div v-for="(engine, index) in sortedEngines" :key="engine.name" class="store-card" :class="{ unreleased: !engine.version, boundary: index > 0 && !engine.version && sortedEngines[index-1].version }">
+              <AppIcon v-if="engine.kind" :kind="engine.kind" />
+              <div v-else class="store-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path v-if="engine.symbol === 'chart'" d="M4 19V5M4 19H20M8 15V11M13 15V7M18 15V4"/>
+                  <path v-else-if="engine.symbol === 'cube'" d="M12 3L21 8V16L12 21L3 16V8ZM3 8L12 13L21 8M12 13V21"/>
+                  <path v-else d="M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z"/>
+                </svg>
               </div>
-              <button class="install" @click="install" :disabled="!!progress">
-                {{ installed ? '열기' : progress ? progress + '%' : '설치' }}
-              </button>
+              <div class="store-info"><strong>{{ engine.name }}</strong><small>{{ engine.status }}</small></div>
+              <span class="store-version">{{ engine.version || '미출시' }}</span>
+              <svg class="store-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5L16 12L9 19" fill="none" stroke="currentColor" stroke-width="2"/></svg>
             </div>
-            <p>달빛 정거장에서 시작하는 이야기를 선택에 따라 이어가세요.</p>
-            <p class="sub">
-              {{
-                installed
-                  ? '홈 화면에 이야기 엔진이 추가됐어요.'
-                  : '미리보기에서는 이 기기에 포함된 엔진을 홈 화면에 추가해요.'
-              }}
-            </p>
           </template>
           <template v-if="page === 'road'">
             <div class="road-count">{{ phases.length }}개 개발 항목</div>
@@ -281,4 +284,14 @@ const phases = [
 .road-number, .road-status { font-size: .75em; color: #b5b2cc; white-space: nowrap; }
 .next .road-status { color: #c9c5ff; }
 .road-description { color: #c2bedc; font-size: .85em; line-height: 1.5; margin-top: .45em; overflow-wrap: anywhere; }
+.store-card { display:flex; align-items:center; gap:.65em; box-sizing:border-box; width:100%; padding:.8em; margin-bottom:.55em; border-radius:.85em; background:#ffffff0d; border:1px solid #ffffff12; }
+.store-card.boundary { margin-top:1.25em; }
+.store-card > :first-child { width:2.7em; height:2.7em; flex:none; }
+.store-icon { display:grid; place-items:center; border-radius:.65em; background:#343548; color:#b5b2cc; }
+.store-icon svg { width:60%; height:60%; }
+.store-info { flex:1; min-width:0; display:flex; flex-direction:column; gap:.3em; }
+.store-info strong { font-size:.95em; }
+.store-info small, .store-version { color:#b5b2cc; font-size:.75em; }
+.store-version { white-space:nowrap; }
+.store-chevron { width:.8em; height:.8em; color:#9996af; flex:none; }
 </style>
