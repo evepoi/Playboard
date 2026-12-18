@@ -25,22 +25,23 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Prepare static site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Build Playboard
+        env:
+          VITE_BUILD_REVISION: ${{ github.sha }}
         run: |
-          test -s index.html
-          mkdir -p _site
-          cp index.html manifest.webmanifest _site/
-          cp -R icons _site/
-          printf '%s\n' "$GITHUB_SHA" > _site/revision.txt
-          sed -i "s/BUILD_REVISION/$GITHUB_SHA/" _site/index.html
-          grep -Fq "playboard-revision\" content=\"$GITHUB_SHA" _site/index.html
-          version=$(TZ=Asia/Seoul date +%Y.%m.%d)
-          sed -i "s|<small data-version>[^<]*</small>|<small data-version>$version</small>|" _site/index.html
-          grep -Fq "<small data-version>$version</small>" _site/index.html
+          npm run build
+          test "$(cat dist/revision.txt)" = "$GITHUB_SHA"
+          grep -Fq "<meta name=\"playboard-revision\" content=\"$GITHUB_SHA\">" dist/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: _site
+          path: dist
           name: github-pages-${{ github.run_attempt }}
       - name: Allow time for artifact registration
         run: sleep 8
