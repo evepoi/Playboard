@@ -31,6 +31,9 @@ jobs:
           mkdir -p _site
           cp index.html manifest.webmanifest _site/
           cp -R icons _site/
+          printf '%s\n' "$GITHUB_SHA" > _site/revision.txt
+          sed -i "s/BUILD_REVISION/$GITHUB_SHA/" _site/index.html
+          grep -Fq "playboard-revision\" content=\"$GITHUB_SHA" _site/index.html
           version=$(TZ=Asia/Seoul date +%Y.%m.%d)
           sed -i "s|<small data-version>[^<]*</small>|<small data-version>$version</small>|" _site/index.html
           grep -Fq "<small data-version>$version</small>" _site/index.html
