@@ -31,6 +31,9 @@ jobs:
           mkdir -p _site
           cp index.html manifest.webmanifest _site/
           cp -R icons _site/
+          version=$(TZ=Asia/Seoul date +%Y.%m.%d)
+          sed -i "s|<small data-version>[^<]*</small>|<small data-version>$version</small>|" _site/index.html
+          grep -Fq "<small data-version>$version</small>" _site/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

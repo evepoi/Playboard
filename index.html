@@ -8,8 +8,11 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./icons/playboard-180.png">
 <title>Playboard</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#09091b;color:#fff8ef;font:16px system-ui,sans-serif}main{position:relative;isolation:isolate;max-width:520px;height:100vh;height:100dvh;min-height:510px;margin:auto;overflow:hidden;background:#100e27}canvas{position:absolute;width:100%;height:100%;image-rendering:pixelated;z-index:-2}button,input{font:inherit;color:inherit;border:0;border-radius:16px;padding:15px;min-height:50px}button{cursor:pointer;font-weight:700;touch-action:manipulation;transition:transform .15s;background:#ffffff12;-webkit-tap-highlight-color:transparent}button:active{transform:scale(.96)}button:focus-visible,input:focus-visible{outline:3px solid #ffe599}
-header{position:absolute;top:calc(env(safe-area-inset-top) + 16px);left:6%;right:6%;display:flex;justify-content:space-between;align-items:center}header button{border-radius:50%;padding:0;width:44px;min-height:44px;display:grid;place-items:center;border:1px solid #ffffff29}svg{width:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+*{box-sizing:border-box}body{margin:0;background:#09091b;color:#fff8ef;font:16px system-ui,sans-serif}main{position:relative;isolation:isolate;max-width:520px;height:100vh;height:100dvh;min-height:510px;margin:auto;overflow:hidden;background:
+  radial-gradient(ellipse 94% 52% at 100% 45%,#9a50804d,transparent),
+  radial-gradient(ellipse 105% 60% at 0 33%,#6349c064,transparent),
+  linear-gradient(165deg,#10102b,#2a1b50 46%,#100e27 89%)}button,input{font:inherit;color:inherit;border:0;border-radius:16px;padding:15px;min-height:50px}button{cursor:pointer;font-weight:700;touch-action:manipulation;transition:transform .15s;background:#ffffff12;-webkit-tap-highlight-color:transparent}button:active{transform:scale(.96)}button:focus-visible,input:focus-visible{outline:3px solid #ffe599}
+header{position:absolute;top:calc(env(safe-area-inset-top) + 16px);left:6%;right:6%;display:flex;justify-content:flex-end;align-items:center}header button{border-radius:50%;padding:0;width:44px;min-height:44px;display:grid;place-items:center;border:1px solid #ffffff29}svg{width:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 h1{margin:0;position:absolute;top:17%;width:100%;animation:rise .7s both}h1 svg{width:86%;display:block;margin:auto;stroke:none;fill:#fff6dc;filter:drop-shadow(0 4px #ff9672) drop-shadow(0 5px #432660)}h1 span{display:block;text-align:center;font-size:13px;letter-spacing:7px;margin:19px 0 0 7px;color:#ffeadf}
 footer{position:absolute;bottom:calc(4% + env(safe-area-inset-bottom));width:78%;left:11%;text-align:center;animation:rise .65s .2s both}.primary{background:linear-gradient(#ffdf92,#ffb565);box-shadow:inset 0 2px #fff4bf,0 4px #cd674c,0 7px 24px #ff996622;color:#391d38;width:100%;font-size:18px;display:flex;justify-content:center;align-items:center;gap:12px}.triangle{border:7px solid transparent;border-left:11px solid;border-right:0}small{font:11px monospace;display:block;letter-spacing:2px;color:#b6accb;margin-top:23px}.plain{background:none;font-size:14px;margin-top:6px}
 .panel{position:absolute;bottom:0;left:0;width:100%;padding:26px 7% calc(28px + env(safe-area-inset-bottom));background:#15122df7;border-radius:28px 28px 0 0;border-top:1px solid #ffffff38;animation:rise .3s both;max-height:90%;overflow:auto;box-shadow:0 -20px 70px #100e2740}.panel button,.panel input{width:100%;margin-top:11px}.panel button:not(.primary){font-size:15px}input{background:#090922;border:1px solid #504675}h2{font-size:23px;margin:0 0 12px}p{line-height:1.7;word-break:keep-all;margin:8px 0;color:#eee9fb}b{color:#ffd18c;font-size:13px}button:disabled{opacity:.5;cursor:default}
@@ -23,15 +26,20 @@ footer{position:absolute;bottom:calc(4% + env(safe-area-inset-bottom));width:78%
   footer,.panel { max-width:480px; left:50%; translate:-50% 0 }
   .panel { padding-inline:min(7%,32px); max-height:calc(100% - 70px - env(safe-area-inset-top)) }
 }
+@media (max-height:510px) and (orientation:landscape) {
+  main { min-height:0; max-width:none }
+  main h1 { top:31%; width:50% }
+  main h1 svg { max-width:320px }
+  main footer { width:38%; left:56%; bottom:50%; translate:0 50% }
+  main .panel { max-height:calc(100% - 68px - env(safe-area-inset-top)) }
+}
 </style>
 <main id="app">
-<canvas width="200" height="420" aria-hidden="true"></canvas>
-<header><button @click="audio" :aria-label="sound?'소리 끄기':'소리 켜기'" :aria-pressed="sound"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path :d="sound?'M16 8q4 4 0 8M19 5q7 7 0 14':'M16 10l5 5m0-5-5 5'"/></svg></button>
-<button @click="page==='home'?go('info'):go('home')" :aria-label="page==='home'?'앱 정보':'홈으로'"><svg viewBox="0 0 24 24"><g v-if="page==='home'"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.3"/></g><path v-else d="M5 5l14 14M5 19L19 5"/></svg></button></header>
+<header v-if="page!=='home'"><button @click="go('home')" aria-label="홈으로"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M5 19L19 5"/></svg></button></header>
 <template v-if="page==='home'"><h1 aria-label="Playboard"><svg viewBox="0 0 55 10"><path :d="logo"/></svg><span>플레이보드</span></h1>
-<footer><button class="primary" @click="go(save?'story':'new')"><i class="triangle"></i>{{save?'이어하기':'시작하기'}}</button><button v-if="save" class="plain" @click="go('new')">새로 시작</button><small v-else>v0.1.0</small></footer></template>
+<footer><button class="primary" @click="go(save?'story':'new')"><i class="triangle"></i>{{save?'이어하기':'시작하기'}}</button><button v-if="save" class="plain" @click="go('new')">새로 시작</button><small data-version>2026.12.18</small></footer></template>
 <section v-else class="panel" :key="page">
-<template v-if="page==='info'"><h2>Playboard</h2><p>달빛을 따라 숲을 건너는 짧은 이야기예요. 선택에 따라 다른 결말이 기다려요.</p><p>{{persist?'진행 상황은 이 브라우저에 저장돼요.':'이 화면에서는 닫기 전까지만 이어갈 수 있어요.'}}</p><button @click="go('home')">닫기</button></template>
+
 <form v-if="page==='new'" @submit.prevent="start"><h2><label for="name">어떤 이름으로 떠날까요?</label></h2><b v-if="save">시작하면 이전 기록을 덮어써요.</b><input id="name" v-model="name" autocomplete="off" placeholder="이름 입력" maxlength="12" required><button class="primary" :disabled="!name.trim()">이야기 시작</button></form>
 <template v-if="page==='story'"><b>달빛 정거장 · {{save.name}}</b><p aria-live="polite">{{story[save.step][0]}}</p><button v-for="[label,next] in story[save.step].slice(1)" @click="advance(next)">{{label}}</button><button v-if="save.step>2" class="primary" @click="advance(0)">다른 길 가보기</button><p v-if="!persist">이 화면을 닫으면 기록이 사라져요.</p></template>
 </section></main>
@@ -53,37 +61,9 @@ const story=[
 ['눈을 뜨자 어제의 역이었다. 떠나가는 기차 창가에 내가 앉아 손을 흔들고 있었다.'],
 ['자정이 되자 호수 위에 빛의 철길이 놓였다. 내일로 가는 첫 기차가 내 앞에 멈췄다.']]
 const glyphs=['11110 10001 10001 11110 10000 10000 10000','11100 00100 00100 00100 00100 00100 01110','00000 00000 01110 00001 01111 10001 01111','00000 00000 10001 10001 10001 10001 01111 00001 01110','10000 10000 11110 10001 10001 10001 11110','00000 00000 01110 10001 10001 10001 01110',2,'00000 00000 10110 11001 10000 10000 10000','00001 00001 01111 10001 10001 10001 01111']
-let logo='',ctx;glyphs.forEach((g,i)=>(g===2?glyphs[2]:g).split(' ').forEach((row,y)=>[...row].forEach((p,x)=>{if(p==='1')logo+='M'+(i*6+x+1)+' '+y+'h1v1h-1z'})))
+let logo='';glyphs.forEach((g,i)=>(g===2?glyphs[2]:g).split(' ').forEach((row,y)=>[...row].forEach((p,x)=>{if(p==='1')logo+='M'+(i*6+x+1)+' '+y+'h1v1h-1z'})))
 const key='playboard.demo.1'
-Vue.createApp({data:()=>({page:'home',sound:false,name:'',save:null,persist:true,logo,story}),mounted(){try{let s=JSON.parse(localStorage.getItem(key));if(s&&typeof s.name==='string'&&Number.isInteger(s.step)&&story[s.step])this.save=s}catch{this.persist=false}draw(this.$el.parentNode.querySelector('canvas'))},methods:{
-tone(){if(!this.sound)return;try{ctx??=new AudioContext();ctx.resume();let o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=660;g.gain.value=.06;g.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.32);o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+.34)}catch{this.sound=false}},
-audio(){this.sound=!this.sound;this.tone()},go(p){this.tone();this.page=p;if(p==='new')this.name=''},start(){if(!this.name.trim())return;this.save={name:this.name.trim()};this.page='story';this.advance(0)},advance(step){this.tone();this.save.step=step;try{localStorage.setItem(key,JSON.stringify(this.save))}catch{this.persist=false}}
+Vue.createApp({data:()=>({page:'home',name:'',save:null,persist:true,logo,story}),mounted(){try{let s=JSON.parse(localStorage.getItem(key));if(s&&typeof s.name==='string'&&Number.isInteger(s.step)&&story[s.step])this.save=s}catch{this.persist=false}},methods:{
+go(p){this.page=p;if(p==='new')this.name=''},start(){if(!this.name.trim())return;this.save={name:this.name.trim()};this.page='story';this.advance(0)},advance(step){this.save.step=step;try{localStorage.setItem(key,JSON.stringify(this.save))}catch{this.persist=false}}
 }}).mount('#app')
-function draw(canvas){
-const c=canvas.getContext('2d'),r=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(Math.floor(x),Math.floor(y),w,h)}
-let seed=78;const rand=()=> (seed=seed*16807%2147483647)/2147483647
-function grad(y,h,colors){const g=c.createLinearGradient(0,y,0,y+h);colors.forEach((v,i)=>g.addColorStop(i/(colors.length-1),v));r(0,y,200,h,g)}
-grad(0,240,['#0e112e','#29215a','#6844a2','#cc6ca2','#ffb785'])
-for(let i=0;i<190;i++){let x=rand()*200,y=rand()*188;r(x,y,1,1,'#ffe9d699');if(i%16===0){r(x-1,y,3,1,'#fffbc5');r(x,y-2,1,5,'#fffbc5')}}
-const glow=c.createRadialGradient(130,180,16,130,180,59);glow.addColorStop(0,'#ffbb6c88');glow.addColorStop(1,'#ffb37600');r(65,114,130,125,glow)
-for(let y=-19;y<=19;y++){let x=Math.round(Math.sqrt(380-y*y));r(130-x,180+y,2*x,1,'#fff3bf')}
-for(let [x,y,w] of [[-15,151,85],[158,141,60],[94,193,120],[-3,182,93],[2,205,120]]){
-for(let i=0;i<22;i++){let u=rand(),h=1+Math.floor(rand()*12*Math.sin(u*3.14));r(x+u*w,y-h,6+Math.floor(rand()*18),h,'#ff9fa751')}
-r(x,y,w,1,'#ffc39899');r(x+20,y+3,Math.floor(w*.6),1,'#ffc39877')}
-function tree(x,y,h,col){r(x,y-h,1,h,col);for(let j=2;j<h;j++){let a=Math.floor((j%6+j*.45)*.32);r(x-a,y-h+j,a*2+1,1,col)}}
-for(let j=0;j<3;j++){let col=['#99528a','#643d80','#382958'][j],noise=0
-for(let x=0;x<200;x++){noise=noise*.91+rand()*3-1.5;let y=216+j*9-Math.abs(x-122)*(.23+j*.018)+Math.sin(x*.08+j*4)*7+noise;r(x,y,1,242-y,col);if(j===2&&rand()<.4)tree(x,y+1,Math.floor(rand()*10),col)}}
-grad(240,85,['#fb9398','#80549f','#332862','#181531'])
-for(let i=0;i<450;i++){let y=rand()*74;r(rand()*200,240+y,Math.floor(rand()*13)+1,1,'#1b174530');r(130+(rand()-.56)*(15+y*.64),240+y,Math.floor(rand()*7)+1,1,'#ffdf9b55')}
-for(let j=0;j<2;j++)for(let x=0;x<200;x++){let d=Math.abs(x-116);if(d<40+j*17)continue;let y=278+j*35-d*.47+5*Math.sin(x*.11);let col=j?'#151331':'#28204a';r(x,y,1,Math.floor(7+d*.27),col);if(rand()<.36)tree(x,y+2,Math.floor(rand()*d*.51),col)}
-r(0,318,200,102,'#100e27')
-for(let x=0;x<200;x++){let y=292+Math.sin(x*.06)*4+Math.max(0,x-88)*.43-Math.max(0,x-150)*1.15+rand()*3;r(x,y,1,360-y,'#100e27');r(x,y,1,Math.floor(rand()*4),'#583977');if(rand()<.35)r(x,y-4*rand(),1,4,'#100e27')}
-for(let x of [2,16,188,199])tree(x,307,Math.floor(52+rand()*62),'#100e27')
-r(0,276,22,50,"#100e27");r(184,279,16,49,"#100e27");const hero=['    kkkkk   ','  kkkkkkkk  ',' kkkkkkkkkk ',' kkkkkkkksk ',' kkkkkksss  ','  kkkkksss  ','  rrrrrrrr  ','  brbbbrk   ',' bbbbbbbkk  ',' bbbbbbbkk  ',' bbbbbbbkk  ',' kkkkkkkkk  ','  kk   kk   ','  kk   kk   ','  kkk  kkk  ']
-hero.forEach((row,y)=>[...row].forEach((v,x)=>{if(v!=' ')r(77+x,274+y,1,1,({k:'#16112b',b:'#453465',r:'#ff7954',s:'#ffc197'})[v])}))
-for(let x=0;x<18;x++)r(79-x,280+Math.sin(x*.4)*1.7,1,2,'#ff7552')
-const base=c.getImageData(0,0,200,420),flies=Array.from({length:32},()=>[rand()*200,255+rand()*80,rand()*6])
-function frame(t){c.putImageData(base,0,0);for(let [x,y,z] of flies){c.globalAlpha=.5+.48*Math.sin(t+z);r(x+3*Math.cos(z+t*.4),y+Math.sin(z+t*.6)*4,1,1,'#ffdd89')}c.globalAlpha=1}
-frame(0);if(!matchMedia('(prefers-reduced-motion: reduce)').matches)setInterval(()=>{if(!document.hidden)frame(performance.now()/1000)},100)
-}
 </script></html>
