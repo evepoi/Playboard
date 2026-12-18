@@ -480,7 +480,7 @@ const interval = ()=>600-state.value.level*10
 function save(){
  if(!db || !ready) return
  const tx=db.transaction('state','readwrite')
- tx.objectStore('state').put(JSON.parse(JSON.stringify(state.value)),'city')
+ tx.objectStore('state').put(JSON.parse(JSON.stringify({...state.value,savedAt:last})),'city')
 }
 function spawn(){
  const s=state.value
@@ -491,17 +491,29 @@ function spawn(){
    s.missions.push({id:++s.serial,index,end:s.tick+catalog[index].duration})
  }
 }
-function tick(){
+function advance(seconds){
  const s=state.value
- s.tick++
- for(const m of s.missions){
-   if(m.end<=s.tick && m.upgrade && !m.waiting) s.level=Math.min(54,s.level+1)
+ const target=s.tick+seconds
+ while(s.tick<target){
+   const deadline=s.missions.reduce((min,m)=>Math.min(min,m.end),Infinity)
+   s.tick=Math.min(target,s.next,deadline)
+   for(const m of s.missions){
+     if(m.end<=s.tick && m.upgrade && !m.waiting){
+       s.level=Math.min(54,s.level+1)
+       s.next=Math.min(s.next,s.tick+interval())
+     }
+   }
+   s.missions=s.missions.filter(m=>m.end>s.tick)
+   if(s.tick>=s.next){spawn();s.next=s.tick+interval()}
  }
- s.missions=s.missions.filter(m=>m.end>s.tick)
- if(s.tick>=s.next){spawn();s.next=s.tick+interval()}
+}
+function sync(){
+ const elapsed=Math.max(0,Math.floor((Date.now()-last)/1000))
+ if(elapsed>0){last+=elapsed*1000;advance(elapsed)}
 }
 function accept(m){
- if(!m.waiting || m.end<=state.value.tick)return
+ sync()
+ if(!state.value.missions.some(item=>item.id===m.id) || !m.waiting || m.end<=state.value.tick){save();return}
  m.waiting=false
  m.end=state.value.tick+upgradeSeconds[Math.floor(state.value.level/6)]
  save()
@@ -511,11 +523,11 @@ function countdown(m){
  return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':')
 }
 function start(){
- ready=true;last=Date.now()
+ ready=true;last=Number.isFinite(state.value.savedAt)?Math.min(Date.now(),state.value.savedAt):Date.now()
+ sync();save()
  timer=setInterval(()=>{
    now.value=new Date()
-   const elapsed=Math.floor((Date.now()-last)/1000)
-   if(elapsed>0){last+=elapsed*1000;for(let i=0;i<elapsed;i++)tick();save()}
+   sync();save()
  },1000)
 }
 onMounted(()=>{
@@ -529,7 +541,7 @@ onMounted(()=>{
    get.onerror=start
  }
 })
-onUnmounted(()=>{clearInterval(timer);save();db?.close()})
+onUnmounted(()=>{clearInterval(timer);if(ready){sync();save()}db?.close()})
 </script>
 <template>
   <main class="rion-screen">
