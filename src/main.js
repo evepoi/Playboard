@@ -10,3 +10,4 @@ document.getElementById('app').addEventListener(
   },
   { passive: false },
 )
+import './phone.css'
