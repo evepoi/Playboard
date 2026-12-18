@@ -271,7 +271,7 @@ const phases = [
 </template>
 
 <style scoped>
-.road-inner { flex: 1; min-height: 0; padding: .35em 3% 1em; overflow-y: auto; }
+.road-inner { flex: 1; min-height: 0; padding: .35em 3% 1em; overflow: hidden; overscroll-behavior: none; mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 2.5em), transparent 100%); }
 .bar { flex-shrink: 0; }
 .road-count { color: #c2bedc; font-size: .82em; margin: 0 0 .8em; }
 .road-card { box-sizing: border-box; width: 100%; padding: .85em 1em; margin-bottom: .55em; border-radius: .85em; background: #ffffff0d; border: 1px solid #ffffff12; }
