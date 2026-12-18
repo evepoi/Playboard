@@ -75,10 +75,86 @@ function install() {
 }
 onUnmounted(() => clearInterval(task))
 const phases = [
-  ['완료', '모바일 화면과 자동 업데이트'],
-  ['진행 중', '스마트폰 홈 화면'],
-  ['예정', '엔진 스토어와 설치 관리'],
-  ['예정', '엔진별 플레이와 설정'],
+  [
+    "엔진 스토어",
+    "엔진 목록 및 스토어 기본 기능 구축"
+  ],
+  [
+    "엔진 상세 정보",
+    "엔진 소개 및 버전 정보 표시"
+  ],
+  [
+    "엔진 설치",
+    "엔진 설치 및 홈 화면 등록"
+  ],
+  [
+    "엔진 삭제",
+    "설치된 엔진 제거 및 관리"
+  ],
+  [
+    "엔진 업데이트",
+    "신규 버전 확인 및 업데이트"
+  ],
+  [
+    "홈 화면 앱 관리",
+    "앱 배치 및 바로가기 관리"
+  ],
+  [
+    "엔진 실행 시스템",
+    "설치된 엔진 실행 및 종료"
+  ],
+  [
+    "엔진별 환경설정",
+    "엔진별 옵션 관리"
+  ],
+  [
+    "로컬 데이터 저장",
+    "기기 내부 플레이 데이터 저장"
+  ],
+  [
+    "데이터 불러오기",
+    "저장된 플레이 이어하기"
+  ],
+  [
+    "데이터 내보내기",
+    "로컬 데이터 백업 파일 생성"
+  ],
+  [
+    "데이터 가져오기",
+    "백업 파일 복원"
+  ],
+  [
+    "이야기 엔진",
+    "선택형 이야기 기본 기능 개발"
+  ],
+  [
+    "세계관 설정",
+    "이야기 배경 및 세계 설정"
+  ],
+  [
+    "등장인물 관리",
+    "등장인물 생성 및 정보 관리"
+  ],
+  [
+    "선택형 스토리",
+    "선택에 따른 이야기 분기"
+  ],
+  [
+    "이야기 기록 관리",
+    "진행 내역 및 기록 확인"
+  ],
+  [
+    "시뮬레이션 엔진",
+    "시뮬레이션 기본 기능 개발"
+  ],
+  [
+    "경영 엔진",
+    "자원 및 경영 시스템 개발"
+  ],
+  [
+    "커스텀 엔진",
+    "사용자 정의 엔진 기반 구축"
+  ]
 ]
 </script>
 <template>
@@ -125,7 +201,7 @@ const phases = [
             <svg viewBox="0 0 24 24"><path d="M15 4L7 12L15 20" /></svg></button
           >{{ apps[page] }}
         </div>
-        <div class="inner">
+        <div class="inner" :class="{ 'road-inner': page === 'road' }">
           <template v-if="page === 'store'">
             <div class="item">
               <AppIcon kind="engine" />
@@ -147,10 +223,15 @@ const phases = [
             </p>
           </template>
           <template v-if="page === 'road'">
-            <div v-for="[status, label] in phases" :key="label" class="phase">
-              <span :class="{ active: status === '진행 중' }">{{ status }}</span
-              >{{ label }}
-            </div>
+            <div class="road-count">{{ phases.length }}개 개발 항목</div>
+            <article v-for="([label, description], index) in phases" :key="label" class="road-card" :class="{ next: index === 0 }">
+              <div class="road-heading">
+                <span class="road-number">{{ String(index + 1).padStart(2, '0') }}</span>
+                <strong>{{ label }}</strong>
+                <span class="road-status">{{ index === 0 ? '다음 개발' : '예정' }}</span>
+              </div>
+              <div class="road-description">{{ description }}</div>
+            </article>
           </template>
           <template v-if="page === 'settings'">
             <button
@@ -188,3 +269,16 @@ const phases = [
     <button class="handle" aria-label="홈 화면" @click="page = ''"></button>
   </div>
 </template>
+
+<style scoped>
+.road-inner { flex: 1; min-height: 0; padding: .35em 3% 1em; overflow-y: auto; }
+.bar { flex-shrink: 0; }
+.road-count { color: #c2bedc; font-size: .82em; margin: 0 0 .8em; }
+.road-card { box-sizing: border-box; width: 100%; padding: .85em 1em; margin-bottom: .55em; border-radius: .85em; background: #ffffff0d; border: 1px solid #ffffff12; }
+.road-card.next { background: #7772bc30; border-color: #aaa4ff55; }
+.road-heading { display: flex; align-items: center; gap: .6em; }
+.road-heading strong { flex: 1; min-width: 0; font-size: 1em; }
+.road-number, .road-status { font-size: .75em; color: #b5b2cc; white-space: nowrap; }
+.next .road-status { color: #c9c5ff; }
+.road-description { color: #c2bedc; font-size: .85em; line-height: 1.5; margin-top: .45em; overflow-wrap: anywhere; }
+</style>
