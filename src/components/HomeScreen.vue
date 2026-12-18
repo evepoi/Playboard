@@ -6,7 +6,7 @@ const props = defineProps({ saved: Boolean })
 defineEmits(['resume', 'start'])
 const apps = {
   store: '엔진 스토어',
-  road: '개발 로드맵',
+
   settings: '설정',
   engine: '이야기 엔진',
 }
@@ -82,88 +82,6 @@ const engines = [
 ]
 const sortedEngines = computed(() => [...engines].sort((a,b) =>
   Number(!a.version) - Number(!b.version) || a.name.localeCompare(b.name, 'ko')))
-const phases = [
-  [
-    "엔진 상세 화면",
-    "엔진 소개 및 상세 정보 화면 구성"
-  ],
-  [
-    "엔진별 날짜 버전 관리",
-    "엔진별 배포 날짜 및 버전 독립 관리"
-  ],
-  [
-    "버전별 개발 이력",
-    "버전별 추가 및 변경 기능 기록"
-  ],
-  [
-    "엔진 설치 시스템",
-    "상세 화면에서 설치 및 홈 화면 등록"
-  ],
-  [
-    "엔진 업데이트 시스템",
-    "기존 데이터를 유지하며 최신 버전 적용"
-  ],
-  [
-    "엔진 실행 시스템",
-    "설치된 엔진 실행 및 종료"
-  ],
-  [
-    "엔진별 환경설정",
-    "엔진별 옵션 관리"
-  ],
-  [
-    "홈 화면 앱 관리",
-    "앱 배치 및 바로가기 관리"
-  ],
-  [
-    "로컬 데이터 저장",
-    "기기 내부 플레이 데이터 저장"
-  ],
-  [
-    "데이터 불러오기",
-    "저장된 플레이 이어하기"
-  ],
-  [
-    "데이터 내보내기",
-    "로컬 데이터 백업 파일 생성"
-  ],
-  [
-    "데이터 가져오기",
-    "백업 파일 복원"
-  ],
-  [
-    "이야기 엔진",
-    "선택형 이야기 기본 기능 개발"
-  ],
-  [
-    "세계관 설정",
-    "이야기 배경 및 세계 설정"
-  ],
-  [
-    "등장인물 관리",
-    "등장인물 생성 및 정보 관리"
-  ],
-  [
-    "선택형 스토리",
-    "선택에 따른 이야기 분기"
-  ],
-  [
-    "이야기 기록 관리",
-    "진행 내역 및 기록 확인"
-  ],
-  [
-    "경영 엔진",
-    "자원 및 경영 시스템 개발"
-  ],
-  [
-    "시뮬레이션 엔진",
-    "시뮬레이션 기본 기능 개발"
-  ],
-  [
-    "커스텀 엔진",
-    "사용자 정의 엔진 기반 구축"
-  ]
-]
 </script>
 <template>
   <div class="phone">
@@ -194,7 +112,7 @@ const phases = [
     </button>
     <nav class="dock" aria-label="기본 앱">
       <button
-        v-for="id in ['store', 'road', 'settings']"
+        v-for="id in ['store', 'settings']"
         :key="id"
         class="shortcut"
         @click="page = id"
@@ -209,7 +127,7 @@ const phases = [
             <svg viewBox="0 0 24 24"><path d="M15 4L7 12L15 20" /></svg></button
           >{{ apps[page] }}
         </div>
-        <div class="inner" :class="{ 'road-inner': page === 'road' }">
+        <div class="inner">
           <template v-if="page === 'store'">
             <div v-for="(engine, index) in sortedEngines" :key="engine.name" class="store-card" :class="{ unreleased: !engine.version, boundary: index > 0 && !engine.version && sortedEngines[index-1].version }">
               <AppIcon v-if="engine.kind" :kind="engine.kind" />
@@ -224,17 +142,6 @@ const phases = [
               <span class="store-version">{{ engine.version || '미출시' }}</span>
               <svg class="store-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5L16 12L9 19" fill="none" stroke="currentColor" stroke-width="2"/></svg>
             </div>
-          </template>
-          <template v-if="page === 'road'">
-            <div class="road-count">{{ phases.length }}개 개발 항목</div>
-            <article v-for="([label, description], index) in phases" :key="label" class="road-card" :class="{ next: index === 0 }">
-              <div class="road-heading">
-                <span class="road-number">{{ String(index + 1).padStart(2, '0') }}</span>
-                <strong>{{ label }}</strong>
-                <span class="road-status">{{ index === 0 ? '다음 개발' : '예정' }}</span>
-              </div>
-              <div class="road-description">{{ description }}</div>
-            </article>
           </template>
           <template v-if="page === 'settings'">
             <button
@@ -274,16 +181,7 @@ const phases = [
 </template>
 
 <style scoped>
-.road-inner { flex: 1; min-height: 0; padding: .35em 3% 1em; overflow: hidden; overscroll-behavior: none; mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 2.5em), transparent 100%); }
 .bar { flex-shrink: 0; }
-.road-count { color: #c2bedc; font-size: .82em; margin: 0 0 .8em; }
-.road-card { box-sizing: border-box; width: 100%; padding: .85em 1em; margin-bottom: .55em; border-radius: .85em; background: #ffffff0d; border: 1px solid #ffffff12; }
-.road-card.next { background: #7772bc30; border-color: #aaa4ff55; }
-.road-heading { display: flex; align-items: center; gap: .6em; }
-.road-heading strong { flex: 1; min-width: 0; font-size: 1em; }
-.road-number, .road-status { font-size: .75em; color: #b5b2cc; white-space: nowrap; }
-.next .road-status { color: #c9c5ff; }
-.road-description { color: #c2bedc; font-size: .85em; line-height: 1.5; margin-top: .45em; overflow-wrap: anywhere; }
 .store-card { display:flex; align-items:center; gap:.65em; box-sizing:border-box; width:100%; padding:.8em; margin-bottom:.55em; border-radius:.85em; background:#ffffff0d; border:1px solid #ffffff12; }
 .store-card.boundary { margin-top:1.25em; }
 .store-card > :first-child { width:2.7em; height:2.7em; flex:none; }
