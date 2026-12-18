@@ -544,7 +544,7 @@ onUnmounted(()=>{clearInterval(timer);save();db?.close()})
       <div class="standard-time"><time>{{ time }}</time><span>{{ date }}</span></div>
     </header>
     <section class="missions">
-      <div class="mission-heading"><strong>도시 임무</strong><span>{{ missions.length }}건</span></div>
+      <div class="mission-heading"><strong>도시 임무 <span>{{ missions.length }}건</span></strong><span class="next-mission">다음 임무 <b>{{ countdown({end:state.next}) }}</b></span></div>
       <div v-for="m in missions" :key="m.id" class="mission">
         <span class="tag" :class="{upgrade:m.upgrade}">{{ m.upgrade ? '업그레이드' : catalog[m.index].tag }}</span>
         <div class="mission-name">{{ m.upgrade ? '임무 발생 주기 10초 단축' : catalog[m.index].name }}
@@ -563,4 +563,5 @@ onUnmounted(()=>{clearInterval(timer);save();db?.close()})
 .identity{display:flex;align-items:center;gap:12px}.identity svg{flex-shrink:0}.identity strong{font-size:20px;font-weight:700}
 .standard-time{display:flex;flex-direction:column;align-items:flex-end;font-variant-numeric:tabular-nums;line-height:1.25}.standard-time time{font-size:24px;font-weight:600}.standard-time span{font-size:12px;color:#94a7ba}
 .missions{padding:16px;max-width:900px;margin:auto}.mission-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.mission-heading span,.empty{color:#94a7ba;font-size:13px}.mission{display:flex;align-items:center;gap:10px;background:#172230;border:1px solid #2b394a;border-radius:9px;padding:14px 12px;margin-bottom:8px;min-height:54px;box-sizing:border-box}.tag{background:#26384a;color:#b5d1e7;font-size:11px;padding:4px 7px;border-radius:5px;font-weight:500;flex-shrink:0}.tag.upgrade{background:#3a324c;color:#d3b9f1}.mission-name{flex:1;font-size:14px;font-weight:500;min-width:0}.mission-name small{display:block;color:#e4ad78;font-size:11px;margin-top:4px}.mission time{font-size:16px;font-weight:600;color:#d0e2f0;font-variant-numeric:tabular-nums;white-space:nowrap}.mission button{background:#344b62;color:#edf2f8;border:0;border-radius:6px;padding:8px 12px;cursor:pointer;flex-shrink:0}
+.next-mission{display:flex;align-items:center;gap:7px}.next-mission b{font-size:15px;color:#d0e2f0;font-variant-numeric:tabular-nums;font-weight:600}
 </style>
