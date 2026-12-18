@@ -112,14 +112,28 @@ footer{width:89%;text-align:center;animation:rise .65s .2s both}.primary{backgro
   .panel .primary,footer .primary {font-size:1.5625rem}
   footer .primary {min-height:74px}
 }
-@media (max-width:600px) and (orientation:portrait) {
+/* Size portrait controls against both dimensions, including wide mobile viewports. */
+@media (orientation:portrait) and (max-width:600px),
+       (orientation:portrait) and (pointer:coarse),
+       (max-aspect-ratio: 3/5) and (max-width:1100px) {
+  main#app {max-width:none; --unit:min(1vw,.54dvh)}
   main footer {width:93%;max-width:none}
-  
-  main h1 svg {width:96%;max-width:none;height:clamp(74px,23vw,126px)}
-  main h1 span {font-size:clamp(1.25rem,5.6vw,1.625rem);font-weight:700;letter-spacing:.4em;margin:20px 0 0 .4em}
-  main footer .primary {font-size:clamp(1.625rem,7.2vw,2.125rem);min-height:clamp(78px,10dvh,98px);border-radius:22px}
-  footer .triangle {border-width:11px 0 11px 17px}
-  footer .plain {font-size:1.4375rem;min-height:64px}
+  main h1 svg {width:96%;max-width:none;height:24vw}
+  main h1 span {font-size:max(1.5rem,calc(7.4 * var(--unit)));font-weight:700;letter-spacing:.32em;margin:calc(5 * var(--unit)) 0 0 .32em}
+  main footer .primary {font-size:max(2rem,calc(9.5 * var(--unit)));min-height:max(88px,calc(27 * var(--unit)));border-radius:calc(6 * var(--unit));gap:calc(4 * var(--unit))}
+  footer .triangle {border-width:.36em 0 .36em .55em}
+  footer .plain {font-size:max(1.65rem,calc(7.5 * var(--unit)));min-height:max(70px,calc(21 * var(--unit)));margin-top:calc(4 * var(--unit))}
+  footer small {font-size:max(1.125rem,calc(5.4 * var(--unit)));margin-top:calc(5 * var(--unit))}
+  header button {width:max(48px,calc(14 * var(--unit)));height:max(48px,calc(14 * var(--unit)))}
+  header button svg {width:58%}
+  main#app .panel {max-width:none;padding-inline:4%;border-radius:calc(8 * var(--unit)) calc(8 * var(--unit)) 0 0}
+  .panel b {font-size:max(1.25rem,calc(5.7 * var(--unit)))}
+  .panel h2 {font-size:max(1.65rem,calc(7.6 * var(--unit)))}
+  .panel p {font-size:max(1.625rem,calc(8 * var(--unit)));line-height:1.42}
+  .panel button:not(.primary),.panel input {font-size:max(1.5rem,calc(7.2 * var(--unit)))}
+  .panel .primary {font-size:max(1.75rem,calc(8 * var(--unit)))}
+  .panel button,.panel input {min-height:max(70px,calc(23 * var(--unit)));padding:calc(3 * var(--unit)) calc(2 * var(--unit));border-radius:calc(5 * var(--unit));margin-top:calc(3.5 * var(--unit))}
+  .panel button {line-height:1.32;letter-spacing:-.025em}
 }
 @media (max-height:540px) and (pointer:coarse) {
   .panel p {font-size:1.3125rem}
