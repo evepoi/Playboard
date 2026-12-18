@@ -33,8 +33,14 @@ function save(key, value) {
 }
 const installed = ref(props.saved || read('engine', false)),
   progress = ref(0),
-  theme = ref(read('theme', 0)),
   hours = ref(read('24h', true))
+const wallpaperFilter = computed(() => {
+  const hour = now.value.getHours()
+  if (hour < 6) return 'hue-rotate(26deg) saturate(0.8) brightness(0.63)'
+  if (hour < 12) return 'hue-rotate(-42deg) saturate(0.9) brightness(1.18)'
+  if (hour < 18) return 'hue-rotate(-65deg) saturate(1.1) brightness(1.35)'
+  return 'hue-rotate(0deg) saturate(1) brightness(1)'
+})
 const time = computed(() =>
   now.value.toLocaleTimeString('en-GB', {
     hour: '2-digit',
@@ -77,7 +83,7 @@ const phases = [
 </script>
 <template>
   <div class="phone">
-    <Wallpaper :class="'tone' + theme" />
+    <Wallpaper :style="{ filter: wallpaperFilter, transition: 'filter 3s ease' }" />
     <div class="brand">
       <strong><i></i>Playboard</strong>
       <svg v-if="online" viewBox="0 0 24 24" aria-label="온라인">
@@ -160,20 +166,6 @@ const phases = [
                 :aria-checked="hours"
               ></span>
             </button>
-            <h3>배경 색상</h3>
-            <div class="themes">
-              <button
-                v-for="(label, i) in ['노을', '새벽', '밤']"
-                :key="label"
-                @click="
-                  theme = i;
-                  save('theme', i)
-                "
-                :aria-pressed="theme === i"
-              >
-                <i :class="'tone' + i"></i>{{ label }}
-              </button>
-            </div>
             <div class="setting">
               Playboard <span>{{ build }}</span>
             </div>
