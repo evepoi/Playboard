@@ -29,12 +29,34 @@ const date = computed(() =>
     weekday: 'long',
   }),
 )
-const lines = [
+const openingLines = [
   '안녕하세요. 저는 리온이라고 합니다.',
   '앞으로 당신과 함께 이 세계에서 새로운 이야기를 만들어 가게 될 거예요.',
   '그럼, 지금부터 우리의 새로운 여정을 시작해 볼까요?',
 ]
+const chapter = ref('opening')
+const name = ref('')
+const apps = [{label:'프로필',icon:'▤',color:'#3570ce'},{label:'지갑',icon:'▣',color:'#208773'},{label:'일정',icon:'▦',color:'#7454be'},{label:'메시지',icon:'✉',color:'#ce8050'}]
+const installed = ref(0)
+const lines = computed(() => chapter.value === 'opening' ? openingLines : chapter.value === 'identity' ? [
+  '새로운 세계에 오신 것을 환영합니다.',
+  '이곳에서 당신은 자신만의 삶과 이야기를 만들어 갈 수 있습니다.',
+  '그런데 아직 당신에 대해 아는 것이 없네요.',
+  '먼저, 당신을 어떻게 불러드리면 될까요?',
+] : chapter.value === 'setup' ? [
+  name.value.trim() + '님, 만나서 반갑습니다. 이제 이곳에서 당신만의 삶을 시작할 준비를 해볼까요?',
+  '우선 생활에 필요한 기본 기능들을 활성화해 드리겠습니다.',
+] : ['준비가 완료되었습니다. 이제 당신의 새로운 일상을 시작해 보세요.'])
 const stage = ref('home')
+const askingName = computed(() => chapter.value === 'identity' && index.value === lines.value.length - 1 && !typing.value)
+const buttonLabel = computed(() => typing.value ? '대사 표시' : index.value < lines.value.length - 1 ? '계속' : ({opening:'여정 시작',identity:'이름 등록',setup:'기능 활성화',ready:'시작'})[chapter.value])
+let installTimer
+function beginChapter(value) {
+  chapter.value = value
+  index.value = 0
+  stage.value = 'dialogue'
+  reveal()
+}
 const index = ref(0)
 const dialogue = ref('')
 const typing = ref(false)
@@ -45,8 +67,8 @@ function reveal() {
   typing.value = true
   let n = 0
   typeTimer = setInterval(() => {
-    dialogue.value = lines[index.value].slice(0, ++n)
-    if (n >= lines[index.value].length) {
+    dialogue.value = lines.value[index.value].slice(0, ++n)
+    if (n >= lines.value[index.value].length) {
       clearInterval(typeTimer)
       typing.value = false
     }
@@ -55,16 +77,33 @@ function reveal() {
 function advance() {
   if (typing.value) {
     clearInterval(typeTimer)
-    dialogue.value = lines[index.value]
+    dialogue.value = lines.value[index.value]
     typing.value = false
     return
   }
-  if (index.value < lines.length - 1) {
+  if (index.value < lines.value.length - 1) {
     index.value++
     reveal()
-  } else {
+  } else if (chapter.value === 'opening') {
     stage.value = 'entering'
-    transitionTimer = setTimeout(() => { stage.value = 'entered' }, 2800)
+    transitionTimer = setTimeout(() => {
+      stage.value = 'entered'
+      transitionTimer = setTimeout(() => beginChapter('identity'), 1000)
+    }, 2800)
+  } else if (chapter.value === 'identity') {
+    if (!name.value.trim()) return
+    beginChapter('setup')
+  } else if (chapter.value === 'setup') {
+    stage.value = 'installing'
+    installTimer = setInterval(() => {
+      installed.value++
+      if (installed.value === apps.length) {
+        clearInterval(installTimer)
+        transitionTimer = setTimeout(() => beginChapter('ready'), 1200)
+      }
+    }, 750)
+  } else {
+    stage.value = 'complete'
   }
 }
 onMounted(() => {
@@ -74,6 +113,7 @@ onUnmounted(() => {
   clearTimeout(introTimer)
   clearInterval(typeTimer)
   clearTimeout(transitionTimer)
+  clearInterval(installTimer)
 })
 </script>
 <template>
@@ -96,6 +136,13 @@ onUnmounted(() => {
       >
       <div>{{ date }}</div>
     </div>
+    <div class="life-apps" v-if="installed">
+      <div v-for="app in apps.slice(0, installed)" :key="app.label" class="life-app">
+        <div class="life-icon" :style="{background: 'linear-gradient(145deg,#ffffff55,transparent),'+app.color}">{{ app.icon }}</div>
+        <span>{{ app.label }}</span>
+      </div>
+    </div>
+    <div v-if="stage === 'installing'" class="life-status" role="status">{{ installed ? apps[installed-1].label + ' 활성화 완료' : '생활 환경을 구성하고 있습니다…' }}</div>
     <Transition name="rion-veil">
       <div v-if="stage === 'dialogue'" class="rion-veil" aria-hidden="true"></div>
     </Transition>
@@ -108,7 +155,8 @@ onUnmounted(() => {
           <div class="rion-steps" aria-label="대화 진행"><i v-for="n in lines.length" :key="n" :class="{active:n <= index + 1}"></i></div>
         </div>
         <p class="rion-dialogue" aria-live="polite">{{ dialogue }}<span v-if="typing" class="rion-cursor"></span></p>
-        <button class="rion-next" @click="advance"><span>{{ typing ? '대사 표시' : index === lines.length - 1 ? '여정 시작' : '계속' }}</span><span aria-hidden="true">›</span></button>
+        <label v-if="askingName" class="rion-name">당신의 이름<input v-model="name" maxlength="20" placeholder="이름을 입력해 주세요" autocomplete="off" @keydown.enter="advance" /></label>
+        <button class="rion-next" :disabled="askingName && !name.trim()" @click="advance"><span>{{ buttonLabel }}</span><span aria-hidden="true">›</span></button>
       </section>
     </Transition>
     <Transition name="rion-veil">
@@ -157,4 +205,12 @@ onUnmounted(() => {
 .rion-dialogue{flex:1;min-height:calc(108 * var(--rion-u));font-size:calc(21 * var(--rion-u));line-height:1.65;margin:calc(20 * var(--rion-u)) 0 calc(16 * var(--rion-u));color:#f2f7ff;overflow-wrap:anywhere}
 .phone .rion-next{flex-shrink:0;min-height:calc(58 * var(--rion-u));padding:calc(12 * var(--rion-u)) calc(17 * var(--rion-u));border-radius:calc(14 * var(--rion-u));font-size:calc(18 * var(--rion-u));font-weight:700;justify-content:space-between;background:linear-gradient(110deg,#d4eaff,#91bbdf);color:#12283b}
 @media (orientation:landscape) and (max-height:540px){.rion-panel{--rion-u:1px;min-height:0;max-height:95%;padding-block:8px max(12px,env(safe-area-inset-bottom))}.rion-dialogue{min-height:0;margin:10px 0;font-size:18px}.rion-grip{margin-bottom:8px}.phone .rion-next{min-height:48px}}
+
+.rion-name{display:block;font-size:calc(15 * var(--rion-u));color:#b9cee2;margin-bottom:calc(16 * var(--rion-u))}
+.rion-name input{display:block;width:100%;margin-top:8px;min-height:calc(58 * var(--rion-u));font-size:calc(20 * var(--rion-u));background:#07142399;border:1px solid #87b9e780;border-radius:13px;color:white}
+.life-apps{position:absolute;top:43%;left:6%;right:6%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3%}
+.life-app{text-align:center;font-size:calc(3.6 * var(--u));animation:life-appear .6s both}
+.life-icon{aspect-ratio:1;width:100%;max-width:calc(17 * var(--u));margin:0 auto .6em;border-radius:26%;display:grid;place-items:center;font-size:calc(8 * var(--u));box-shadow:inset 0 1px 2px #fff5,0 5px 16px #0003}
+.life-status{position:absolute;top:65%;width:100%;text-align:center;font-size:calc(3.8 * var(--u));color:#e2efff}
+@keyframes life-appear{from{opacity:0;transform:scale(.65) translateY(15px)}to{opacity:1;transform:none}}
 </style>
