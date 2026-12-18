@@ -1,5 +1,12 @@
 <!doctype html>
-<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#10102b"><meta name="apple-mobile-web-app-capable" content="yes"><title>Playboard</title>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#10102b"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Playboard">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/playboard-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./icons/playboard-180.png">
+<title>Playboard</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#09091b;color:#fff8ef;font:16px system-ui,sans-serif}main{position:relative;isolation:isolate;max-width:520px;height:100vh;height:100dvh;min-height:510px;margin:auto;overflow:hidden;background:#100e27}canvas{position:absolute;width:100%;height:100%;image-rendering:pixelated;z-index:-2}button,input{font:inherit;color:inherit;border:0;border-radius:16px;padding:15px;min-height:50px}button{cursor:pointer;font-weight:700;touch-action:manipulation;transition:transform .15s;background:#ffffff12;-webkit-tap-highlight-color:transparent}button:active{transform:scale(.96)}button:focus-visible,input:focus-visible{outline:3px solid #ffe599}
 header{position:absolute;top:calc(env(safe-area-inset-top) + 16px);left:6%;right:6%;display:flex;justify-content:space-between;align-items:center}header button{border-radius:50%;padding:0;width:44px;min-height:44px;display:grid;place-items:center;border:1px solid #ffffff29}svg{width:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
@@ -7,6 +14,15 @@ h1{margin:0;position:absolute;top:17%;width:100%;animation:rise .7s both}h1 svg{
 footer{position:absolute;bottom:calc(4% + env(safe-area-inset-bottom));width:78%;left:11%;text-align:center;animation:rise .65s .2s both}.primary{background:linear-gradient(#ffdf92,#ffb565);box-shadow:inset 0 2px #fff4bf,0 4px #cd674c,0 7px 24px #ff996622;color:#391d38;width:100%;font-size:18px;display:flex;justify-content:center;align-items:center;gap:12px}.triangle{border:7px solid transparent;border-left:11px solid;border-right:0}small{font:11px monospace;display:block;letter-spacing:2px;color:#b6accb;margin-top:23px}.plain{background:none;font-size:14px;margin-top:6px}
 .panel{position:absolute;bottom:0;left:0;width:100%;padding:26px 7% calc(28px + env(safe-area-inset-bottom));background:#15122df7;border-radius:28px 28px 0 0;border-top:1px solid #ffffff38;animation:rise .3s both;max-height:90%;overflow:auto;box-shadow:0 -20px 70px #100e2740}.panel button,.panel input{width:100%;margin-top:11px}.panel button:not(.primary){font-size:15px}input{background:#090922;border:1px solid #504675}h2{font-size:23px;margin:0 0 12px}p{line-height:1.7;word-break:keep-all;margin:8px 0;color:#eee9fb}b{color:#ffd18c;font-size:13px}button:disabled{opacity:.5;cursor:default}
 @keyframes rise{from{opacity:0;transform:translateY(16px)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}@media(max-height:670px){h1{top:16%}h1 svg{width:74%}footer{bottom:3%}small{margin-top:14px}}
+@media (display-mode: fullscreen), (display-mode: standalone) {
+  html,body { background:#10102b; overscroll-behavior:none }
+  main { max-width:none }
+  header { left:max(6%,env(safe-area-inset-left)); right:max(6%,env(safe-area-inset-right)) }
+  h1 { top:max(17%,calc(env(safe-area-inset-top) + 70px)) }
+  h1 svg { max-width:390px }
+  footer,.panel { max-width:480px; left:50%; translate:-50% 0 }
+  .panel { padding-inline:min(7%,32px); max-height:calc(100% - 70px - env(safe-area-inset-top)) }
+}
 </style>
 <main id="app">
 <canvas width="200" height="420" aria-hidden="true"></canvas>

@@ -29,7 +29,8 @@ jobs:
         run: |
           test -s index.html
           mkdir -p _site
-          cp index.html _site/
+          cp index.html manifest.webmanifest _site/
+          cp -R icons _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
