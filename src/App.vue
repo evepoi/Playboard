@@ -50,7 +50,7 @@ onUnmounted(()=>watcher?.stop())
 <p v-if="incomeError" role="alert">{{incomeError}}</p>
 <template v-if="income">
 <div class="income-panel compact-mission"><div class="mission-times"><strong>일반 임무</strong><span>{{income.board?.length??0}} / 10</span></div>
-<div v-for="m in income.board" :key="m.id" class="ordinary-row"><div class="ordinary-title">{{m.name}} · {{m.qty}}건 <b>+{{money(m.profit)}}</b></div><div class="mission-times"><span>투입 {{money(m.cost)}}</span><span>{{m.minutes}}분</span></div><button :disabled="busy || BigInt(income.balance)<BigInt(m.cost)" @click="incomeAction('ordinary',m.id)">임무 시작</button></div></div>
+<div v-for="m in income.board" :key="m.id" class="ordinary-row ordinary-card"><div class="ordinary-title"><strong>{{m.name}}</strong><span>{{m.qty}}건 · {{m.minutes}}분</span></div><div class="ordinary-values"><div><small>투입 비용</small><strong>{{money(m.cost)}}</strong></div><div><small>예상 순수익</small><strong class="paid">+{{money(m.profit)}}</strong></div></div><button :disabled="busy || BigInt(income.balance)<BigInt(m.cost)+income.missions.filter(x=>!x.start).reduce((n,x)=>n+BigInt(x.cost),0n)" @click="incomeAction('ordinary',m.id)">{{BigInt(income.balance)<BigInt(m.cost)+income.missions.filter(x=>!x.start).reduce((n,x)=>n+BigInt(x.cost),0n)?'자금 부족':'임무 시작'}}</button></div></div>
 <div v-for="m in [...income.missions].sort((a,b)=>(a.end??0)-(b.end??0))" :key="m.id" class="income-panel compact-mission">
 <div class="mission-times"><span>Lv.{{m.unlock??1}} · {{m.kind==='ordinary'?'자동 진행':'수익보장'}}</span><span :class="{paid:m.start}">{{m.start?'● 진행 중':'시작 대기'}}</span></div>
 <h3>{{m.name}}</h3>
@@ -93,6 +93,7 @@ onUnmounted(()=>watcher?.stop())
 .ordinary-row{border-top:1px solid #ffffff15;padding:10px 0}.ordinary-row summary{cursor:pointer;font-size:14px}.ordinary-row summary b{float:right;color:#f2d59a}.ordinary-row button{margin-top:6px;min-height:36px}.ordinary-row .mission-times{margin-top:8px}
 .income-app,.income-app *{scrollbar-width:none;-ms-overflow-style:none}.income-app::-webkit-scrollbar,.income-app *::-webkit-scrollbar{display:none;width:0;height:0}
 .ordinary-title{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:600}.ordinary-title b{color:#f2d59a}.ordinary-row{padding:12px 0}
+.ordinary-card{display:grid;gap:9px;background:#101722;border:1px solid #344b62;border-radius:12px;padding:12px;margin:4px 0}.ordinary-card .ordinary-title{align-items:center}.ordinary-card .ordinary-title span{font-size:11px;color:#a9bacb;font-weight:400}.ordinary-values{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ordinary-values>div{display:grid;gap:3px}.ordinary-values>div:last-child{text-align:right}.ordinary-values small{font-size:11px;color:#a9bacb}.ordinary-values strong{font-size:16px;font-variant-numeric:tabular-nums}.ordinary-card button{margin:0;min-height:36px}.ordinary-card button:disabled{opacity:.45}
 </style>
 <style>
 main#app:has(> .income-app){width:100%;max-width:none;margin:0;display:block}
