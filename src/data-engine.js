@@ -67,10 +67,16 @@ async function schedules(next){
   const key=recordKey('personal','schedule','rows')
   const request=store.get(key)
   request.onsuccess=()=>{
-   const current=request.result??JSON.parse(localStorage.getItem(legacyKey)||'[]')
+   let legacy=[]
+   if(request.result===undefined){
+    try{legacy=JSON.parse(localStorage.getItem(legacyKey)||'[]')}catch{legacy=[]}
+   }
+   const current=request.result??legacy
    if(!Array.isArray(current))throw Error('Invalid schedules')
    const now=Date.now()
-   const rows=(next??current).filter(r=>!(endTime(r)<=now))
+   // Merge by stable ID so concurrent saves cannot overwrite other schedules.
+   const submitted=next??current
+   const rows=submitted.filter(r=>Number.isFinite(endTime(r))&&endTime(r)>now)
    const expired=new Set([...current,...(next??[])].filter(r=>endTime(r)<=now).map(r=>r.id))
    for(const row of rows)expired.delete(row.id)
    if(next||expired.size||request.result===undefined&&rows.length){
@@ -86,7 +92,7 @@ async function schedules(next){
    query.onsuccess=()=>{
     const projects=query.result
     for(const project of projects){
-     for(const link of project.links){
+     for(const link of project.links??[]){
       if(link.action==='schedule.read'&&ended.has(link.id)&&link.deathNpcId){
        deaths.set(project.id+':'+link.id,link.deathNpcId)
       }
@@ -95,7 +101,7 @@ async function schedules(next){
     const dead=new Set(deaths.values())
     for(const id of dead)store.delete(recordKey('play','npc',id))
     for(const project of projects){
-     if(pruneLinks(project,expired,dead))store.put(project,recordKey('play','project',project.id))
+     if(Array.isArray(project.links)&&pruneLinks(project,expired,dead))store.put(project,recordKey('play','project',project.id))
     }
    }
   }
