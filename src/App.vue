@@ -43,14 +43,14 @@ onUnmounted(()=>watcher?.stop())
 <DataApp v-if="app==='data'" @close="app=''"/>
 <ScheduleApp v-if="app==='schedule'" @close="app=''"/>
 <section v-if="app==='income'" class="income-app">
-<header class="income-top"><div class="income-topline"><strong>PLAYBOARD</strong><small>{{date(clock)}}</small></div><div class="income-funds"><small>보유 자금 · 가상 자산</small><strong>{{income ? money(income.balance) : '불러오는 중'}}</strong></div></header>
-<div class="income-controls"><button :disabled="busy || !income || !!income.active || !!income.offer" @click="incomeAction('discover')">수익보장 능력 사용</button></div>
+<header class="income-top"><div class="income-topline"><strong>PLAYBOARD <small class="income-edition">INCOME</small></strong><small>{{date(clock)}}</small></div><div class="income-funds"><small>보유 자금 · 가상 자산</small><strong>{{income ? money(income.balance) : '불러오는 중'}}</strong></div></header>
+<div class="income-controls"><button :disabled="busy || !income || !!income.active || !!income.offer" @click="incomeAction('discover')"><span class="income-bolt">✦</span> 수익보장 능력 사용</button></div>
 <p v-if="incomeError" role="alert">{{incomeError}}</p>
 <div v-if="income" class="income-panel">
 
 <div v-if="income.active"><h3>{{income.active.name}}</h3><p>진행 중 · {{remaining(income.active.end)}}</p><p>완료 {{date(income.active.end)}}</p><p>보장 순수익 +{{money(income.active.profit)}}</p></div>
 <div v-else-if="income.offer"><h3>{{income.offer.name}}</h3><p>필요 자금 {{money(income.offer.cost)}}</p><p>소요 시간 {{income.offer.minutes}}분</p><p>보장 순수익 +{{money(income.offer.profit)}}</p><button :disabled="busy" @click="incomeAction('start')">루트 실행</button></div>
-<p v-else>능력을 사용해 새로운 수익 루트를 발견하세요.</p>
+<div v-else class="income-empty"><span>✧</span><strong>새로운 기회를 발견하세요</strong><small>능력을 사용하면 무작위 수익 루트가 생성됩니다.</small></div>
 </div>
 <div v-if="income" class="income-panel"><h3>활동 기록 · {{income.history.length}}회</h3><div v-for="(item,i) in income.history" :key="i" class="income-log"><strong>{{item.name}}</strong><span>+{{money(item.profit)}}</span><small>{{date(item.end)}}</small></div><p v-if="!income.history.length">완료된 활동 없음</p></div>
 <p class="income-note">기록은 현재 브라우저에 저장됩니다. 게임 데이터 초기화 또는 브라우저 데이터 삭제 시 사라질 수 있습니다.</p>
@@ -63,4 +63,13 @@ onUnmounted(()=>watcher?.stop())
 @media(max-height:420px){.pb-update{position:static;margin-top:24px}}
 .income-app{position:fixed;inset:0;overflow:auto;background:#101722;color:#edf2f8;padding:24px 18px max(24px,env(safe-area-inset-bottom));box-sizing:border-box}.income-app header{display:flex;align-items:center;gap:16px}.income-panel{background:#192635;border-radius:16px;padding:18px;margin:16px 0;overflow-wrap:anywhere}.income-panel h1{color:#91e5ba;font-size:clamp(22px,6vw,36px)}.income-panel button{width:100%;min-height:48px;background:#344b62;color:white;border-radius:12px}.income-log{display:grid;grid-template-columns:1fr auto;gap:6px;padding:12px 0;border-top:1px solid #344b62}.income-log small{grid-column:1/-1}.income-note{font-size:12px;color:#a9bacb}
 .income-app{padding:0 16px max(24px,env(safe-area-inset-bottom))}.income-app .income-top{position:sticky;top:0;z-index:5;display:grid;gap:10px;margin:0 -16px;padding:max(12px,env(safe-area-inset-top)) 16px 14px;background:#192635;border-bottom:1px solid #344b62}.income-topline{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.income-topline strong{font-size:15px;letter-spacing:1px}.income-topline small{font-size:11px;color:#a9bacb}.income-funds{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}.income-funds strong{font-size:clamp(18px,5vw,26px);color:#91e5ba;overflow-wrap:anywhere;min-width:0}.income-funds small{color:#a9bacb}.income-controls{padding-top:14px}.income-controls button{width:100%;min-height:46px;border-radius:10px;background:#344b62;color:#fff;font-weight:700}.income-controls button:disabled{opacity:.45}
+
+.income-app{background:radial-gradient(ellipse at 50% 0%,#202b43 0%,#101722 55%);padding-inline:max(16px,calc((100% - 560px)/2));font-variant-numeric:tabular-nums}
+.income-app .income-top{margin-inline:0;padding:16px 0 12px;background:#151e2d;box-shadow:0 8px 24px #0002;border-bottom:1px solid #ffffff12}
+.income-topline{padding-inline:12px}.income-topline strong{font-size:16px;letter-spacing:2px}.income-edition{color:#d8bb80!important;font-size:9px!important;letter-spacing:1px}
+.income-funds{margin:4px 10px 0;padding:17px 16px;display:grid;gap:8px;background:linear-gradient(125deg,#29364b,#202a3a);border:1px solid #d8bb8033;border-radius:15px}
+.income-funds strong{font-size:clamp(24px,6vw,34px);line-height:1.2;color:#f2d59a;letter-spacing:-1px}
+.income-funds small{font-size:11px;letter-spacing:.4px}
+.income-controls{padding-top:18px}.income-controls button{min-height:54px;background:linear-gradient(110deg,#e7cb91,#bfa06b);color:#201b13;border:0;border-radius:13px;box-shadow:0 5px 18px #c9a76b20;font-size:15px}.income-bolt{font-size:20px;margin-right:5px}
+.income-panel{background:#192333;border:1px solid #ffffff0e;border-radius:16px;padding:16px;margin:12px 0}.income-panel h3{font-size:15px;margin:0 0 12px}.income-panel p{font-size:13px;color:#c3cddd}.income-panel button{background:#d8bb80;color:#201b13;font-weight:700}.income-empty{display:grid;justify-items:center;gap:9px;padding:20px 4px;text-align:center}.income-empty>span{font-size:32px;color:#d8bb80}.income-empty strong{font-size:14px}.income-empty small{font-size:11px;color:#91a0b5}.income-log span{color:#e7cb91;font-weight:700}.income-log small{color:#91a0b5}.income-note{line-height:1.6;text-align:center}
 </style>
