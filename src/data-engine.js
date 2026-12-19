@@ -294,12 +294,14 @@ export function mutateIncome(action,id){
  if(action==='discover'&&s.missions.filter(m=>m.kind!=='ordinary').length<s.level)s.missions.push({...specialOffer(s.level,available()),id:++s.seq})
  for(const m of s.missions)if(m.kind==='ordinary'&&!m.auto){m.auto=true;m.fee='0'}
  s.board??=[]
+ for(const m of s.board)m.expires??=now+randomInt(5,30)*60000
+ s.board=s.board.filter(m=>m.expires>now).sort((a,b)=>b.expires-a.expires).slice(0,3)
  delete s.boardBand
  // Keep displayed offers stable even when available capital changes.
  const pool=ordinaryCatalog.filter(r=>BigInt(r[1])<=available()&&!s.board.some(m=>m.name===r[0]))
- while(s.board.length<10&&pool.length){const funded=pool.filter(r=>r[1]>0);const chosen=funded.length&&Math.random()<0.8?funded[randomInt(0,funded.length-1)]:pool[randomInt(0,pool.length-1)];const r=pool.splice(pool.indexOf(chosen),1)[0];s.board.push(ordinaryOffer(r,++s.seq,available()))}
+ while(s.board.length<3&&pool.length){const funded=pool.filter(r=>r[1]>0);const chosen=funded.length&&Math.random()<0.8?funded[randomInt(0,funded.length-1)]:pool[randomInt(0,pool.length-1)];const r=pool.splice(pool.indexOf(chosen),1)[0];s.board.push({...ordinaryOffer(r,++s.seq,available()),expires:now+randomInt(5,30)*60000})}
  if(action==='ordinary'&&s.missions.filter(m=>m.kind==='ordinary').length<s.level+2){
- const m=s.board.find(m=>m.id===id),auto=true
+ const m=s.board.find(m=>m.id===id&&m.expires>now),auto=true
  if(m&&available()>=BigInt(m.cost)){
  s.balance=String(BigInt(s.balance)-BigInt(m.cost));m.fee='0';m.auto=auto;m.start=now;m.payments=m.events.map(p=>({...p,at:now+p.offset}));m.end=m.payments.at(-1).at;s.missions.push(m);s.board=s.board.filter(x=>x.id!==id)
  }}
