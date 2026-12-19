@@ -51,7 +51,7 @@ onUnmounted(()=>watcher?.stop())
 <div v-if="income" class="income-panel">
 
 <div v-if="income.active"><h3>{{income.active.name}}</h3><p>진행 중 · {{remaining(income.active.end)}}</p><p>완료 {{date(income.active.end)}}</p><p>보장 순수익 +{{money(income.active.profit)}}</p></div>
-<div v-else-if="income.offer"><h3>{{income.offer.name}}</h3><p>필요 자금 {{money(income.offer.cost)}}</p><p>소요 시간 {{income.offer.minutes}}분</p><p>보장 순수익 +{{money(income.offer.profit)}}</p><button :disabled="busy" @click="incomeAction('start')">루트 실행</button></div>
+<div v-else-if="income.offer"><h3>{{income.offer.name}}</h3><p>필요 자금 {{money(income.offer.cost)}}</p><p>소요 시간 {{income.offer.minutes}}분</p><p>보장 순수익 +{{money(income.offer.profit)}}</p><button :disabled="busy" @click="incomeAction('start')">임무 시작</button></div>
 <div v-else class="income-empty"><span>✧</span><strong>새로운 기회를 발견하세요</strong><small>능력을 사용하면 무작위 수익 루트가 생성됩니다.</small></div>
 </div>
 <div v-if="income" class="income-panel"><h3>활동 기록 · {{income.history.length}}회</h3><div v-for="(item,i) in income.history" :key="i" class="income-log"><strong>{{item.name}}</strong><span>+{{money(item.profit)}}</span><small>{{date(item.end)}}</small></div><p v-if="!income.history.length">완료된 활동 없음</p></div>
