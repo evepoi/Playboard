@@ -13,7 +13,7 @@ let incomeTimer
 const money=v=>BigInt(v??'0').toLocaleString('ko-KR')+'원'
 const date=v=>new Date(v).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})
 const kstDate=v=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',weekday:'short'}).format(v)
-const kstTime=v=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(v)
+const kstTime=v=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(v)
 const remaining=v=>{const n=Math.max(0,Math.ceil((v-clock.value)/1000));return Math.floor(n/3600)+'시간 '+Math.floor(n%3600/60)+'분 '+n%60+'초'}
 async function incomeAction(action='read'){
  if(busy.value)return
@@ -45,7 +45,7 @@ onUnmounted(()=>watcher?.stop())
 <DataApp v-if="app==='data'" @close="app=''"/>
 <ScheduleApp v-if="app==='schedule'" @close="app=''"/>
 <section v-if="app==='income'" class="income-app">
-<header class="income-top"><div class="income-topline"><div class="income-brand"><svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="11" fill="#d8bb8014" stroke="#d8bb8066"/><path d="M10 29V23M17 29V19M24 29V15M31 29V10" stroke="#d8bb80" stroke-width="3" stroke-linecap="round"/><path d="m9 18 9-7 6 2 7-6m-6 0h6v6" fill="none" stroke="#f2d59a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><div><strong>PLAYBOARD</strong><small class="income-edition">INCOME SYSTEM</small></div></div><div class="income-clock"><small>{{kstDate(clock)}} · KST</small><strong>{{kstTime(clock)}}</strong></div></div><div class="income-funds"><small>보유 자금 · 가상 자산</small><strong>{{income ? money(income.balance) : '불러오는 중'}}</strong></div></header>
+<header class="income-top"><div class="income-topline"><div class="income-brand"><svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="11" fill="#d8bb8014" stroke="#d8bb8066"/><path d="M10 29V23M17 29V19M24 29V15M31 29V10" stroke="#d8bb80" stroke-width="3" stroke-linecap="round"/><path d="m9 18 9-7 6 2 7-6m-6 0h6v6" fill="none" stroke="#f2d59a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><div><strong>PLAYBOARD</strong><small class="income-edition">INCOME SYSTEM</small></div></div><div class="income-clock"><small>{{kstDate(clock)}} · KST</small><strong class="income-time"><span>{{kstTime(clock).slice(0,2)}}</span><span class="income-colon" :class="{dim:Math.floor(clock/1000)%2===0}">:</span><span>{{kstTime(clock).slice(3,5)}}</span></strong></div></div><div class="income-funds"><small>보유 자금 · 가상 자산</small><strong>{{income ? money(income.balance) : '불러오는 중'}}</strong></div></header>
 <div class="income-controls"><button :disabled="busy || !income || !!income.active || !!income.offer" @click="incomeAction('discover')"><span class="income-bolt">✦</span> 수익보장 능력 사용</button></div>
 <p v-if="incomeError" role="alert">{{incomeError}}</p>
 <div v-if="income" class="income-panel">
@@ -77,6 +77,7 @@ onUnmounted(()=>watcher?.stop())
 .income-topline{flex-wrap:nowrap;gap:10px;padding-inline:10px}.income-brand{display:flex;align-items:center;gap:8px;min-width:0}.income-brand svg{flex-shrink:0}.income-brand>div,.income-clock{display:grid;gap:3px}.income-brand strong{font-size:13px;letter-spacing:1px}.income-clock{text-align:right;flex-shrink:0}.income-clock strong{font-size:19px;letter-spacing:.5px;color:#edf2f8;font-variant-numeric:tabular-nums}.income-clock small{font-size:10px;white-space:nowrap}
 .income-app{width:100%;max-width:none;padding-inline:0}.income-app .income-top{width:100%;box-sizing:border-box;margin-inline:0;padding-inline:16px}.income-topline{padding-inline:0}.income-funds{margin-inline:0}.income-controls,.income-app>.income-panel,.income-app>.income-note,.income-app>[role="alert"]{margin-inline:16px}.income-controls{box-sizing:border-box}
 .income-app .income-top{justify-content:stretch;align-items:stretch;grid-template-columns:minmax(0,1fr)}.income-topline,.income-funds{width:100%;min-width:0}.income-app small{margin-top:0;letter-spacing:normal}.income-brand svg{width:38px;height:38px}
+.income-clock .income-time{display:flex;justify-content:flex-end;align-items:center;font-size:30px;line-height:1.05;font-weight:750;letter-spacing:0;font-variant-numeric:tabular-nums}.income-colon{opacity:1}.income-colon.dim{opacity:.35}.income-clock small{font-size:11px;line-height:1.2}
 </style>
 <style>
 main#app:has(> .income-app){width:100%;max-width:none;margin:0;display:block}
