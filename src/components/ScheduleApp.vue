@@ -16,7 +16,7 @@ const stamp=(r,end=false)=>Date.parse((end?r.endDate:r.date)+'T'+(end?r.end:r.st
 const sorted=computed(()=>[...rows.value].sort((a,b)=>stamp(a)-stamp(b)))
 onMounted(async()=>{timer=setInterval(()=>now.value=Date.now(),1000);try{const data=await loadSchedules();if(!Array.isArray(data))throw Error();rows.value=data;ready.value=true}catch{error.value='저장된 일정을 읽을 수 없습니다.'}})
 onUnmounted(()=>clearInterval(timer))
-async function persist(next){if(!ready.value||saving.value)return false;saving.value=true;try{rows.value=await saveSchedules(next);error.value='';return true}catch{error.value='일정을 저장하지 못했습니다.';return false}finally{saving.value=false}}
+async function persist(next){if(!ready.value||saving.value)return false;saving.value=true;try{rows.value=await saveSchedules(next);error.value='';return true}catch(e){error.value='일정을 저장하지 못했습니다. '+(e?.message||'저장소 오류');return false}finally{saving.value=false}}
 function add(){form.value={id:crypto.randomUUID(),name:'',date:today(),start:'09:00',endDate:today(),end:'10:00'}}
 async function save(){const r={...form.value,name:form.value.name.trim()};if(!r.name||!Number.isFinite(stamp(r))||!Number.isFinite(stamp(r,true))||stamp(r,true)<=Math.max(stamp(r),Date.now())){error.value='일정 이름과 시작·종료 시간을 확인하세요.';return}if(await persist([...rows.value.filter(x=>x.id!==r.id),r]))form.value=null}
 function remove(r){if(confirm('일정을 삭제할까요?'))persist(rows.value.filter(x=>x.id!==r.id))}
