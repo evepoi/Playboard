@@ -1,6 +1,6 @@
 <script setup>
 import {ref, onMounted, onUnmounted} from 'vue'
-import {pendingWrites} from './data-engine.js'
+import {pendingWrites,checkExpiration} from './data-engine.js'
 import {watchUpdates} from './updates.js'
 import NPCApp from './components/NPCApp.vue'
 import ProjectBoard from './components/ProjectBoard.vue'
@@ -10,6 +10,15 @@ const app=ref('')
 const editing=ref(false)
 const update=ref({current:'',latest:'',status:'확인 중',checked:''})
 let watcher
+onMounted(()=>{
+ checkExpiration()
+ window.addEventListener('pageshow',checkExpiration)
+ document.addEventListener('visibilitychange',checkExpiration)
+})
+onUnmounted(()=>{
+ window.removeEventListener('pageshow',checkExpiration)
+ document.removeEventListener('visibilitychange',checkExpiration)
+})
 onMounted(()=>{watcher=watchUpdates({onStatus:value=>update.value=value,canReload:()=>pendingWrites===0 && !editing.value && !document.querySelector('.schedule-app .sheet, .npc-sheet'),getPage:()=>app.value,restorePage:page=>{if(['schedule','data','npc','project'].includes(page))app.value=page}})})
 onUnmounted(()=>watcher?.stop())
 </script>

@@ -1,5 +1,5 @@
 <script setup>
-import {ref,onMounted} from 'vue'
+import {ref,onMounted,onUnmounted} from 'vue'
 import {listRecords,write,loadSchedules} from '../data-engine.js'
 import {listNPCs} from '../npc-engine.js'
 import NPCApp from './NPCApp.vue'
@@ -27,8 +27,56 @@ async function refresh(){
   }catch{error.value='프로젝트를 불러오지 못했어요.'}
   finally{busy.value=false}
 }
+const notice=ref(null), highlight=ref(null)
+let fadeTimer, focusTimer, sequence=0
+function clearScene(){
+ clearTimeout(fadeTimer)
+ clearTimeout(focusTimer)
+ notice.value=null
+ highlight.value=null
+}
+onUnmounted(clearScene)
+function showEnding(ids){
+ if(visiting.value||source.value||document.hidden)return
+ const ended=l=>l.action==='schedule.read'&&ids.has(l.id)
+ const active=draft.value?[draft.value]:projects.value
+ const affected=active.filter(p=>p.links.some(ended))
+ if(!affected.length)return
+ const project=affected[0]
+ const link=project.links.find(ended)
+ const npc=project.links.find(l=>l.action==='npc.read')
+ const speaker=rows.value['npc.read']?.find(r=>r.id===npc?.id)?.name
+ const next=project.links.slice(project.links.indexOf(link)+1).find(l=>!ended(l))
+ const count=new Set(affected.flatMap(p=>p.links.filter(ended).map(l=>l.id))).size
+ const title=rows.value['schedule.read']?.find(r=>r.id===link.id)?.name
+ clearScene()
+ notice.value={
+  key:++sequence,
+  title:count>1?('일정 '+count+'개 종료'):title||'일정 종료',
+  message:speaker?speaker+' · 일정이 끝났어요.':(project.title||'프로젝트 보드')+' · 일정 종료',
+  next:next?resolve(next):''
+ }
+ fadeTimer=setTimeout(()=>{
+  notice.value=null
+  if(next&&draft.value===project&&project.links.includes(next)){
+   highlight.value=next
+   focusTimer=setTimeout(()=>highlight.value=null,1600)
+  }
+ },5000)
+}
+function expired({detail:ids}){
+ showEnding(ids)
+ const key='schedule.read'
+ if(rows.value[key])rows.value[key]=rows.value[key].filter(r=>!ids.has(r.id))
+ for(const p of [...projects.value,draft.value]){
+  if(p)p.links=p.links.filter(l=>l.action!==key||!ids.has(l.id))
+ }
+}
+onMounted(()=>window.addEventListener('schedule-expired',expired))
+onUnmounted(()=>window.removeEventListener('schedule-expired',expired))
 onMounted(refresh)
 function edit(p){
+  clearScene()
   draft.value=p?copyProject(p):{id:crypto.randomUUID(),title:'',description:'',links:[]}
   emit('editing',true)
 }
@@ -36,6 +84,7 @@ function copyProject(p){
   return {...p,links:p.links.map(link=>({...link}))}
 }
 function back(){
+  clearScene()
   if(source.value){source.value='';return}
   if(!draft.value){emit('close');return}
   const original=projects.value.find(p=>p.id===draft.value.id)
@@ -47,6 +96,7 @@ function back(){
   emit('editing',false)
 }
 async function save(){
+  clearScene()
   const p=copyProject(draft.value)
   p.title=p.title.trim()
   if(!p.title||busy.value)return
@@ -81,6 +131,11 @@ function order(id){
 <template>
 <component v-if="visiting" :is="engines[source].app" from-board @close="visiting=false;refresh()"/>
 <section v-else class="project">
+ <aside v-if="notice&&!source" :key="notice.key" class="ending" role="status">
+  <small>{{notice.message}}</small>
+  <strong>{{notice.title}}</strong>
+  <small v-if="notice.next">다음 › {{notice.next}}</small>
+ </aside>
  <div class="wrap">
   <div class="line top">
    <button :disabled="busy" @click="back">‹ {{source?'보드':draft?'목록':'홈'}}</button>
@@ -115,13 +170,13 @@ function order(id){
    <label>제목<input v-model="draft.title" placeholder="프로젝트 이름"></label>
    <label>설명<textarea v-model="draft.description" rows="3" placeholder="간단한 설명"></textarea></label>
    <p>실행 순서 · {{draft.links.length}}</p>
-   <div class="card line" v-for="(link,i) in draft.links" :key="i">
+   <div class="card line" v-for="(link,i) in draft.links" :key="link.action+link.id" :class="{pulse:highlight===link}">
     <b>{{i+1}}</b><span class="grow"><small>{{engines[link.action]?.label}}</small>{{resolve(link)}}</span>
     <button aria-label="위로" :disabled="!i" @click="move(i,-1)">↑</button>
     <button aria-label="아래로" :disabled="i===draft.links.length-1" @click="move(i,1)">↓</button>
     <button aria-label="연결 해제" @click="draft.links.splice(i,1)">×</button>
    </div>
-   <button class="add" :disabled="busy" @click="source=Object.keys(engines)[0]">＋ 엔진 불러오기</button>
+   <button class="add" :disabled="busy" @click="clearScene();source=Object.keys(engines)[0]">＋ 엔진 불러오기</button>
   </template>
  </div>
 </section>
@@ -143,4 +198,14 @@ input,textarea,.card{display:block;width:100%;margin:6px 0 18px;background:#1b28
 .card button{padding:4px}
 .card[aria-pressed=true]{outline:1px solid #91d9ff}
 .add{width:100%;margin-top:12px;padding:15px;border:1px dashed #5386ad;color:#ace1ff;background:#162639}
+.ending{position:fixed;z-index:5;bottom:max(26px,env(safe-area-inset-bottom));left:0;right:0;margin:auto;box-sizing:border-box;width:min(90%,440px);pointer-events:none;overflow:hidden;padding:16px 20px;border:1px solid #7ceacb88;border-radius:16px;background:linear-gradient(115deg,#163e44,#101f36);box-shadow:0 12px 38px #0009;animation:finish 5s ease both}
+.ending strong,.ending small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ending strong{font-size:19px;margin:4px 0}
+.ending small{color:#a0eedc}
+.ending:after{content:'';position:absolute;inset:auto 0 0;height:3px;background:#8ffadd;transform-origin:left;animation:drain 5s linear forwards}
+.pulse{animation:glow 1.6s ease-out}
+@keyframes finish{0%,100%{opacity:0;transform:translateY(12px)}7%,85%{opacity:1;transform:none}}
+@keyframes drain{to{transform:scaleX(0)}}
+@keyframes glow{from{box-shadow:0 0 20px #74ebcb77,inset 0 0 0 2px #8ffadd}}
+@media(prefers-reduced-motion:reduce){.ending,.pulse,.ending:after{animation:none}}
 </style>

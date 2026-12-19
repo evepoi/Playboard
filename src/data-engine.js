@@ -44,16 +44,72 @@ export function remove(scope,engine,key){
 export function resetPlay(){
  return transaction('readwrite',s=>s.delete(IDBKeyRange.bound('play:','play; ',false,true)))
 }
-export function loadSchedules(){
- return transaction('readwrite',(s,done)=>{
- const id=recordKey('personal','schedule','rows'),q=s.get(id)
- q.onsuccess=()=>{
-  if(q.result!==undefined){done(q.result);return}
-  try{const rows=JSON.parse(localStorage.getItem('playboard-schedule-v1')||'[]');if(!Array.isArray(rows))throw Error('Invalid schedules');s.put(rows,id);done(rows)}catch{ s.transaction.abort() }
- }
- })
+const legacyKey='playboard-schedule-v1'
+const endTime=r=>Date.parse(r.endDate+'T'+r.end+':00+09:00')
+let expirationTimer
+let channel
+function announce(ids){
+ window.dispatchEvent(new CustomEvent('schedule-expired',{detail:ids}))
 }
-export function saveSchedules(rows){return write('personal','schedule','rows',rows)}
+function connect(){
+ if(channel||!('BroadcastChannel' in window))return
+ try{
+  channel=new BroadcastChannel('playboard-expirations')
+  channel.onmessage=event=>announce(event.data)
+ }catch{}
+}
+async function schedules(next){
+ connect()
+ const result=await transaction('readwrite',(store,done)=>{
+  const key=recordKey('personal','schedule','rows')
+  const request=store.get(key)
+  request.onsuccess=()=>{
+   const current=request.result??JSON.parse(localStorage.getItem(legacyKey)||'[]')
+   if(!Array.isArray(current))throw Error('Invalid schedules')
+   const now=Date.now()
+   const rows=(next??current).filter(r=>!(endTime(r)<=now))
+   const expired=new Set([...current,...(next??[])].filter(r=>endTime(r)<=now).map(r=>r.id))
+   for(const row of rows)expired.delete(row.id)
+   if(next||expired.size||request.result===undefined&&rows.length){
+    if(rows.length)store.put(rows,key)
+    else store.delete(key)
+   }
+   if(expired.size){
+    const cursor=store.openCursor(IDBKeyRange.bound('play:project:','play:project;',false,true))
+    cursor.onsuccess=()=>{
+     const c=cursor.result
+     if(!c)return
+     const project=c.value
+     if(Array.isArray(project.links)){
+      const links=project.links.filter(l=>l.action!=='schedule.read'||!expired.has(l.id))
+      if(links.length!==project.links.length)c.update({...project,links})
+     }
+     c.continue()
+    }
+   }
+   done({rows,expired})
+  }
+ })
+ // Remove the old copy only after the migration transaction commits.
+ try{localStorage.removeItem(legacyKey)}catch{}
+ clearTimeout(expirationTimer)
+ let nearest=Infinity
+ for(const row of result.rows){
+  const end=endTime(row)
+  if(Number.isFinite(end))nearest=Math.min(nearest,end)
+ }
+ if(nearest!==Infinity)expirationTimer=setTimeout(checkExpiration,Math.min(2147483647,Math.max(0,nearest-Date.now())))
+ if(result.expired.size){
+  announce(result.expired)
+  channel?.postMessage(result.expired)
+ }
+ return result.rows
+}
+export function checkExpiration(){
+ schedules().catch(()=>{clearTimeout(expirationTimer);expirationTimer=setTimeout(checkExpiration,30000)})
+}
+export function loadSchedules(){return schedules()}
+export function saveSchedules(rows){return schedules(rows)}
 export function inspectData(){
  return transaction('readonly',(s,done)=>{const q=s.getAllKeys();q.onsuccess=()=>done(q.result)})
 }
