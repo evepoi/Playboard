@@ -7,7 +7,7 @@ import ProjectBoard from './components/ProjectBoard.vue'
 import DataApp from './components/DataApp.vue'
 import {mutateIncome} from './data-engine.js'
 import ScheduleApp from './components/ScheduleApp.vue'
-const app=ref('')
+const app=ref('income')
 const income=ref(null), incomeError=ref(''), busy=ref(false), clock=ref(Date.now())
 let incomeTimer
 const money=v=>BigInt(v??'0').toLocaleString('ko-KR')+'원'
@@ -19,7 +19,7 @@ async function incomeAction(action='read'){
  try{income.value=await mutateIncome(action);incomeError.value=''}catch(e){incomeError.value='저장 실패: '+e.message}finally{busy.value=false}
 }
 function openIncome(){app.value='income';incomeAction()}
-onMounted(()=>{incomeTimer=setInterval(()=>{clock.value=Date.now();if(app.value==='income'&&(!income.value||income.value.active?.end<=clock.value))incomeAction()},1000)})
+onMounted(()=>{incomeAction();incomeTimer=setInterval(()=>{clock.value=Date.now();if(app.value==='income'&&(!income.value||income.value.active?.end<=clock.value))incomeAction()},1000)})
 onUnmounted(()=>clearInterval(incomeTimer))
 
 const editing=ref(false)
@@ -34,7 +34,7 @@ onUnmounted(()=>{
  window.removeEventListener('pageshow',checkExpiration)
  document.removeEventListener('visibilitychange',checkExpiration)
 })
-onMounted(()=>{watcher=watchUpdates({onStatus:value=>update.value=value,canReload:()=>pendingWrites===0 && !editing.value && !document.querySelector('.schedule-app .sheet, .npc-sheet'),getPage:()=>app.value,restorePage:page=>{if(['schedule','data','npc','project','income'].includes(page)){app.value=page;if(page==='income')incomeAction()}}})})
+onMounted(()=>{watcher=watchUpdates({onStatus:value=>update.value=value,canReload:()=>pendingWrites===0 && !editing.value && !document.querySelector('.schedule-app .sheet, .npc-sheet'),getPage:()=>app.value,restorePage:()=>{app.value='income';incomeAction()}})})
 onUnmounted(()=>watcher?.stop())
 </script>
 <template>
@@ -43,7 +43,7 @@ onUnmounted(()=>watcher?.stop())
 <DataApp v-if="app==='data'" @close="app=''"/>
 <ScheduleApp v-if="app==='schedule'" @close="app=''"/>
 <section v-if="app==='income'" class="income-app">
-<header><button @click="app=''">‹ 홈</button><h2>수익보장</h2></header>
+<header><h2>PLAYBOARD · 수익보장</h2></header>
 <p>{{date(clock)}}</p><small>게임 내 가상 자산</small>
 <p v-if="incomeError" role="alert">{{incomeError}}</p>
 <div v-if="income" class="income-panel">
