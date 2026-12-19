@@ -1,12 +1,13 @@
 <script setup>
 import {ref, onMounted, onUnmounted} from 'vue'
+import {pendingWrites} from './data-engine.js'
 import {watchUpdates} from './updates.js'
 import ScheduleApp from './components/ScheduleApp.vue'
 const app=ref('')
 const editing=ref(false)
 const update=ref({current:'',latest:'',status:'확인 중',checked:''})
 let watcher
-onMounted(()=>{watcher=watchUpdates({onStatus:value=>update.value=value,canReload:()=>!editing.value && !document.querySelector('.schedule-app .sheet'),getPage:()=>app.value,restorePage:page=>{if(page==='schedule')app.value=page}})})
+onMounted(()=>{watcher=watchUpdates({onStatus:value=>update.value=value,canReload:()=>pendingWrites===0 && !editing.value && !document.querySelector('.schedule-app .sheet'),getPage:()=>app.value,restorePage:page=>{if(page==='schedule')app.value=page}})})
 onUnmounted(()=>watcher?.stop())
 </script>
 <template>
