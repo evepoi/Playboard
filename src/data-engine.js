@@ -22,10 +22,11 @@ async function transaction(mode,work){
  const db=await open()
  return await new Promise((resolve,reject)=>{
   const tx=db.transaction(STORE,mode),store=tx.objectStore(STORE)
-  let result
+  let result, failure
+  const guard=fn=>()=>{try{fn()}catch(e){failure=e;tx.abort()}}
   tx.oncomplete=()=>resolve(result)
-  tx.onabort=()=>reject(tx.error||Error('Transaction aborted'))
-  try{work(store,v=>{result=v})}catch(e){tx.abort();reject(e)}
+  tx.onabort=()=>reject(failure||tx.error||Error('Transaction aborted'))
+  try{work(store,v=>{result=v},guard)}catch(e){tx.abort();reject(e)}
  })
  }finally{if(mode==='readwrite')pendingWrites--}
 }
@@ -63,10 +64,10 @@ function connect(){
 }
 async function schedules(next){
  connect()
- const result=await transaction('readwrite',(store,done)=>{
+ const result=await transaction('readwrite',(store,done,guard)=>{
   const key=recordKey('personal','schedule','rows')
   const request=store.get(key)
-  request.onsuccess=()=>{
+  request.onsuccess=guard(()=>{
    let legacy=[]
    if(request.result===undefined){
     try{legacy=JSON.parse(localStorage.getItem(legacyKey)||'[]')}catch{legacy=[]}
@@ -74,7 +75,6 @@ async function schedules(next){
    const current=request.result??legacy
    if(!Array.isArray(current))throw Error('Invalid schedules')
    const now=Date.now()
-   // Merge by stable ID so concurrent saves cannot overwrite other schedules.
    const submitted=next??current
    const rows=submitted.filter(r=>Number.isFinite(endTime(r))&&endTime(r)>now)
    const expired=new Set([...current,...(next??[])].filter(r=>endTime(r)<=now).map(r=>r.id))
@@ -89,7 +89,7 @@ async function schedules(next){
    // Only a persisted event on a naturally expired schedule can remove an NPC.
    const ended=new Set(current.filter(r=>expired.has(r.id)&&endTime(r)<=now).map(r=>r.id))
    const query=store.getAll(IDBKeyRange.bound('play:project:','play:project;',false,true))
-   query.onsuccess=()=>{
+   query.onsuccess=guard(()=>{
     const projects=query.result
     for(const project of projects){
      for(const link of project.links??[]){
@@ -103,8 +103,8 @@ async function schedules(next){
     for(const project of projects){
      if(Array.isArray(project.links)&&pruneLinks(project,expired,dead))store.put(project,recordKey('play','project',project.id))
     }
-   }
-  }
+   })
+  })
  })
  // Remove the old copy only after the migration transaction commits.
  try{localStorage.removeItem(legacyKey)}catch{}
@@ -126,7 +126,7 @@ export function checkExpiration(){
  schedules().catch(()=>{clearTimeout(expirationTimer);expirationTimer=setTimeout(checkExpiration,30000)})
 }
 export function loadSchedules(){return schedules()}
-export function saveSchedules(rows){return schedules(rows)}
+export async function saveSchedules(rows){return schedules(JSON.parse(JSON.stringify(rows)))}
 export function inspectData(){
  return transaction('readonly',(s,done)=>{const q=s.getAllKeys();q.onsuccess=()=>done(q.result)})
 }
