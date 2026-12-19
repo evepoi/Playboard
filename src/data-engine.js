@@ -294,9 +294,8 @@ export function mutateIncome(action,id){
  if(action==='discover'&&s.missions.filter(m=>m.kind!=='ordinary').length<s.level)s.missions.push({...specialOffer(s.level,available()),id:++s.seq})
  for(const m of s.missions)if(m.kind==='ordinary'&&!m.auto){m.auto=true;m.fee='0'}
  s.board??=[]
- const band=available()===0n?'0':String(available()).length+':'+String(available())[0]
- if(s.boardBand!==band){s.board=[];s.boardBand=band}
- s.board=s.board.filter(m=>BigInt(m.cost)<=available())
+ delete s.boardBand
+ // Keep displayed offers stable even when available capital changes.
  const pool=ordinaryCatalog.filter(r=>BigInt(r[1])<=available()&&!s.board.some(m=>m.name===r[0]))
  while(s.board.length<10&&pool.length){const funded=pool.filter(r=>r[1]>0);const chosen=funded.length&&Math.random()<0.8?funded[randomInt(0,funded.length-1)]:pool[randomInt(0,pool.length-1)];const r=pool.splice(pool.indexOf(chosen),1)[0];s.board.push(ordinaryOffer(r,++s.seq,available()))}
  if(action==='ordinary'){
