@@ -292,14 +292,17 @@ export function mutateIncome(action,id){
  const reserved=()=>s.missions.filter(m=>!m.start).reduce((n,m)=>n+BigInt(m.cost),0n)
  const available=()=>BigInt(s.balance)>reserved()?BigInt(s.balance)-reserved():0n
  if(action==='discover'&&s.missions.filter(m=>m.kind!=='ordinary').length<s.level)s.missions.push({...specialOffer(s.level,available()),id:++s.seq})
+ for(const m of s.missions)if(m.kind==='ordinary'&&!m.auto){m.auto=true;m.fee='0'}
  s.board??=[]
+ const band=available()===0n?'0':String(available()).length+':'+String(available())[0]
+ if(s.boardBand!==band){s.board=[];s.boardBand=band}
  s.board=s.board.filter(m=>BigInt(m.cost)<=available())
  const pool=ordinaryCatalog.filter(r=>BigInt(r[1])<=available()&&!s.board.some(m=>m.name===r[0]))
- while(s.board.length<10&&pool.length){const r=pool.splice(randomInt(0,pool.length-1),1)[0];s.board.push(ordinaryOffer(r,++s.seq,available()))}
- if(action==='ordinary'||action==='outsource'){
- const m=s.board.find(m=>m.id===id),auto=action==='outsource'
- if(m&&(!auto||m.canOut)&&available()>=BigInt(m.cost)+(auto?BigInt(m.fee):0n)){
- s.balance=String(BigInt(s.balance)-BigInt(m.cost)-(auto?BigInt(m.fee):0n));m.auto=auto;m.start=now;m.payments=m.events.map(p=>({...p,at:now+p.offset}));m.end=m.payments.at(-1).at;s.missions.push(m);s.board=s.board.filter(x=>x.id!==id)
+ while(s.board.length<10&&pool.length){const funded=pool.filter(r=>r[1]>0);const chosen=funded.length&&Math.random()<0.8?funded[randomInt(0,funded.length-1)]:pool[randomInt(0,pool.length-1)];const r=pool.splice(pool.indexOf(chosen),1)[0];s.board.push(ordinaryOffer(r,++s.seq,available()))}
+ if(action==='ordinary'){
+ const m=s.board.find(m=>m.id===id),auto=true
+ if(m&&available()>=BigInt(m.cost)){
+ s.balance=String(BigInt(s.balance)-BigInt(m.cost));m.fee='0';m.auto=auto;m.start=now;m.payments=m.events.map(p=>({...p,at:now+p.offset}));m.end=m.payments.at(-1).at;s.missions.push(m);s.board=s.board.filter(x=>x.id!==id)
  }}
  if(action==='start'){
  const m=s.missions.find(m=>m.id===id&&!m.start)
