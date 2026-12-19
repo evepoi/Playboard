@@ -1,109 +1,47 @@
-// Preserve the revision marker and session keys understood by pre-Vite clients.
-export function watchUpdates(app) {
-  const revision = document.querySelector(
-    'meta[name="playboard-revision"]',
-  ).content
-  if (/^[a-f0-9]{40}$/.test(revision) && /^https?:$/.test(location.protocol)) {
-    const resumeKey = 'playboard.update.resume'
-    const url = new URL(location.href)
-    const target = url.searchParams.get('pb-update')
-    const attempts = Number(url.searchParams.get('pb-try')) || 0
-    let busy = false,
-      lastCheck = 0,
-      pausedUntil = 0
-    const attemptedAt = Number(url.searchParams.get('pb-t')) || Date.now()
-    const retryAfter = Math.min(attemptedAt, Date.now()) + 300000
-    if (target) {
-      try {
-        const state = JSON.parse(sessionStorage.getItem(resumeKey))
-        if (state?.target === target) {
-          if (state.page === 'new') {
-            app.page = 'new'
-            app.name = state.name
-          } else if (state.page === 'story' && app.save) app.page = 'story'
-        }
-        sessionStorage.removeItem(resumeKey)
-      } catch {}
-      if (target === revision) {
-        url.searchParams.delete('pb-update')
-        url.searchParams.delete('pb-try')
-        url.searchParams.delete('pb-t')
-        history.replaceState(history.state, '', url)
-      }
-    }
-
-    async function checkUpdate(force = false) {
-      if (
-        busy ||
-        document.hidden ||
-        !navigator.onLine ||
-        Date.now() < pausedUntil
-      )
-        return
-      if (!force && Date.now() - lastCheck < 3000) return
-      busy = true
-      lastCheck = Date.now()
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 6000)
-      try {
-        const options = { cache: 'no-store', signal: controller.signal }
-        const res = await fetch('./revision.txt?t=' + lastCheck, options)
-        if (!res.ok) return
-        const latest = (await res.text()).trim()
-        if (!/^[a-f0-9]{40}$/.test(latest) || latest === revision) return
-        // Back off after three stale navigations, then retry without interrupting play.
-        const tries =
-          target === latest && Date.now() < retryAfter ? attempts : 0
-        if (tries >= 3) return
-        const next = new URL(location.href)
-        next.searchParams.set('pb-update', latest)
-        next.searchParams.set('pb-try', tries + 1)
-        next.searchParams.set('pb-t', Date.now())
-        // Avoid navigating to an error page or a stale CDN copy.
-        const html = await fetch(next, options)
-        if (
-          !html.ok ||
-          !(await html.text()).includes(
-            '<meta name="playboard-revision" content="' + latest + '">',
-          )
-        )
-          return
-        if (
-          document.hidden ||
-          !navigator.onLine ||
-          !app.persist ||
-          document.activeElement?.matches('input,textarea,[contenteditable]')
-        )
-          return
-        try {
-          sessionStorage.setItem(
-            resumeKey,
-            JSON.stringify({ target: latest, page: app.page, name: app.name }),
-          )
-        } catch {
-          if (app.page !== 'home') return
-        }
-        pausedUntil = Date.now() + 15000
-        location.replace(next.href)
-      } catch {
-        /* Stay on the playable version until the next successful check. */
-      } finally {
-        clearTimeout(timeout)
-        busy = false
-      }
-    }
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) checkUpdate(true)
-    })
-    window.addEventListener('pageshow', (event) => {
-      if (event.persisted) checkUpdate(true)
-    })
-    window.addEventListener('online', () => checkUpdate(true))
-    document.addEventListener('focusout', (e) => {
-      if (e.target.matches('input,textarea'))
-        setTimeout(() => checkUpdate(true), 500)
-    })
-    setInterval(checkUpdate, 60000)
-    checkUpdate()
-  }
+export function watchUpdates({onStatus,canReload,getPage,restorePage}) {
+ const current=document.querySelector('meta[name="playboard-revision"]')?.content||''
+ const valid=x=>/^[a-f0-9]{40}$/.test(x)
+ const url=new URL(location.href), target=url.searchParams.get('pb-update')
+ const key='playboard.update.resume'
+ let latest='',checked='',busy=false,stopped=false
+ const publish=status=>{if(!stopped)onStatus({current,latest,checked,status})}
+ if(target===current){
+   try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved?.target===current)restorePage(saved.page);sessionStorage.removeItem(key)}catch{}
+   for(const k of ['pb-update','pb-try','pb-t'])url.searchParams.delete(k)
+   history.replaceState(history.state,'',url)
+ }
+ async function check(force=false){
+   if(stopped||busy||(!force&&document.hidden))return
+   if(!valid(current)){publish('개발 버전');return}
+   if(!navigator.onLine){publish('오프라인');return}
+   busy=true;publish('확인 중')
+   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000)
+   try{
+     const opts={cache:'no-store',signal:controller.signal}
+     const res=await fetch(new URL('revision.txt?t='+Date.now(),document.baseURI),opts)
+     if(!res.ok)throw Error()
+     const value=(await res.text()).trim()
+     if(!valid(value))throw Error()
+     latest=value;checked=new Date().toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'})
+     if(latest===current){publish('최신 상태');return}
+     if(document.hidden||!canReload()){publish('업데이트 대기 · 작성 완료 후 적용');return}
+     const next=new URL(location.href)
+     const tries=target===latest&&Date.now()-Number(url.searchParams.get('pb-t'))<300000?Number(url.searchParams.get('pb-try'))||0:0
+     if(tries>=3){publish('업데이트 재시도 대기');return}
+     next.searchParams.set('pb-update',latest);next.searchParams.set('pb-try',String(tries+1));next.searchParams.set('pb-t',String(Date.now()))
+     const html=await fetch(next,opts)
+     if(!html.ok||!(await html.text()).includes('<meta name="playboard-revision" content="'+latest+'">')){publish('서버 반영 대기');return}
+     if(stopped||document.hidden||!canReload()){publish('업데이트 대기');return}
+     try{sessionStorage.setItem(key,JSON.stringify({target:latest,page:getPage()}))}catch{if(getPage()){publish('홈에서 업데이트 가능');return}}
+     publish('업데이트 적용 중');location.replace(next.href)
+   }catch{publish('확인 실패 · 자동 재시도')}
+   finally{clearTimeout(timeout);busy=false}
+ }
+ const resume=()=>{if(!document.hidden)void check(true)}
+ const timer=setInterval(()=>check(),60000)
+ document.addEventListener('visibilitychange',resume)
+ window.addEventListener('online',resume)
+ window.addEventListener('pageshow',resume)
+ void check(true)
+ return {check,stop(){stopped=true;clearInterval(timer);document.removeEventListener('visibilitychange',resume);window.removeEventListener('online',resume);window.removeEventListener('pageshow',resume)}}
 }

@@ -1,12 +1,19 @@
 <script setup>
-import {ref} from 'vue'
+import {ref, onMounted, onUnmounted} from 'vue'
+import {watchUpdates} from './updates.js'
 import ScheduleApp from './components/ScheduleApp.vue'
 const app=ref('')
+const editing=ref(false)
+const update=ref({current:'',latest:'',status:'확인 중',checked:''})
+let watcher
+onMounted(()=>{watcher=watchUpdates({onStatus:value=>update.value=value,canReload:()=>!editing.value && !document.querySelector('.schedule-app .sheet'),getPage:()=>app.value,restorePage:page=>{if(page==='schedule')app.value=page}})})
+onUnmounted(()=>watcher?.stop())
 </script>
 <template>
 <ScheduleApp v-if="app==='schedule'" @close="app=''"/>
-<section v-if="!app" class="pb-launch"><h2>PLAYBOARD</h2><div class="pb-apps"><button @click="app='schedule'"><span>▦</span>일정</button></div></section>
+<section v-if="!app" class="pb-launch"><h2>PLAYBOARD</h2><div class="pb-apps"><button @click="app='schedule'"><span>▦</span>일정</button></div><div class="pb-update" aria-live="polite"><strong>시스템 업데이트 · {{update.status}}</strong><span>현재 {{update.current.slice(0,7)||"—"}} / 서버 {{update.latest.slice(0,7)||"—"}}</span><span>자동 확인 60초 · {{update.checked||"확인 전"}}</span><button @click="watcher?.check(true)">업데이트 확인</button></div></section>
 </template>
 <style scoped>
 .pb-launch{position:fixed;inset:0;background:#101722;padding:32px 20px;color:#edf2f8}.pb-apps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.pb-apps button{display:grid;justify-items:center;gap:8px;padding:8px;background:transparent;font-size:13px}.pb-apps span{display:grid;place-items:center;width:54px;height:54px;background:#344b62;border-radius:16px;font-size:28px}
+.pb-update{display:grid;gap:8px;margin-top:28px;padding:14px;background:#192635;border-radius:12px;font-size:13px}.pb-update span{color:#a9bacb}.pb-update button{min-height:36px;padding:8px;font-size:13px}
 </style>
