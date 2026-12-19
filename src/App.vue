@@ -15,13 +15,13 @@ const date=v=>new Date(v).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})
 const kstDate=v=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',weekday:'short'}).format(v)
 const kstTime=v=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(v)
 const remaining=v=>{const n=Math.max(0,Math.ceil((v-clock.value)/1000));return Math.floor(n/3600)+'시간 '+Math.floor(n%3600/60)+'분 '+n%60+'초'}
-async function incomeAction(action='read'){
+async function incomeAction(action='read',id){
  if(busy.value)return
  busy.value=true
- try{income.value=await mutateIncome(action);incomeError.value=''}catch(e){incomeError.value='저장 실패: '+e.message}finally{busy.value=false}
+ try{income.value=await mutateIncome(action,id);incomeError.value=''}catch(e){incomeError.value='저장 실패: '+e.message}finally{busy.value=false}
 }
 function openIncome(){app.value='income';incomeAction()}
-onMounted(()=>{incomeAction();incomeTimer=setInterval(()=>{clock.value=Date.now();if(app.value==='income'&&(!income.value||income.value.active?.end<=clock.value))incomeAction()},1000)})
+onMounted(()=>{incomeAction();incomeTimer=setInterval(()=>{clock.value=Date.now();if(app.value==='income'&&(!income.value||income.value.missions?.some(m=>m.start&&(m.end<=clock.value||m.payments.some(p=>!p.paid&&p.at<=clock.value)))))incomeAction()},1000)})
 onUnmounted(()=>clearInterval(incomeTimer))
 
 const editing=ref(false)
@@ -46,14 +46,20 @@ onUnmounted(()=>watcher?.stop())
 <ScheduleApp v-if="app==='schedule'" @close="app=''"/>
 <section v-if="app==='income'" class="income-app">
 <header class="income-top"><div class="income-topline"><div class="income-brand"><svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="11" fill="#d8bb8014" stroke="#d8bb8066"/><path d="M10 29V23M17 29V19M24 29V15M31 29V10" stroke="#d8bb80" stroke-width="3" stroke-linecap="round"/><path d="m9 18 9-7 6 2 7-6m-6 0h6v6" fill="none" stroke="#f2d59a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><div><strong>PLAYBOARD</strong><small class="income-edition">INCOME SYSTEM</small></div></div><div class="income-clock"><small>{{kstDate(clock)}}</small><strong class="income-time"><span>{{kstTime(clock).slice(0,2)}}</span><span class="income-colon" :class="{dim:Math.floor(clock/1000)%2===0}">:</span><span>{{kstTime(clock).slice(3,5)}}</span></strong></div></div><div class="income-funds"><strong>{{income ? BigInt(income.balance).toLocaleString('ko-KR') : '불러오는 중'}}</strong></div></header>
-<div class="income-controls ability-card"><div class="ability-heading"><strong>✦ 수익보장</strong><b>Lv.{{income?.level??1}}</b></div><div class="mission-track"><div :style="{width:Math.min(100,(income?.exp??0)/((income?.level??1)*100)*100)+'%'}"></div></div><div class="ability-exp">{{income?.exp??0}} / {{(income?.level??1)*100}} EXP</div><button :disabled="busy || !income || !!income.active || !!income.offer" @click="incomeAction('discover')">{{income?.active ? "능력 발동 중" : income?.offer ? "임무 대기 중" : "능력 발동"}}</button></div>
+<div class="income-controls ability-card"><div class="ability-heading"><strong>✦ 수익보장</strong><b>Lv.{{income?.level??1}}</b></div><div class="mission-track"><div :style="{width:Math.min(100,(income?.exp??0)/((income?.level??1)*100)*100)+'%'}"></div></div><div class="ability-exp"><span>발동 {{income?.missions?.length??0}} / {{income?.level??1}}</span>{{income?.exp??0}} / {{(income?.level??1)*100}} EXP</div><button :disabled="busy || !income || income.missions.length>=income.level" @click="incomeAction('discover')">{{income && income.missions.length>=income.level ? "발동 한도 도달" : "능력 발동"}}</button></div>
 <p v-if="incomeError" role="alert">{{incomeError}}</p>
-<div v-if="income" class="income-panel">
-
-<div v-if="income.active" class="mission-active"><div class="mission-status"><i></i> 진행 중</div><h3>{{income.active.name}}</h3><div class="mission-count"><small>남은 시간</small><strong>{{remaining(income.active.end)}}</strong></div><div class="mission-track"><div :style="{width:Math.max(0,Math.min(100,(clock-income.active.start)/(income.active.end-income.active.start)*100))+'%'}"></div></div><div class="mission-times"><span>시작 {{kstTime(income.active.start)}}</span><span>종료 {{kstTime(income.active.end)}}</span></div><div class="mission-profit"><span>보장 순수익</span><strong>+{{money(income.active.profit)}}</strong></div></div>
-<div v-else-if="income.offer"><h3>{{income.offer.name}}</h3><p>필요 자금 {{money(income.offer.cost)}}</p><p>소요 시간 {{income.offer.minutes}}분</p><p>보장 순수익 +{{money(income.offer.profit)}}</p><button :disabled="busy" @click="incomeAction('start')">임무 시작</button></div>
-<div v-else class="income-empty"><span>✧</span><strong>새로운 기회를 발견하세요</strong><small>능력을 사용하면 무작위 수익 루트가 생성됩니다.</small></div>
+<template v-if="income">
+<div v-for="m in [...income.missions].sort((a,b)=>(a.end??0)-(b.end??0))" :key="m.id" class="income-panel compact-mission">
+<div class="mission-times"><span>Lv.{{m.unlock??1}} · {{['일반','고급','희귀','영웅','전설'][m.rarity??0]}}</span><span :class="{paid:m.start}">{{m.start?'● 진행 중':'시작 대기'}}</span></div>
+<h3>{{m.name}}</h3>
+<div class="mission-summary"><strong>{{m.start?remaining(m.end):m.minutes+'분'}}</strong><b>+{{money(m.profit)}}</b></div>
+<div v-if="m.start" class="mission-track"><div :style="{width:Math.max(0,Math.min(100,(clock-m.start)/(m.end-m.start)*100))+'%'}"></div></div>
+<div class="mission-times"><span>투입 {{money(m.cost)}}</span><span v-if="m.start">종료 {{date(m.end)}}</span></div>
+<div v-if="m.start && m.payments.length>1" class="mission-payments"><div class="mission-times"><span>누적 수익</span><b class="paid">{{money(m.payments.filter(p=>p.paid).reduce((n,p)=>n+BigInt(p.amount),0n))}}</b></div><div v-for="(p,i) in m.payments" :key="i" class="payment-row" :class="{paid:p.paid}"><span>{{p.paid?'✓':'○'}} {{i===m.payments.length-1?'최종':(i+1)+'차'}}</span><small>{{date(p.at)}}</small><b>+{{money(p.amount)}}</b></div><small>최종 지급 시 원금 별도 회수</small></div>
+<button v-if="!m.start" :disabled="busy || BigInt(income.balance)<BigInt(m.cost)" @click="incomeAction('start',m.id)">임무 시작</button>
 </div>
+<div v-if="!income.missions.length" class="income-panel income-empty"><span>✧</span><strong>새로운 기회를 발견하세요</strong><small>능력을 발동하면 무작위 임무가 생성됩니다.</small></div>
+</template>
 <p class="income-note">기록은 현재 브라우저에 저장됩니다. 게임 데이터 초기화 또는 브라우저 데이터 삭제 시 사라질 수 있습니다.</p>
 </section>
 <section v-if="!app" class="pb-launch"><h2>PLAYBOARD</h2><div class="pb-apps"><button @click="app='schedule'"><span>▦</span>일정</button><button @click="app='data'"><span>▤</span>데이터</button><button @click="app='npc'"><span>♙</span>NPC</button><button @click="app='project'"><span>▥</span>프로젝트 보드</button><button @click="openIncome"><span>₩</span>수익보장</button></div><div class="pb-update" aria-live="polite"><strong>시스템 업데이트 · {{update.status}}</strong><span>현재 {{update.current.slice(0,7)||"—"}} / 서버 {{update.latest.slice(0,7)||"—"}}</span><span>자동 확인 60초 · {{update.checked||"확인 전"}}</span><button @click="watcher?.check(true)">업데이트 확인</button></div></section>
@@ -81,6 +87,7 @@ onUnmounted(()=>watcher?.stop())
 .income-funds{padding:10px 14px;gap:0;margin-top:0;border-radius:10px}.income-funds strong{line-height:1.15;font-size:clamp(24px,5vw,34px)}.mission-active{display:grid;gap:14px}.mission-active h3{font-size:20px;margin:0}.mission-status{display:flex;align-items:center;gap:7px;font-size:12px;color:#a8d8bc}.mission-status i{width:7px;height:7px;border-radius:50%;background:#a8d8bc}.mission-count{display:grid;gap:5px;text-align:center;padding:12px 0}.mission-count small{font-size:11px;color:#91a0b5}.mission-count strong{font-size:clamp(22px,5vw,32px);font-variant-numeric:tabular-nums}.mission-track{height:8px;border-radius:99px;background:#ffffff12;overflow:hidden}.mission-track>div{height:100%;background:linear-gradient(90deg,#a58a56,#f2d59a);border-radius:99px;transition:width .3s}.mission-times,.mission-profit{display:flex;justify-content:space-between;align-items:center;gap:8px}.mission-times{font-size:11px;color:#a9bacb}.mission-profit{border-top:1px solid #ffffff12;padding-top:14px;font-size:13px;color:#a9bacb}.mission-profit strong{color:#f2d59a;font-size:20px;text-align:right;overflow-wrap:anywhere}
 .income-controls.ability-card{margin-top:14px;padding:14px;background:#192333;border:1px solid #d8bb8055;border-radius:14px;display:grid;gap:10px}.ability-heading{display:flex;justify-content:space-between;align-items:center;font-size:17px}.ability-heading b{color:#d8bb80;font-size:18px}.ability-exp{text-align:right;color:#a9bacb;font-size:11px}
 .income-app .income-top .income-funds{display:flex;flex-direction:row;justify-content:flex-end;align-items:center;box-sizing:border-box;text-align:right}.income-app .income-top .income-funds>strong{display:block;flex:1 1 auto;width:auto;min-width:0;text-align:right!important;margin:0}
+.ability-exp{display:flex;justify-content:space-between}.compact-mission{display:grid;gap:8px;padding:12px 14px}.compact-mission h3{margin:0;font-size:16px}.mission-summary{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}.mission-summary strong{font-size:18px}.mission-summary b,.payment-row b{color:#f2d59a}.mission-payments{background:#101722;border-radius:8px;padding:9px;display:grid;gap:8px}.payment-row{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px;font-size:12px}.payment-row small{font-size:10px;color:#a9bacb}.paid,.payment-row.paid b{color:#91e5ba}.mission-payments>small{font-size:10px;color:#a9bacb;text-align:right}
 </style>
 <style>
 main#app:has(> .income-app){width:100%;max-width:none;margin:0;display:block}
