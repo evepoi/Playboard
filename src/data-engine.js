@@ -317,7 +317,9 @@ export function mutateIncome(action,id){
  const available=()=>BigInt(s.balance)>reserved()?BigInt(s.balance)-reserved():0n
  if(action==='catalog'){if(!Array.isArray(id)||!id.length||id.length>1000||id.some(r=>!Array.isArray(r)||r.length!==8||r.slice(0,2).some(x=>typeof x!=='string'||!x.trim())||r.slice(2).some(x=>!Number.isSafeInteger(x)||x<0)||r[2]>r[3]||r[4]>r[5]||r[4]<r[3]||r[6]<1||r[6]>r[7]||r[7]>525600))throw Error('거래 데이터 형식 오류');s.catalog=id}
  s.catalog??=routeData
- if(action==='discover'&&s.missions.filter(m=>m.kind!=='ordinary').length<s.level){const offer=specialOffer(s.level,available(),s.catalog);if(offer)s.missions.push({...offer,id:++s.seq})}
+ s.nextDiscoverAt??=0
+ const routeLimit=s.level+2
+ if(action==='discover'&&now>=s.nextDiscoverAt&&s.missions.filter(m=>m.kind!=='ordinary').length<routeLimit){const offer=specialOffer(s.level,available(),s.catalog);if(offer){s.missions.push({...offer,id:++s.seq});s.nextDiscoverAt=now+randomInt(10,Math.max(10,Math.floor(300/Math.sqrt(s.level))))*1000}}
 
  for(const m of s.missions)if(m.kind==='ordinary'&&!m.auto){m.auto=true;m.fee='0'}
  s.board??=[]
