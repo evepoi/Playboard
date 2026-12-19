@@ -185,6 +185,43 @@ export function saveProject(project){
  })
 }
 
+// [name,minCost,maxCost,minProfitOrPercent,maxProfitOrPercent,minMinutes,maxMinutes,rarity]
+const incomeCatalog={1:[
+["길에서 현금 발견",0,0,1000,50000,1,5,0],
+["분실물 반환",0,0,10000,100000,5,15,0],
+["온라인 설문 참여",0,0,5000,30000,5,20,0],
+["온라인 자료 정리",0,0,20000,100000,10,30,0],
+["물품 운반",0,0,30000,150000,15,30,0],
+["단기 업무 대행",0,0,50000,300000,30,60,0],
+["무료 물품 확보 및 판매",0,0,30000,500000,20,60,1],
+["가치 있는 정보 제공",0,0,100000,3000000,30,90,2],
+["희귀 물품 발견",0,0,500000,10000000,10,120,3],
+["특별한 수익 기회",0,0,1000000,100000000,30,180,4],
+["생활용품 재판매",10000,100000,10,50,5,20,0],
+["할인 상품 재판매",10000,300000,20,80,10,30,0],
+["중고 의류 거래",30000,500000,20,100,10,40,0],
+["중고 전자기기 거래",50000,3000000,10,80,15,60,1],
+["한정판 상품 거래",100000,5000000,30,200,20,90,1],
+["재고 상품 매입",300000,10000000,20,100,30,120,1],
+["수집품 매입 및 판매",500000,30000000,30,300,30,120,2],
+["단기 유통 계약",1000000,50000000,10,50,60,180,2],
+["희귀 물품 매입",1000000,100000000,50,500,30,180,3],
+["특별 거래 기회",1000000,500000000,100,1000,60,240,4]
+]}
+const incomeWeights=[60,25,10,4,1]
+const randomInt=(min,max)=>min+Math.floor(Math.random()*(max-min+1))
+function discoverIncome(level,balance){
+ const eligible=Object.entries(incomeCatalog).filter(([unlock])=>Number(unlock)<=level).flatMap(([unlock,rows])=>rows.map(row=>({unlock:Number(unlock),row}))).filter(({row})=>BigInt(row[1])<=balance)
+ const tiers=incomeWeights.map((weight,i)=>({weight,items:eligible.filter(({row})=>row[7]===i)})).filter(t=>t.items.length)
+ let roll=randomInt(1,tiers.reduce((sum,t)=>sum+t.weight,0));const tier=tiers.find(t=>(roll-=t.weight)<=0)
+ const {unlock,row}=tier.items[randomInt(0,tier.items.length-1)]
+ const [name,minCost,maxCost,minProfit,maxProfit,minMinutes,maxMinutes,rarity]=row
+ const cap=balance<BigInt(maxCost)?Number(balance):maxCost
+ const cost=BigInt(randomInt(minCost,cap))
+ const profit=cost===0n?BigInt(randomInt(minProfit,maxProfit)):cost*BigInt(randomInt(minProfit,maxProfit))/100n
+ return {name,cost:cost.toString(),profit:profit.toString(),minutes:randomInt(minMinutes,maxMinutes),unlock,rarity}
+}
+
  // Atomic game-state mutation; concurrent tabs cannot collect twice.
 export function mutateIncome(action){
  return transaction('readwrite',(store,done,guard)=>{
@@ -195,10 +232,7 @@ export function mutateIncome(action){
  s.level??=1;s.exp??=0
  if(s.active&&s.active.end<=now){s.balance=(BigInt(s.balance)+BigInt(s.active.cost)+BigInt(s.active.profit)).toString();s.exp+=s.active.minutes;while(s.exp>=s.level*100){s.exp-=s.level*100;s.level++}s.active=null}
  if(action==='discover'&&!s.active&&!s.offer){
- const names=['온라인 자료 정리','단기 업무 계약','중고 물품 거래','디지털 콘텐츠 판매','기업 프로젝트','희귀 물품 거래']
- const i=Math.floor(Math.random()*names.length), balance=BigInt(s.balance),cost=i%2?balance/10n:0n
- const profit=(BigInt(10000+Math.floor(Math.random()*490001))+cost*BigInt(10+Math.floor(Math.random()*91))/100n).toString()
- s.offer={name:names[i],cost:cost.toString(),profit,minutes:5+Math.floor(Math.random()*116)}
+ s.offer=discoverIncome(s.level,BigInt(s.balance))
  }
  if(action==='start'&&s.offer&&!s.active&&BigInt(s.balance)>=BigInt(s.offer.cost)){
  s.balance=(BigInt(s.balance)-BigInt(s.offer.cost)).toString();s.active={...s.offer,start:now,end:now+s.offer.minutes*60000};s.offer=null
