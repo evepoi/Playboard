@@ -263,12 +263,28 @@ const routeData=[
 ["한정판 시계","중고 상점",500000,5000000,8000000,50000000,30,180],
 ["기업 기술자산","자산 매각센터",1200000000,1200000000,3800000000,3800000000,60,180]
 ]
+const routeVariants=[
+["정보","기업 거래 정보",["온라인 자료실","사업 정보센터"],0,0,50000,3500000,10,60,["발견","중개"]],
+["골동품","오래된 도자기",["중고 장터","골동품점"],10000,500000,1000000,300000000,30,720,["발견","매입","경매"]],
+["미술품","미확인 회화",["폐업 화랑","경매장"],100000,5000000,6000000,150000000,60,720,["발견","매입","경매"]],
+["유통","전자기기 재고",["물류 창고","도매센터"],100000,30000000,31000000,90000000,60,1440,["매입","계약"]],
+["부동산","저평가 토지",["부동산 중개소","경매장"],10000000,500000000,510000000,900000000,720,4320,["매입","경매"]],
+["기술","기술 사업권",["기업 매각센터","기술 거래소"],100000000,1200000000,1300000000,3800000000,180,5760,["계약","인수"]],
+["기업","기업 지분",["기업 매각센터","투자 상담소"],500000000,3000000000,3100000000,8000000000,1440,10080,["투자","인수"]]
+]
 function specialOffer(level,balance,catalog=routeData){
- const eligible=catalog.filter(r=>BigInt(r[2])<=balance)
+ const custom=catalog.map(r=>[r[0],r[0],[r[1]],...r.slice(2),["발견","매입"]])
+ const eligible=[...custom,...routeVariants].filter(r=>BigInt(r[3])<=balance)
  if(!eligible.length)return null
- const [item,place,lo,hi,slo,shi,tlo,thi]=eligible[randomInt(0,eligible.length-1)]
+ const [category,item,places,lo,hi,slo,shi,tlo,thi,types]=eligible[randomInt(0,eligible.length-1)]
  const cost=randomInt(lo,Number(balance<BigInt(hi)?balance:BigInt(hi))),sale=randomInt(slo,shi),minutes=randomInt(tlo,thi)
- return {name:item+' 거래',item,place,story:place+'에서 '+item+'의 거래 기회를 발견했습니다.',cost:String(cost),sale:String(sale),profit:String(BigInt(sale)-BigInt(cost)),minutes,unlock:1,rarity:3,kind:'special',route:true}
+ const place=places[randomInt(0,places.length-1)],type=types[randomInt(0,types.length-1)]
+ const count=minutes>=180&&Math.random()<0.5?randomInt(2,4):1
+ return {name:item+' '+type,item,place,category,type,story:place+'에서 '+item+'의 '+type+' 기회를 발견했습니다.',cost:String(cost),sale:String(sale),profit:String(BigInt(sale)-BigInt(cost)),minutes,installments:count,unlock:1,rarity:3,kind:'special',route:true}
+}
+function routePayments(m){
+ const count=m.installments??1,total=BigInt(m.profit),base=total/BigInt(count)
+ return Array.from({length:count},(_,i)=>({at:m.start+Math.round((m.end-m.start)*(i+1)/count),amount:String(i===count-1?total-base*BigInt(count-1):base),paid:false}))
 }
 function ordinaryOffer(row,id,balance){
  const [name,min,unit,maxLow,maxHigh,lo,hi,canOut]=row
@@ -318,7 +334,7 @@ export function mutateIncome(action,id){
  }}
  if(action==='start'){
  const m=s.missions.find(m=>m.id===id&&!m.start)
- if(m&&BigInt(s.balance)>=BigInt(m.cost)){s.balance=String(BigInt(s.balance)-BigInt(m.cost));m.start=now;m.end=now+m.minutes*60000;m.payments=m.route?[{at:m.end,amount:m.profit,paid:false}]:paymentPlan(m,now)}
+ if(m&&BigInt(s.balance)>=BigInt(m.cost)){s.balance=String(BigInt(s.balance)-BigInt(m.cost));m.start=now;m.end=now+m.minutes*60000;m.payments=m.route?routePayments(m):paymentPlan(m,now)}
  }
  store.put(s,key);done(s)
  })
