@@ -254,13 +254,21 @@ function paymentPlan(m,start){
  return Array.from({length:count},(_,i)=>({at:start+Math.round(m.minutes*60000*(i+1)/count),amount:(i===count-1?total-base*BigInt(count-1):base).toString(),paid:false}))
 }
 const ordinaryCatalog=[["폐품 수집",0,0,1000,3000,10,60,1],["무료 물품 판매",0,0,3000,15000,10,180,1],["온라인 설문",0,0,1000,3000,5,30,0],["자료 입력",0,0,1000,4000,10,120,1],["물품 운반",0,0,3000,10000,10,120,1],["청소 업무",0,0,3000,10000,10,120,1],["상품 포장",0,0,1000,3000,10,60,1],["전단지 배포",0,0,1000,3000,10,60,1],["음료 판매",1000,500,700,1500,10,180,1],["간식 판매",3000,1500,1800,3000,10,240,1],["과일 판매",3000,2000,2400,4000,10,240,1],["문구류 판매",5000,2500,3000,5000,10,360,1],["생활용품 판매",5000,2500,3000,5000,10,360,1],["중고 도서 판매",5000,2500,3000,6000,10,720,1],["중고 의류 판매",10000,5000,6000,12000,10,720,1],["중고 가구 거래",30000,15000,18000,35000,30,720,1],["중고 전자기기 거래",30000,15000,18000,40000,10,720,1],["수공예품 제작",5000,2500,3500,7000,30,360,1],["음식 판매",5000,2500,3500,6000,30,360,1],["재고 상품 판매",100000,50000,60000,120000,60,1440,1]]
-const specialNames=["골동품 발견","미술품 발견","희귀 동전 발견","오래된 우표 발견","귀금속 발견","희귀 보석 발견","한정판 수집품 발견","오래된 시계 발견","중고 물품 가치 발견","특별 경매 기회"]
-function specialOffer(level,balance){
- const name=specialNames[randomInt(0,specialNames.length-1)]
- const cost=balance>0n?BigInt(randomInt(0,Number(balance>1000000n?1000000n:balance))):0n
- const profit=BigInt(randomInt(100000,Math.random()<0.03?300000000:15000000))*BigInt(level)
- const minutes=randomInt(10,360)
- return {name,cost:String(cost),profit:String(profit),minutes,unlock:1,rarity:3,kind:'special'}
+const routeData=[
+["무료 고서 발견","헌책방",0,0,30000,300000,10,40],
+["무료 수집품 발견","나눔 장터",0,0,100000,1000000,20,60],
+["조선 백자","골동품점",35000,150000,12500000,85000000,60,180],
+["희귀 동전","수집품 장터",10000,80000,500000,5000000,20,90],
+["회화 작품","폐업 화랑",100000,1000000,5000000,80000000,60,240],
+["한정판 시계","중고 상점",500000,5000000,8000000,50000000,30,180],
+["기업 기술자산","자산 매각센터",1200000000,1200000000,3800000000,3800000000,60,180]
+]
+function specialOffer(level,balance,catalog=routeData){
+ const eligible=catalog.filter(r=>BigInt(r[2])<=balance)
+ if(!eligible.length)return null
+ const [item,place,lo,hi,slo,shi,tlo,thi]=eligible[randomInt(0,eligible.length-1)]
+ const cost=randomInt(lo,Number(balance<BigInt(hi)?balance:BigInt(hi))),sale=randomInt(slo,shi),minutes=randomInt(tlo,thi)
+ return {name:item+' 거래',item,place,story:place+'에서 '+item+'의 거래 기회를 발견했습니다.',cost:String(cost),sale:String(sale),profit:String(BigInt(sale)-BigInt(cost)),minutes,unlock:1,rarity:3,kind:'special',route:true}
 }
 function ordinaryOffer(row,id,balance){
  const [name,min,unit,maxLow,maxHigh,lo,hi,canOut]=row
@@ -291,7 +299,10 @@ export function mutateIncome(action,id){
  s.missions=s.missions.filter(m=>!m.finished)
  const reserved=()=>s.missions.filter(m=>!m.start).reduce((n,m)=>n+BigInt(m.cost),0n)
  const available=()=>BigInt(s.balance)>reserved()?BigInt(s.balance)-reserved():0n
- if(action==='discover'&&s.missions.filter(m=>m.kind!=='ordinary').length<s.level)s.missions.push({...specialOffer(s.level,available()),id:++s.seq})
+ if(action==='catalog'){if(!Array.isArray(id)||!id.length||id.length>1000||id.some(r=>!Array.isArray(r)||r.length!==8||r.slice(0,2).some(x=>typeof x!=='string'||!x.trim())||r.slice(2).some(x=>!Number.isSafeInteger(x)||x<0)||r[2]>r[3]||r[4]>r[5]||r[4]<r[3]||r[6]<1||r[6]>r[7]||r[7]>525600))throw Error('거래 데이터 형식 오류');s.catalog=id}
+ s.catalog??=routeData
+ if(action==='discover'&&s.missions.filter(m=>m.kind!=='ordinary').length<s.level){const offer=specialOffer(s.level,available(),s.catalog);if(offer)s.missions.push({...offer,id:++s.seq})}
+
  for(const m of s.missions)if(m.kind==='ordinary'&&!m.auto){m.auto=true;m.fee='0'}
  s.board??=[]
  for(const m of s.board)m.expires??=now+randomInt(5,30)*60000
@@ -299,7 +310,7 @@ export function mutateIncome(action,id){
  delete s.boardBand
  // Keep displayed offers stable even when available capital changes.
  const pool=ordinaryCatalog.filter(r=>BigInt(r[1])<=available()&&!s.board.some(m=>m.name===r[0]))
- while(s.board.length<3&&pool.length){const funded=pool.filter(r=>r[1]>0);const chosen=funded.length&&Math.random()<0.8?funded[randomInt(0,funded.length-1)]:pool[randomInt(0,pool.length-1)];const r=pool.splice(pool.indexOf(chosen),1)[0];s.board.push({...ordinaryOffer(r,++s.seq,available()),expires:now+randomInt(5,30)*60000})}
+ while(false&&s.board.length<3&&pool.length){const funded=pool.filter(r=>r[1]>0);const chosen=funded.length&&Math.random()<0.8?funded[randomInt(0,funded.length-1)]:pool[randomInt(0,pool.length-1)];const r=pool.splice(pool.indexOf(chosen),1)[0];s.board.push({...ordinaryOffer(r,++s.seq,available()),expires:now+randomInt(5,30)*60000})}
  if(action==='ordinary'&&s.missions.filter(m=>m.kind==='ordinary').length<s.level+2){
  const m=s.board.find(m=>m.id===id&&m.expires>now),auto=true
  if(m&&available()>=BigInt(m.cost)){
@@ -307,7 +318,7 @@ export function mutateIncome(action,id){
  }}
  if(action==='start'){
  const m=s.missions.find(m=>m.id===id&&!m.start)
- if(m&&BigInt(s.balance)>=BigInt(m.cost)){s.balance=String(BigInt(s.balance)-BigInt(m.cost));m.start=now;m.end=now+m.minutes*60000;m.payments=paymentPlan(m,now)}
+ if(m&&BigInt(s.balance)>=BigInt(m.cost)){s.balance=String(BigInt(s.balance)-BigInt(m.cost));m.start=now;m.end=now+m.minutes*60000;m.payments=m.route?[{at:m.end,amount:m.profit,paid:false}]:paymentPlan(m,now)}
  }
  store.put(s,key);done(s)
  })
