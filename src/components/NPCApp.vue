@@ -1,6 +1,7 @@
 <script setup>
 import {ref,onMounted} from 'vue'
 import {listNPCs,createNPC,updateNPC,deleteNPC,NPC_VERSION} from '../npc-engine.js'
+defineProps({fromBoard:Boolean})
 defineEmits(['close'])
 const rows=ref([]),form=ref(null),busy=ref(false),ready=ref(false),error=ref('')
 async function run(fn){if(busy.value)return;busy.value=true;error.value='';try{await fn()}catch(e){error.value=e.message||'처리 실패'}finally{busy.value=false}}
@@ -12,7 +13,7 @@ function remove(n){if(confirm(n.name+' NPC를 삭제할까요?'))return run(asyn
 </script>
 <template>
 <section class="npc-app">
-<div class="npc-toolbar"><button :disabled="busy" @click="$emit('close')">‹ 홈</button><strong>NPC</strong><button :disabled="busy||!ready" @click="add">＋ 생성</button></div>
+<div class="npc-toolbar"><button :disabled="busy" @click="$emit('close')">‹ {{fromBoard?'보드':'홈'}}</button><strong>NPC</strong><button :disabled="busy||!ready" @click="add">＋ 생성</button></div>
 <div class="npc-body"><div class="npc-card"><strong>NPC ENGINE v{{NPC_VERSION}}.0</strong><p>등록된 NPC {{rows.length}}명</p></div>
 <p v-if="error" role="alert">{{error}}</p>
 <div v-for="n in rows" :key="n.id" class="npc-card npc-row"><div><strong>{{n.name}}</strong><p>{{n.age}}세 · {{n.gender}}</p></div><button :disabled="busy" @click="form={...n}">수정</button><button :disabled="busy" @click="remove(n)">삭제</button></div>

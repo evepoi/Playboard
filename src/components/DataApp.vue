@@ -8,7 +8,7 @@ async function refresh(){
  try{keys.value=await inspectData();ready.value=true;status.value='저장소 정상'}catch{ready.value=false;status.value='저장소 확인 실패'}finally{busy.value=false}
 }
 async function reset(){
- if(busy.value||!ready.value||!confirm('현재 플레이와 NPC 데이터를 초기화할까요? 일반 일정과 시스템 설정은 유지됩니다.'))return
+ if(busy.value||!ready.value||!confirm('프로젝트 보드와 NPC를 포함한 플레이 데이터를 초기화할까요? 일반 일정과 시스템 설정은 유지됩니다.'))return
  busy.value=true
  try{await resetPlay();await refresh();if(ready.value)status.value='플레이 초기화 완료'}catch{status.value='초기화 실패'}finally{busy.value=false}
 }
