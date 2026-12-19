@@ -192,7 +192,8 @@ export function mutateIncome(action){
  q.onsuccess=guard(()=>{
  const s=q.result??{balance:'0',active:null,offer:null},now=Date.now()
  delete s.history
- if(s.active&&s.active.end<=now){s.balance=(BigInt(s.balance)+BigInt(s.active.cost)+BigInt(s.active.profit)).toString();s.active=null}
+ s.level??=1;s.exp??=0
+ if(s.active&&s.active.end<=now){s.balance=(BigInt(s.balance)+BigInt(s.active.cost)+BigInt(s.active.profit)).toString();s.exp+=s.active.minutes;while(s.exp>=s.level*100){s.exp-=s.level*100;s.level++}s.active=null}
  if(action==='discover'&&!s.active&&!s.offer){
  const names=['온라인 자료 정리','단기 업무 계약','중고 물품 거래','디지털 콘텐츠 판매','기업 프로젝트','희귀 물품 거래']
  const i=Math.floor(Math.random()*names.length), balance=BigInt(s.balance),cost=i%2?balance/10n:0n
