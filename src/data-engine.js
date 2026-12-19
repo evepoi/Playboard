@@ -184,3 +184,24 @@ export function saveProject(project){
   }
  })
 }
+
+ // Atomic game-state mutation; concurrent tabs cannot collect twice.
+export function mutateIncome(action){
+ return transaction('readwrite',(store,done,guard)=>{
+ const key=recordKey('play','income','state'),q=store.get(key)
+ q.onsuccess=guard(()=>{
+ const s=q.result??{balance:'0',active:null,offer:null,history:[]},now=Date.now()
+ if(s.active&&s.active.end<=now){s.balance=(BigInt(s.balance)+BigInt(s.active.cost)+BigInt(s.active.profit)).toString();s.history.unshift({...s.active});s.active=null}
+ if(action==='discover'&&!s.active&&!s.offer){
+ const names=['온라인 자료 정리','단기 업무 계약','중고 물품 거래','디지털 콘텐츠 판매','기업 프로젝트','희귀 물품 거래']
+ const i=Math.floor(Math.random()*names.length), balance=BigInt(s.balance),cost=i%2?balance/10n:0n
+ const profit=(BigInt(10000+Math.floor(Math.random()*490001))+cost*BigInt(10+Math.floor(Math.random()*91))/100n).toString()
+ s.offer={name:names[i],cost:cost.toString(),profit,minutes:5+Math.floor(Math.random()*116)}
+ }
+ if(action==='start'&&s.offer&&!s.active&&BigInt(s.balance)>=BigInt(s.offer.cost)){
+ s.balance=(BigInt(s.balance)-BigInt(s.offer.cost)).toString();s.active={...s.offer,start:now,end:now+s.offer.minutes*60000};s.offer=null
+ }
+ store.put(s,key);done(s)
+ })
+ })
+}
