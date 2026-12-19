@@ -190,8 +190,9 @@ export function mutateIncome(action){
  return transaction('readwrite',(store,done,guard)=>{
  const key=recordKey('play','income','state'),q=store.get(key)
  q.onsuccess=guard(()=>{
- const s=q.result??{balance:'0',active:null,offer:null,history:[]},now=Date.now()
- if(s.active&&s.active.end<=now){s.balance=(BigInt(s.balance)+BigInt(s.active.cost)+BigInt(s.active.profit)).toString();s.history.unshift({...s.active});s.active=null}
+ const s=q.result??{balance:'0',active:null,offer:null},now=Date.now()
+ delete s.history
+ if(s.active&&s.active.end<=now){s.balance=(BigInt(s.balance)+BigInt(s.active.cost)+BigInt(s.active.profit)).toString();s.active=null}
  if(action==='discover'&&!s.active&&!s.offer){
  const names=['온라인 자료 정리','단기 업무 계약','중고 물품 거래','디지털 콘텐츠 판매','기업 프로젝트','희귀 물품 거래']
  const i=Math.floor(Math.random()*names.length), balance=BigInt(s.balance),cost=i%2?balance/10n:0n
