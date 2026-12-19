@@ -10,15 +10,18 @@ import ScheduleApp from './components/ScheduleApp.vue'
 const app=ref('income')
 const income=ref(null), incomeError=ref(''), busy=ref(false), clock=ref(Date.now())
 let incomeTimer
+let incomeReading=false
 const money=v=>BigInt(v??'0').toLocaleString('ko-KR')+'원'
 const date=v=>new Date(v).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})
 const kstDate=v=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',weekday:'short'}).format(v)
 const kstTime=v=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(v)
 const remaining=v=>{const n=Math.max(0,Math.ceil((v-clock.value)/1000));return Math.floor(n/3600)+'시간 '+Math.floor(n%3600/60)+'분 '+n%60+'초'}
 async function incomeAction(action='read',id){
- if(busy.value)return
- busy.value=true
- try{income.value=await mutateIncome(action,id);incomeError.value=''}catch(e){incomeError.value='저장 실패: '+e.message}finally{busy.value=false}
+ if(busy.value||incomeReading)return
+ const silent=action==='read'
+ incomeReading=true
+ if(!silent)busy.value=true
+ try{income.value=await mutateIncome(action,id);incomeError.value=''}catch(e){incomeError.value='저장 실패: '+e.message}finally{incomeReading=false;if(!silent)busy.value=false}
 }
 function openIncome(){app.value='income';incomeAction()}
 onMounted(()=>{incomeAction();incomeTimer=setInterval(()=>{clock.value=Date.now();if(app.value==='income'&&(!income.value||income.value.missions?.some(m=>m.start&&(m.kind!=='ordinary'||m.auto)&&(m.end<=clock.value||m.payments.some(p=>!p.paid&&p.at<=clock.value)))))incomeAction()},1000)})
