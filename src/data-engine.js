@@ -48,8 +48,11 @@ const legacyKey='playboard-schedule-v1'
 const endTime=r=>Date.parse(r.endDate+'T'+r.end+':00+09:00')
 let expirationTimer
 let channel
-function announce(ids){
- window.dispatchEvent(new CustomEvent('schedule-expired',{detail:ids}))
+function announce(payload){
+ const {expired,deaths}=payload instanceof Set?{expired:payload,deaths:new Map()}:payload
+ const event=new CustomEvent('schedule-expired',{detail:expired})
+ event.deaths=deaths
+ window.dispatchEvent(event)
 }
 function connect(){
  if(channel||!('BroadcastChannel' in window))return
@@ -74,20 +77,27 @@ async function schedules(next){
     if(rows.length)store.put(rows,key)
     else store.delete(key)
    }
-   if(expired.size){
-    const cursor=store.openCursor(IDBKeyRange.bound('play:project:','play:project;',false,true))
-    cursor.onsuccess=()=>{
-     const c=cursor.result
-     if(!c)return
-     const project=c.value
-     if(Array.isArray(project.links)){
-      const links=project.links.filter(l=>l.action!=='schedule.read'||!expired.has(l.id))
-      if(links.length!==project.links.length)c.update({...project,links})
+   const deaths=new Map()
+   done({rows,expired,deaths})
+   if(!expired.size)return
+   // Only a persisted event on a naturally expired schedule can remove an NPC.
+   const ended=new Set(current.filter(r=>expired.has(r.id)&&endTime(r)<=now).map(r=>r.id))
+   const query=store.getAll(IDBKeyRange.bound('play:project:','play:project;',false,true))
+   query.onsuccess=()=>{
+    const projects=query.result
+    for(const project of projects){
+     for(const link of project.links){
+      if(link.action==='schedule.read'&&ended.has(link.id)&&link.deathNpcId){
+       deaths.set(project.id+':'+link.id,link.deathNpcId)
+      }
      }
-     c.continue()
+    }
+    const dead=new Set(deaths.values())
+    for(const id of dead)store.delete(recordKey('play','npc',id))
+    for(const project of projects){
+     if(pruneLinks(project,expired,dead))store.put(project,recordKey('play','project',project.id))
     }
    }
-   done({rows,expired})
   }
  })
  // Remove the old copy only after the migration transaction commits.
@@ -100,8 +110,9 @@ async function schedules(next){
  }
  if(nearest!==Infinity)expirationTimer=setTimeout(checkExpiration,Math.min(2147483647,Math.max(0,nearest-Date.now())))
  if(result.expired.size){
-  announce(result.expired)
-  channel?.postMessage(result.expired)
+  const payload={expired:result.expired,deaths:result.deaths}
+  announce(payload)
+  channel?.postMessage(payload)
  }
  return result.rows
 }
@@ -117,4 +128,53 @@ export function inspectData(){
 export function listRecords(scope,engine){
  const prefix=recordKey(scope,engine,'_').slice(0,-1)
  return transaction('readonly',(s,done)=>{const q=s.getAll(IDBKeyRange.bound(prefix,prefix.slice(0,-1)+';',false,true));q.onsuccess=()=>done(q.result)})
+}
+
+export function pruneLinks(project,expired,dead){
+ const links=project.links.filter(l=>!(l.action==='schedule.read'&&expired.has(l.id))&&
+   !(l.action==='npc.read'&&dead.has(l.id)))
+ let changed=links.length!==project.links.length
+ for(const link of links){
+  if(dead.has(link.deathNpcId)){
+   delete link.deathNpcId
+   changed=true
+  }
+ }
+ if(changed)project.links=links
+ return changed
+}
+
+// A pending edit must never recreate a deleted NPC or reattach its ID.
+export function replaceNPC(npc){
+ const key=recordKey('play','npc',npc.id)
+ return transaction('readwrite',(store,done)=>{
+  const q=store.get(key)
+  q.onsuccess=()=>{
+   if(!q.result){done(false);return}
+   store.put(npc,key)
+   done(true)
+  }
+ })
+}
+export function saveProject(project){
+ return transaction('readwrite',(store,done)=>{
+  const q=store.get(recordKey('personal','schedule','rows'))
+  q.onsuccess=()=>{
+   const active=new Set((q.result??[]).filter(r=>endTime(r)>Date.now()).map(r=>r.id))
+   const npc=store.getAllKeys(IDBKeyRange.bound('play:npc:','play:npc;',false,true))
+   npc.onsuccess=()=>{
+    const keys=new Set(npc.result)
+    const exists=id=>keys.has(recordKey('play','npc',id))
+    project.links=project.links.filter(l=>l.action!=='npc.read'||exists(l.id))
+    for(const l of project.links){
+     if(l.action==='schedule.read'&&(!active.has(l.id)||l.deathNpcId&&!exists(l.deathNpcId))){
+      done(false)
+      return
+     }
+    }
+    store.put(project,recordKey('play','project',project.id))
+    done(true)
+   }
+  }
+ })
 }

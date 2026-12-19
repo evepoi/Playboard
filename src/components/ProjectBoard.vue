@@ -1,6 +1,6 @@
 <script setup>
 import {ref,onMounted,onUnmounted} from 'vue'
-import {listRecords,write,loadSchedules} from '../data-engine.js'
+import {listRecords,saveProject,pruneLinks,loadSchedules} from '../data-engine.js'
 import {listNPCs} from '../npc-engine.js'
 import NPCApp from './NPCApp.vue'
 import ScheduleApp from './ScheduleApp.vue'
@@ -8,7 +8,7 @@ import ScheduleApp from './ScheduleApp.vue'
 const emit=defineEmits(['close','editing'])
 const engines={
   'schedule.read':{label:'일정 조회',title:'일정',app:ScheduleApp,load:loadSchedules,detail:r=>r.date+' · '+r.start},
-  'npc.read':{label:'NPC 조회',title:'NPC',app:NPCApp,load:listNPCs,detail:r=>r.age+'세 · '+r.gender}
+  'npc.read':{label:'NPC 조회',title:'NPC',app:NPCApp,load:listNPCs,detail:r=>r.age+'세 · '+r.gender+' · '+r.id.slice(0,8)}
 }
 const projects=ref([]), draft=ref(null), source=ref(''), visiting=ref(false)
 const rows=ref({}), busy=ref(false), error=ref(''), ready=ref(false)
@@ -36,24 +36,27 @@ function clearScene(){
  highlight.value=null
 }
 onUnmounted(clearScene)
-function showEnding(ids){
+function showEnding(ids,deaths,dead){
  if(visiting.value||source.value||document.hidden)return
  const ended=l=>l.action==='schedule.read'&&ids.has(l.id)
  const active=draft.value?[draft.value]:projects.value
  const affected=active.filter(p=>p.links.some(ended))
  if(!affected.length)return
- const project=affected[0]
- const link=project.links.find(ended)
- const npc=project.links.find(l=>l.action==='npc.read')
+ const hasDeath=p=>p.links.some(l=>ended(l)&&deaths.has(p.id+':'+l.id))
+ const project=affected.find(hasDeath)||affected[0]
+ const link=project.links.find(l=>ended(l)&&deaths.has(project.id+':'+l.id))||project.links.find(ended)
+ const victim=deaths.get(project.id+':'+link.id)
+ const name=rows.value['npc.read']?.find(n=>n.id===victim)?.name
+ const npc=project.links.find(l=>l.action==='npc.read'&&!dead.has(l.id))
  const speaker=rows.value['npc.read']?.find(r=>r.id===npc?.id)?.name
- const next=project.links.slice(project.links.indexOf(link)+1).find(l=>!ended(l))
+ const next=project.links.slice(project.links.indexOf(link)+1).find(l=>!ended(l)&&!(l.action==='npc.read'&&dead.has(l.id)))
  const count=new Set(affected.flatMap(p=>p.links.filter(ended).map(l=>l.id))).size
  const title=rows.value['schedule.read']?.find(r=>r.id===link.id)?.name
  clearScene()
  notice.value={
   key:++sequence,
   title:count>1?('일정 '+count+'개 종료'):title||'일정 종료',
-  message:speaker?speaker+' · 일정이 끝났어요.':(project.title||'프로젝트 보드')+' · 일정 종료',
+  message:victim?(name?name+' 사망':'NPC 사망'):speaker?speaker+' · 일정이 끝났어요.':(project.title||'프로젝트 보드')+' · 일정 종료',
   next:next?resolve(next):''
  }
  fadeTimer=setTimeout(()=>{
@@ -64,13 +67,20 @@ function showEnding(ids){
   }
  },5000)
 }
-function expired({detail:ids}){
- showEnding(ids)
- const key='schedule.read'
- if(rows.value[key])rows.value[key]=rows.value[key].filter(r=>!ids.has(r.id))
- for(const p of [...projects.value,draft.value]){
-  if(p)p.links=p.links.filter(l=>l.action!==key||!ids.has(l.id))
+function expired({detail:ids,deaths=new Map()}){
+ const dead=new Set(deaths.values())
+ showEnding(ids,deaths,dead)
+ for(const [key,removed] of [['schedule.read',ids],['npc.read',dead]]){
+  if(rows.value[key])rows.value[key]=rows.value[key].filter(r=>!removed.has(r.id))
  }
+ for(const p of [...projects.value,draft.value]){
+  if(p)pruneLinks(p,ids,dead)
+ }
+}
+function setDeath(link,event){
+ const id=event.target.value
+ if(id)link.deathNpcId=id
+ else delete link.deathNpcId
 }
 onMounted(()=>window.addEventListener('schedule-expired',expired))
 onUnmounted(()=>window.removeEventListener('schedule-expired',expired))
@@ -102,7 +112,10 @@ async function save(){
   if(!p.title||busy.value)return
   busy.value=true
   try{
-    await write('play','project',p.id,p)
+    if(!await saveProject(p)){
+      error.value='종료되거나 삭제된 항목의 연결을 확인해 주세요.'
+      return
+    }
     projects.value=[p,...projects.value.filter(x=>x.id!==p.id)]
     draft.value=null
     error.value=''
@@ -170,11 +183,20 @@ function order(id){
    <label>제목<input v-model="draft.title" placeholder="프로젝트 이름"></label>
    <label>설명<textarea v-model="draft.description" rows="3" placeholder="간단한 설명"></textarea></label>
    <p>실행 순서 · {{draft.links.length}}</p>
-   <div class="card line" v-for="(link,i) in draft.links" :key="link.action+link.id" :class="{pulse:highlight===link}">
+   <div v-for="(link,i) in draft.links" :key="link.action+link.id" class="step">
+   <div class="card line" :class="{pulse:highlight===link}">
     <b>{{i+1}}</b><span class="grow"><small>{{engines[link.action]?.label}}</small>{{resolve(link)}}</span>
     <button aria-label="위로" :disabled="!i" @click="move(i,-1)">↑</button>
     <button aria-label="아래로" :disabled="i===draft.links.length-1" @click="move(i,1)">↓</button>
     <button aria-label="연결 해제" @click="draft.links.splice(i,1)">×</button>
+   </div>
+   <label v-if="link.action==='schedule.read'" class="event">일정 종료 시
+    <select :value="link.deathNpcId||''" @change="setDeath(link,$event)">
+     <option value="">일반 종료</option>
+     <option v-for="n in rows['npc.read']" :key="n.id" :value="n.id">사망 · {{n.name}} ({{n.detail}})</option>
+    </select>
+    <small v-if="link.deathNpcId" class="warning">저장하면 일정 종료 시 이 NPC와 모든 프로젝트의 연결이 영구 삭제돼요.</small>
+   </label>
    </div>
    <button class="add" :disabled="busy" @click="clearScene();source=Object.keys(engines)[0]">＋ 엔진 불러오기</button>
   </template>
@@ -208,4 +230,8 @@ input,textarea,.card{display:block;width:100%;margin:6px 0 18px;background:#1b28
 @keyframes drain{to{transform:scaleX(0)}}
 @keyframes glow{from{box-shadow:0 0 20px #74ebcb77,inset 0 0 0 2px #8ffadd}}
 @media(prefers-reduced-motion:reduce){.ending,.pulse,.ending:after{animation:none}}
+.step{background:#1b283a;border-radius:12px}
+.event{padding:0 12px 12px}
+.event select{display:block;margin-top:5px;width:100%;min-height:44px;border:1px solid #45617c;border-radius:9px;background:#112031;color:#edf4ff;padding:6px;font:inherit}
+.warning{color:#ffbaa1;margin-top:6px}
 </style>

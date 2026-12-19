@@ -1,4 +1,4 @@
-import {read,write,remove,listRecords} from './data-engine.js'
+import {read,write,remove,listRecords,replaceNPC} from './data-engine.js'
 export const NPC_VERSION=1
 export function normalizeNPC(input){
  const name=String(input.name??'').trim(),age=Number(input.age),gender=String(input.gender??'').trim()
@@ -13,9 +13,8 @@ export async function createNPC(input){
  return npc
 }
 export async function updateNPC(id,input){
- if(!await getNPC(id))throw Error('등록되지 않은 NPC입니다.')
  const npc={id,...normalizeNPC(input)}
- await write('play','npc',id,npc)
+ if(!await replaceNPC(npc))throw Error('등록되지 않은 NPC입니다.')
  return npc
 }
 export const deleteNPC=id=>remove('play','npc',id)
