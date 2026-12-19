@@ -253,6 +253,26 @@ function paymentPlan(m,start){
  const total=BigInt(m.profit),base=total/BigInt(count)
  return Array.from({length:count},(_,i)=>({at:start+Math.round(m.minutes*60000*(i+1)/count),amount:(i===count-1?total-base*BigInt(count-1):base).toString(),paid:false}))
 }
+const ordinaryCatalog=[["폐품 수집",0,0,1000,3000,10,60,1],["무료 물품 판매",0,0,3000,15000,10,180,1],["온라인 설문",0,0,1000,3000,5,30,0],["자료 입력",0,0,1000,4000,10,120,1],["물품 운반",0,0,3000,10000,10,120,1],["청소 업무",0,0,3000,10000,10,120,1],["상품 포장",0,0,1000,3000,10,60,1],["전단지 배포",0,0,1000,3000,10,60,1],["음료 판매",1000,500,700,1500,10,180,1],["간식 판매",3000,1500,1800,3000,10,240,1],["과일 판매",3000,2000,2400,4000,10,240,1],["문구류 판매",5000,2500,3000,5000,10,360,1],["생활용품 판매",5000,2500,3000,5000,10,360,1],["중고 도서 판매",5000,2500,3000,6000,10,720,1],["중고 의류 판매",10000,5000,6000,12000,10,720,1],["중고 가구 거래",30000,15000,18000,35000,30,720,1],["중고 전자기기 거래",30000,15000,18000,40000,10,720,1],["수공예품 제작",5000,2500,3500,7000,30,360,1],["음식 판매",5000,2500,3500,6000,30,360,1],["재고 상품 판매",100000,50000,60000,120000,60,1440,1]]
+const specialNames=["골동품 발견","미술품 발견","희귀 동전 발견","오래된 우표 발견","귀금속 발견","희귀 보석 발견","한정판 수집품 발견","오래된 시계 발견","중고 물품 가치 발견","특별 경매 기회"]
+function specialOffer(level,balance){
+ const name=specialNames[randomInt(0,specialNames.length-1)]
+ const cost=balance>0n?BigInt(randomInt(0,Number(balance>1000000n?1000000n:balance))):0n
+ const profit=BigInt(randomInt(100000,Math.random()<0.03?300000000:15000000))*BigInt(level)
+ const minutes=randomInt(10,360)
+ return {name,cost:String(cost),profit:String(profit),minutes,unlock:1,rarity:3,kind:'special'}
+}
+function ordinaryOffer(row,id,balance){
+ const [name,min,unit,maxLow,maxHigh,lo,hi,canOut]=row
+ const cap=unit?Number(balance/BigInt(unit)>1000n?1000n:balance/BigInt(unit)):30
+ const qty=randomInt(unit?Math.ceil(min/unit):1,Math.max(unit?Math.ceil(min/unit):1,cap))
+ const cost=BigInt(unit*qty),minutes=randomInt(lo,hi),events=[]
+ let left=qty
+ while(left){const q=randomInt(1,Math.min(left,Math.max(1,Math.ceil(qty/5))));left-=q;events.push({qty:q,offset:randomInt(1,minutes*60)*1000,amount:String(BigInt(q*randomInt(maxLow,maxHigh))),paid:false})}
+ events.sort((a,b)=>a.offset-b.offset)
+ const gross=events.reduce((n,p)=>n+BigInt(p.amount),0n)
+ return {id,name,kind:'ordinary',qty,cost:String(cost),profit:String(gross-cost),fee:String(canOut?((gross-cost)/4n):0n),canOut:!!canOut,minutes:Math.ceil(events.at(-1).offset/60000),events,unlock:1}
+}
 export function mutateIncome(action,id){
  return transaction('readwrite',(store,done,guard)=>{
  const key=recordKey('play','income','state'),q=store.get(key)
@@ -264,17 +284,26 @@ export function mutateIncome(action,id){
  delete s.active;delete s.offer
  for(const m of s.missions){
  if(!m.start)continue
- for(const p of m.payments){if(!p.paid&&p.at<=now){s.balance=(BigInt(s.balance)+BigInt(p.amount)).toString();p.paid=true}}
- if(m.end<=now){s.balance=(BigInt(s.balance)+BigInt(m.cost)).toString();s.exp+=m.minutes;while(s.exp>=s.level*100){s.exp-=s.level*100;s.level++}m.finished=true}
+ for(const p of m.payments){if(!p.paid&&p.at<=now&&(m.kind!=='ordinary'||m.auto||(action==='work'&&m.id===id&&!m.payments.some(x=>x.claimedNow)))){s.balance=String(BigInt(s.balance)+BigInt(p.amount));p.paid=true;p.claimedNow=true}}
+ for(const p of m.payments)delete p.claimedNow
+ if(m.end<=now&&m.payments.every(p=>p.paid)){if(m.kind!=='ordinary'){s.balance=String(BigInt(s.balance)+BigInt(m.cost));s.exp+=m.minutes;while(s.exp>=s.level*100){s.exp-=s.level*100;s.level++}}m.finished=true}
  }
  s.missions=s.missions.filter(m=>!m.finished)
- if(action==='discover'&&s.missions.length<s.level){
- const reserved=s.missions.filter(m=>!m.start).reduce((n,m)=>n+BigInt(m.cost),0n)
- s.missions.push({...discoverIncome(s.level,BigInt(s.balance)-reserved),id:++s.seq})
- }
+ const reserved=()=>s.missions.filter(m=>!m.start).reduce((n,m)=>n+BigInt(m.cost),0n)
+ const available=()=>BigInt(s.balance)>reserved()?BigInt(s.balance)-reserved():0n
+ if(action==='discover'&&s.missions.filter(m=>m.kind!=='ordinary').length<s.level)s.missions.push({...specialOffer(s.level,available()),id:++s.seq})
+ s.board??=[]
+ s.board=s.board.filter(m=>BigInt(m.cost)<=available())
+ const pool=ordinaryCatalog.filter(r=>BigInt(r[1])<=available()&&!s.board.some(m=>m.name===r[0]))
+ while(s.board.length<10&&pool.length){const r=pool.splice(randomInt(0,pool.length-1),1)[0];s.board.push(ordinaryOffer(r,++s.seq,available()))}
+ if(action==='ordinary'||action==='outsource'){
+ const m=s.board.find(m=>m.id===id),auto=action==='outsource'
+ if(m&&(!auto||m.canOut)&&available()>=BigInt(m.cost)+(auto?BigInt(m.fee):0n)){
+ s.balance=String(BigInt(s.balance)-BigInt(m.cost)-(auto?BigInt(m.fee):0n));m.auto=auto;m.start=now;m.payments=m.events.map(p=>({...p,at:now+p.offset}));m.end=m.payments.at(-1).at;s.missions.push(m);s.board=s.board.filter(x=>x.id!==id)
+ }}
  if(action==='start'){
  const m=s.missions.find(m=>m.id===id&&!m.start)
- if(m&&BigInt(s.balance)>=BigInt(m.cost)){s.balance=(BigInt(s.balance)-BigInt(m.cost)).toString();m.start=now;m.end=now+m.minutes*60000;m.payments=paymentPlan(m,now)}
+ if(m&&BigInt(s.balance)>=BigInt(m.cost)){s.balance=String(BigInt(s.balance)-BigInt(m.cost));m.start=now;m.end=now+m.minutes*60000;m.payments=paymentPlan(m,now)}
  }
  store.put(s,key);done(s)
  })
