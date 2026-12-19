@@ -50,7 +50,7 @@ onUnmounted(()=>watcher?.stop())
 <p v-if="incomeError" role="alert">{{incomeError}}</p>
 <template v-if="income">
 <div class="income-panel compact-mission"><div class="mission-times"><strong>일반 임무</strong><span>{{income.board?.length??0}} / 10</span></div>
-<details v-for="m in income.board" :key="m.id" class="ordinary-row"><summary>{{m.name}} · {{m.qty}}건 <b>+{{money(m.profit)}}</b></summary><div class="mission-times"><span>투입 {{money(m.cost)}}</span><span>{{m.minutes}}분</span></div><button :disabled="busy || BigInt(income.balance)<BigInt(m.cost)" @click="incomeAction('ordinary',m.id)">임무 시작</button></details></div>
+<div v-for="m in income.board" :key="m.id" class="ordinary-row"><div class="ordinary-title">{{m.name}} · {{m.qty}}건 <b>+{{money(m.profit)}}</b></div><div class="mission-times"><span>투입 {{money(m.cost)}}</span><span>{{m.minutes}}분</span></div><button :disabled="busy || BigInt(income.balance)<BigInt(m.cost)" @click="incomeAction('ordinary',m.id)">임무 시작</button></div></div>
 <div v-for="m in [...income.missions].sort((a,b)=>(a.end??0)-(b.end??0))" :key="m.id" class="income-panel compact-mission">
 <div class="mission-times"><span>Lv.{{m.unlock??1}} · {{m.kind==='ordinary'?'자동 진행':'수익보장'}}</span><span :class="{paid:m.start}">{{m.start?'● 진행 중':'시작 대기'}}</span></div>
 <h3>{{m.name}}</h3>
@@ -92,6 +92,7 @@ onUnmounted(()=>watcher?.stop())
 .ability-exp{display:flex;justify-content:space-between}.compact-mission{display:grid;gap:8px;padding:12px 14px}.compact-mission h3{margin:0;font-size:16px}.mission-summary{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}.mission-summary strong{font-size:18px}.mission-summary b,.payment-row b{color:#f2d59a}.mission-payments{background:#101722;border-radius:8px;padding:9px;display:grid;gap:8px}.payment-row{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px;font-size:12px}.payment-row small{font-size:10px;color:#a9bacb}.paid,.payment-row.paid b{color:#91e5ba}.mission-payments>small{font-size:10px;color:#a9bacb;text-align:right}
 .ordinary-row{border-top:1px solid #ffffff15;padding:10px 0}.ordinary-row summary{cursor:pointer;font-size:14px}.ordinary-row summary b{float:right;color:#f2d59a}.ordinary-row button{margin-top:6px;min-height:36px}.ordinary-row .mission-times{margin-top:8px}
 .income-app,.income-app *{scrollbar-width:none;-ms-overflow-style:none}.income-app::-webkit-scrollbar,.income-app *::-webkit-scrollbar{display:none;width:0;height:0}
+.ordinary-title{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:600}.ordinary-title b{color:#f2d59a}.ordinary-row{padding:12px 0}
 </style>
 <style>
 main#app:has(> .income-app){width:100%;max-width:none;margin:0;display:block}
