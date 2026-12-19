@@ -57,3 +57,8 @@ export function saveSchedules(rows){return write('personal','schedule','rows',ro
 export function inspectData(){
  return transaction('readonly',(s,done)=>{const q=s.getAllKeys();q.onsuccess=()=>done(q.result)})
 }
+
+export function listRecords(scope,engine){
+ const prefix=recordKey(scope,engine,'_').slice(0,-1)
+ return transaction('readonly',(s,done)=>{const q=s.getAll(IDBKeyRange.bound(prefix,prefix.slice(0,-1)+';',false,true));q.onsuccess=()=>done(q.result)})
+}
