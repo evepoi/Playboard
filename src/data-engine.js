@@ -285,7 +285,7 @@ export function mutateIncome(action,id){
  return transaction('readwrite',(store,done,guard)=>{
  const key=recordKey('play','income','state'),q=store.get(key)
  q.onsuccess=guard(()=>{
- const s=q.result??{balance:'0',level:1,exp:0},now=Date.now()
+ const s=q.result?.routeResetVersion===1?q.result:{balance:'0',level:1,exp:0,routeResetVersion:1},now=Date.now()
  delete s.history
  s.level??=1;s.exp??=0;s.seq??=0
  s.missions??=[...(s.active?[{...s.active,id:++s.seq,payments:[{at:s.active.end,amount:s.active.profit,paid:false}]}]:[]),...(s.offer?[{...s.offer,id:++s.seq}]:[])]
