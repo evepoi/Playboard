@@ -207,6 +207,27 @@ const incomeCatalog={1:[
 ["단기 유통 계약",1000000,50000000,10,50,60,180,2],
 ["희귀 물품 매입",1000000,100000000,50,500,30,180,3],
 ["특별 거래 기회",1000000,500000000,100,1000,60,240,4]
+],2:[
+["시장 조사 대행",0,0,30000,200000,10,30,0],
+["거래처 소개",0,0,50000,500000,10,40,0],
+["상품 홍보 대행",0,0,100000,1000000,20,60,0],
+["판매 중개",0,0,100000,1500000,20,60,0],
+["기업 자료 분석",0,0,200000,2000000,30,90,1],
+["계약 성사 지원",0,0,300000,5000000,30,120,1],
+["전문 정보 제공",0,0,500000,10000000,30,120,2],
+["고가 물품 거래 중개",0,0,1000000,30000000,60,180,2],
+["공개 사업 정보 발굴",0,0,5000000,100000000,60,180,3],
+["특별 사업 기회 발견",0,0,10000000,500000000,60,240,4],
+["도매 상품 거래",100000,5000000,10,60,10,40,0],
+["폐업 재고 매입",300000,10000000,30,150,20,60,0],
+["해외 상품 유통",500000,30000000,20,100,30,90,1],
+["소규모 공동구매",1000000,50000000,10,80,30,120,1],
+["고급 전자제품 유통",1000000,100000000,20,100,30,120,1],
+["경매 물품 거래",3000000,200000000,30,200,30,180,2],
+["명품 거래",5000000,300000000,20,200,60,180,2],
+["사업 물량 선점",10000000,500000000,30,150,60,240,3],
+["희귀 예술품 거래",10000000,1000000000,50,500,60,240,3],
+["특별 사업 계약",50000000,3000000000,100,1000,120,360,4]
 ]}
 const incomeWeights=[60,25,10,4,1]
 const randomInt=(min,max)=>min+Math.floor(Math.random()*(max-min+1))
@@ -219,23 +240,41 @@ function discoverIncome(level,balance){
  const cap=balance<BigInt(maxCost)?Number(balance):maxCost
  const cost=BigInt(randomInt(minCost,cap))
  const profit=cost===0n?BigInt(randomInt(minProfit,maxProfit)):cost*BigInt(randomInt(minProfit,maxProfit))/100n
- return {name,cost:cost.toString(),profit:profit.toString(),minutes:randomInt(minMinutes,maxMinutes),unlock,rarity}
+ return {name,cost:cost.toString(),profit:profit.toString(),minutes:incomeMinutes(profit),unlock,rarity}
 }
 
- // Atomic game-state mutation; concurrent tabs cannot collect twice.
-export function mutateIncome(action){
+function incomeMinutes(profit){
+ const bands=[[10000n,1,5],[100000n,5,15],[1000000n,15,60],[10000000n,60,180],[100000000n,180,360],[1000000000n,360,720],[10000000000n,720,1440],[100000000000n,1440,4320],[1000000000000n,4320,10080]]
+ const band=bands.find(([limit])=>profit<limit)
+ return band?randomInt(band[1],band[2]):randomInt(10080,20160)
+}
+function paymentPlan(m,start){
+ const count=m.minutes>=180?randomInt(3,5):m.minutes>=60?2:1
+ const total=BigInt(m.profit),base=total/BigInt(count)
+ return Array.from({length:count},(_,i)=>({at:start+Math.round(m.minutes*60000*(i+1)/count),amount:(i===count-1?total-base*BigInt(count-1):base).toString(),paid:false}))
+}
+export function mutateIncome(action,id){
  return transaction('readwrite',(store,done,guard)=>{
  const key=recordKey('play','income','state'),q=store.get(key)
  q.onsuccess=guard(()=>{
- const s=q.result??{balance:'0',active:null,offer:null},now=Date.now()
+ const s=q.result??{balance:'0',level:1,exp:0},now=Date.now()
  delete s.history
- s.level??=1;s.exp??=0
- if(s.active&&s.active.end<=now){s.balance=(BigInt(s.balance)+BigInt(s.active.cost)+BigInt(s.active.profit)).toString();s.exp+=s.active.minutes;while(s.exp>=s.level*100){s.exp-=s.level*100;s.level++}s.active=null}
- if(action==='discover'&&!s.active&&!s.offer){
- s.offer=discoverIncome(s.level,BigInt(s.balance))
+ s.level??=1;s.exp??=0;s.seq??=0
+ s.missions??=[...(s.active?[{...s.active,id:++s.seq,payments:[{at:s.active.end,amount:s.active.profit,paid:false}]}]:[]),...(s.offer?[{...s.offer,id:++s.seq}]:[])]
+ delete s.active;delete s.offer
+ for(const m of s.missions){
+ if(!m.start)continue
+ for(const p of m.payments){if(!p.paid&&p.at<=now){s.balance=(BigInt(s.balance)+BigInt(p.amount)).toString();p.paid=true}}
+ if(m.end<=now){s.balance=(BigInt(s.balance)+BigInt(m.cost)).toString();s.exp+=m.minutes;while(s.exp>=s.level*100){s.exp-=s.level*100;s.level++}m.finished=true}
  }
- if(action==='start'&&s.offer&&!s.active&&BigInt(s.balance)>=BigInt(s.offer.cost)){
- s.balance=(BigInt(s.balance)-BigInt(s.offer.cost)).toString();s.active={...s.offer,start:now,end:now+s.offer.minutes*60000};s.offer=null
+ s.missions=s.missions.filter(m=>!m.finished)
+ if(action==='discover'&&s.missions.length<s.level){
+ const reserved=s.missions.filter(m=>!m.start).reduce((n,m)=>n+BigInt(m.cost),0n)
+ s.missions.push({...discoverIncome(s.level,BigInt(s.balance)-reserved),id:++s.seq})
+ }
+ if(action==='start'){
+ const m=s.missions.find(m=>m.id===id&&!m.start)
+ if(m&&BigInt(s.balance)>=BigInt(m.cost)){s.balance=(BigInt(s.balance)-BigInt(m.cost)).toString();m.start=now;m.end=now+m.minutes*60000;m.payments=paymentPlan(m,now)}
  }
  store.put(s,key);done(s)
  })
