@@ -91,6 +91,7 @@ onUnmounted(()=>watcher?.stop())
 .income-app .income-top .income-funds{display:flex;flex-direction:row;justify-content:flex-end;align-items:center;box-sizing:border-box;text-align:right}.income-app .income-top .income-funds>strong{display:block;flex:1 1 auto;width:auto;min-width:0;text-align:right!important;margin:0}
 .ability-exp{display:flex;justify-content:space-between}.compact-mission{display:grid;gap:8px;padding:12px 14px}.compact-mission h3{margin:0;font-size:16px}.mission-summary{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}.mission-summary strong{font-size:18px}.mission-summary b,.payment-row b{color:#f2d59a}.mission-payments{background:#101722;border-radius:8px;padding:9px;display:grid;gap:8px}.payment-row{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px;font-size:12px}.payment-row small{font-size:10px;color:#a9bacb}.paid,.payment-row.paid b{color:#91e5ba}.mission-payments>small{font-size:10px;color:#a9bacb;text-align:right}
 .ordinary-row{border-top:1px solid #ffffff15;padding:10px 0}.ordinary-row summary{cursor:pointer;font-size:14px}.ordinary-row summary b{float:right;color:#f2d59a}.ordinary-row button{margin-top:6px;min-height:36px}.ordinary-row .mission-times{margin-top:8px}
+.income-app,.income-app *{scrollbar-width:none;-ms-overflow-style:none}.income-app::-webkit-scrollbar,.income-app *::-webkit-scrollbar{display:none;width:0;height:0}
 </style>
 <style>
 main#app:has(> .income-app){width:100%;max-width:none;margin:0;display:block}
