@@ -1,4 +1,4 @@
-import {places,extraFor,optionsFor,moveTo} from './geography.js'
+import {places,provinces,industryLevelsFor,facilitiesFor,extraFor,optionsFor,moveTo} from './geography.js'
 import {evaluateCondition} from '../core/rule-engine.js'
 export const fields=[
  ['logistics','물류',['소형 물품 배송','지역 배송 계약','기업 정기 운송','대형 화물 운송']],
@@ -12,7 +12,7 @@ export const fields=[
  ['art','문화·예술',['작품 포장','전시 운영','기업 전시 기획','대형 전시 계약']],
  ['services','생활서비스',['청소 보조','정기 관리 계약','기업 시설 관리','종합 관리 계약']]
 ].map(([id,name,titles])=>({id,name,levels:titles.map((title,i)=>({title,cost:[0,20000,50000,150000][i],reward:[1000,3000,10000,30000][i],duration:[60,300,900,3600][i]}))}))
-export const initial=(now=Date.now())=>({version:1,epoch:now,tick:0,cash:10000,levels:Object.fromEntries(fields.map(f=>[f.id,0])),offers:[],active:null,next:0,completed:0,region:'seoul',playerLevel:1,travel:null,pinned:[]})
+export const initial=(now=Date.now())=>({version:1,epoch:now,tick:0,cash:10000,levels:Object.fromEntries(fields.map(f=>[f.id,0])),offers:[],active:null,next:0,completed:0,cityIndustries:{},region:'seoul',playerLevel:1,travel:null,pinned:[]})
 export function advance(s,now=Date.now()){
  const tick=Math.max(s.tick,Math.floor((now-s.epoch)/1000))
  let n={...s,region:s.region||'seoul',playerLevel:s.playerLevel||1,pinned:s.pinned||[],tick,offers:s.offers.filter(o=>o.expires>tick)}
@@ -20,16 +20,20 @@ export function advance(s,now=Date.now()){
  if(n.active&&n.active.end<=tick){
  const a=n.active
  n={...n,active:null,cash:n.cash+a.reward,completed:n.completed+1,playerLevel:1+Math.floor((n.completed+1)/5)}
- if(a.kind==='upgrade')n.levels={...n.levels,[a.field]:a.level}
+ if(a.kind==='upgrade'){
+ n.levels={...n.levels,[a.field]:a.level}
+ n.cityIndustries={...(n.cityIndustries||{}),[a.region||n.region]:{...(n.cityIndustries?.[a.region||n.region]||{}),[a.field]:Math.max(1,n.cityIndustries?.[a.region||n.region]?.[a.field]||0)}}
+ }
  }
  if(tick>=n.next){
  const offers=[]
  for(const f of fields){
- if(!places.find(p=>p.id===n.region)?.fields.includes(f.id))continue
+ const regionalLevel=industryLevelsFor(n.region,n.cityIndustries||{})[f.id]
+ if(regionalLevel===0&&(n.levels[f.id]||0)===0)continue
  const lv=n.levels[f.id]??0, row=f.levels[lv], next=f.levels[lv+1]
  if(!row)continue
  if(evaluateCondition({path:'cash',op:'gte',value:0},n))offers.push({id:f.id+':work:'+tick,field:f.id,kind:'work',title:row.title,reward:row.reward,cost:0,duration:row.duration,expires:tick+3600})
- if(next&&n.cash>=next.cost)offers.push({id:f.id+':upgrade:'+tick,field:f.id,kind:'upgrade',level:lv+1,title:lv===0?f.name+'회사 설립':f.name+' Lv.'+(lv+1)+' 업그레이드',reward:0,cost:next.cost,duration:600,expires:tick+30})
+ if(next&&n.cash>=next.cost)offers.push({id:f.id+':upgrade:'+tick,field:f.id,kind:'upgrade',level:lv+1,title:lv===0?f.name+'회사 설립':f.name+' Lv.'+(lv+1)+' 업그레이드',reward:0,cost:next.cost,duration:600,expires:tick+3600,region:n.region})
  }
  n={...n,offers,next:tick+300}
  }
@@ -42,4 +46,4 @@ export function accept(s,id,now=Date.now()){
  return {...n,cash:n.cash-o.cost,offers:[],active:{...o,worker:extraFor(o.field,n.tick+n.completed+fields.findIndex(f=>f.id===o.field)),end:n.tick+o.duration},next:n.tick+o.duration}
 }
 
-export {places,optionsFor,moveTo}
+export {places,provinces,industryLevelsFor,facilitiesFor,optionsFor,moveTo}
