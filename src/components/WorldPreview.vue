@@ -75,4 +75,19 @@ onUnmounted(()=>clearInterval(timer))
 
 /* Keep the top navigation visually distinct; content remains flat. */
 .world-preview .game-head{background:#171e29;border-bottom:1px solid #303946;flex-shrink:0}
+
+/* Consistent mobile typography and vertical rhythm. */
+.world-preview{line-height:1.5;letter-spacing:.01em}
+.world-preview .main-zero{padding:24px 20px max(24px,env(safe-area-inset-bottom))}
+.world-preview .intro h1{margin:6px 0 24px;line-height:1.3}
+.world-preview .field-row,.world-preview .section-title,.world-preview .character{padding:14px 0;gap:16px}
+.world-preview .segments{gap:24px}
+.world-preview .world-time{gap:8px;margin-bottom:24px}
+.world-preview form{gap:18px;margin-top:24px}
+.world-preview form label{gap:6px}
+.world-preview .character small{margin-top:6px}
+.world-preview .current-start{margin:18px 0 24px}
+.world-preview .primary,.world-preview .secondary{letter-spacing:.025em}
+.world-preview .game-brand{gap:8px}
+.world-preview .game-clock{line-height:1.3}
 </style>
