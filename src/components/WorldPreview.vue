@@ -2,19 +2,47 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 const KEY='playboard-main-zero-v2', OLD='playboard-main-zero-v1'
 const now=ref(Date.now()), world=ref(null), characters=ref([]), familyNpcs=ref([]), entered=ref(false)
-const enteredAt=ref(0)
-const passersby={
- day:[{role:'배달 기사',line:'골목을 지나 배달을 간다.'},{role:'시장 상인',line:'가게 앞에 상자를 내놓는다.'},{role:'동네 주민',line:'장을 본 뒤 집으로 향한다.'}],
- night:[{role:'편의점 직원',line:'가게 앞 진열대를 정리한다.'},{role:'야간 경비원',line:'가로등 아래를 지나 순찰을 돈다.'},{role:'귀갓길 주민',line:'골목을 지나 집으로 향한다.'}]
+const MINUTE=60_000, DAY_MINUTES=1440, EXTRA_COUNT=5
+const surnames=['김','이','박','최','정','강','윤','한','오','서','신','임']
+const givenFirst=['서','지','도','민','하','수','유','현','정','시','재','다']
+const givenLast=['윤','우','현','아','준','은','진','연','훈','영','희','율']
+const EXTRA_MIN_AGE=20, EXTRA_MAX_AGE=65
+function mixExtra(n){
+ n=Math.imul(n^(n>>>16),0x21f0aaad)
+ n=Math.imul(n^(n>>>15),0x735a2d97)
+ return (n^(n>>>15))>>>0
 }
-function enterGame(){enteredAt.value=Date.now();entered.value=true}
-const passerby=computed(()=>{
- if(!entered.value||!world.value)return null
- const elapsed=Math.max(0,now.value-enteredAt.value), slot=Math.floor(elapsed/8000)
- if(elapsed%8000>=5000)return null
- const hour=Number(ktime(gameTime.value).slice(0,2))
- const pool=hour>=6&&hour<19?passersby.day:passersby.night
- return {...pool[slot%pool.length],slot}
+function extraIdentity(seed,id){
+ const count=surnames.length*givenFirst.length*givenLast.length
+ // A coprime step assigns each cast member a distinct name combination.
+ const index=(mixExtra(seed)%count+id*101)%count
+ const front=Math.floor(index/givenLast.length)%givenFirst.length
+ const last=index%givenLast.length
+ const surname=Math.floor(index/(givenFirst.length*givenLast.length))
+ const age=EXTRA_MIN_AGE+mixExtra(seed^Math.imul(index+1,0x9e3779b1))%(EXTRA_MAX_AGE-EXTRA_MIN_AGE+1)
+ return {name:surnames[surname]+givenFirst[front]+givenLast[last],age,id}
+}
+const normalExtraWindows=[[0,40],[55,145],[155,320],[300,610],[600,1120]]
+function extraSchedule(worldStart,day){
+ const seed=Math.floor(worldStart/1000)
+ const daySeed=seed^Math.imul(day+1,0x9e3779b1)
+ const busy=day>0&&mixExtra(daySeed)%5===0
+ const gathering=180+mixExtra(daySeed^0x5e331651)%900
+ return Array.from({length:EXTRA_COUNT},(_,id)=>{
+  const key=daySeed^Math.imul(id+1,0x45d9f3b)
+  const [low,high]=normalExtraWindows[id]
+  const start=busy?gathering+id*8+mixExtra(key)%8:
+   id===0&&day===0?0:low+mixExtra(key)%(high-low+1)
+  const stay=60+mixExtra(key^0x2c97831b)%61
+  return {...extraIdentity(seed,id),start,end:start+stay}
+ })
+}
+const extraDay=computed(()=>world.value?Math.floor(Math.max(0,gameTime.value-world.value.startedAt)/MINUTE/DAY_MINUTES):0)
+const extraRoster=computed(()=>world.value?extraSchedule(world.value.startedAt,extraDay.value):[])
+const visibleExtras=computed(()=>{
+ if(!entered.value||!world.value)return []
+ const minute=Math.floor(Math.max(0,gameTime.value-world.value.startedAt)/MINUTE)%DAY_MINUTES
+ return extraRoster.value.filter(person=>person.start<=minute&&minute<person.end)
 })
 const mode=ref('now'), date=ref(kdate(Date.now())), time=ref(ktime(Date.now()).slice(0,5))
 const name=ref(''), gender=ref(''), birth=ref(''), error=ref('')
@@ -75,11 +103,11 @@ onUnmounted(()=>clearInterval(timer))
      <label>생년월일<input type="date" v-model="birth" :max="kdate(now)" required></label>
      <button class="secondary" type="submit" :disabled="!canCreate">+ 캐릭터 생성</button>
     </form>
-    <button class="primary" :disabled="!characters.length" @click="enterGame">게임 입장</button>
+    <button class="primary" :disabled="!characters.length" @click="entered=true">게임 입장</button>
    </template>
    <template v-else>
     <div class="passerby-slot" role="status">
-     <Transition name="passerby"><div v-if="passerby" :key="passerby.slot" class="passerby"><small>지나가는 사람</small><strong>{{ passerby.role }}</strong><span>{{ passerby.line }}</span></div></Transition>
+     <TransitionGroup name="passerby"><div v-for="person in visibleExtras" :key="person.id" class="passerby"><strong>{{ person.name }} · {{ person.age }}세</strong></div></TransitionGroup>
     </div>
     <div v-for="c in visibleCharacters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ ageOf(c.birth) }}세 · {{ characterStatus(c) }}</small></div></div><button class="primary" @click="entered=false">캐릭터 관리로 돌아가기</button></template>
   </template>
@@ -173,9 +201,8 @@ onUnmounted(()=>clearInterval(timer))
 .world-preview .secondary{border-color:#8e7955;color:#e8cf9b}
 .world-preview .primary:disabled,.world-preview .secondary:disabled{opacity:.45}
 
-.passerby-slot{min-height:64px;margin:10px 0 12px}
+.passerby-slot{min-height:26px;margin:10px 0 12px}
 .passerby{display:grid;gap:3px}
-.passerby small,.passerby span{color:#91a5bb}
 .passerby strong{color:#edf2f8}
 .passerby-enter-active,.passerby-leave-active{transition:opacity .22s ease,transform .22s ease}
 .passerby-enter-from,.passerby-leave-to{opacity:0;transform:translateY(4px)}
