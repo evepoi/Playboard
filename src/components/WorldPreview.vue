@@ -27,19 +27,19 @@ onUnmounted(()=>clearInterval(timer))
 
 <template>
 <section class="world-preview">
- <header class="game-head"><div class="game-brand"><span class="game-logo">P</span><div><strong>PLAYBOARD</strong><small>PROJECT TIMELINE</small></div></div><div class="game-clock"><small>{{ kdate(now).replaceAll('-','.') }}</small><strong>{{ ktime(now).slice(0,5) }}</strong></div></header>
+ <header class="game-head"><div class="game-brand"><span class="game-logo">P</span><div><strong>PLAYBOARD</strong></div></div><div class="game-clock"><small>{{ kdate(now).replaceAll('-','.') }}</small><strong>{{ ktime(now).slice(0,5) }}</strong></div></header>
  <main class="main-zero">
   <div class="intro"><small>MAIN Lv.0</small><h1>{{ entered?'게임 세계':world?'캐릭터 관리':'세계 시작' }}</h1></div>
   <template v-if="!world">
-   <p class="hint">세계의 시작 시간을 설정하세요. 캐릭터가 존재하는 동안 시간은 되돌릴 수 없습니다.</p>
+   
    <div class="field-row"><span>시작 시간</span><div class="segments"><button :class="{selected:mode==='now'}" @click="mode='now'">현재 시간</button><button :class="{selected:mode==='past'}" @click="mode='past'">과거 설정</button></div></div>
    <div v-if="mode==='past'" class="date-row"><input aria-label="시작 날짜" type="date" v-model="date" :max="kdate(now)"><input aria-label="시작 시각" type="time" v-model="time"></div>
    <div v-else class="current-start">{{ kdate(now).replaceAll('-','.') }} {{ ktime(now) }}</div>
-   <p class="hint">{{ mode==='past'?'현실 시간까지 1초 = 24틱 · 이후 1초 = 1틱':'실시간 · 1초 = 1틱' }}</p>
+   
    <button class="primary" :disabled="!startValid" @click="startWorld">세계 시작</button>
   </template>
   <template v-else>
-   <div class="world-time"><small>세계 시간</small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime) }}</strong><small>{{ synced?'1초 = 1틱':'1초 = 24틱 · 현실 시간 도달 시 자동 전환' }}</small></div>
+   <div class="world-time"><small>세계 시간</small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime) }}</strong></div>
    <template v-if="!entered">
     <div class="section-title"><strong>캐릭터</strong><span>{{ characters.length }} / 10</span></div>
     <div v-for="c in characters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ c.gender==='male'?'남성':'여성' }} · {{ c.birth }} · {{ ageOf(c.birth) }}세</small></div><button class="delete" @click="removeCharacter(c)">삭제</button></div>
@@ -51,7 +51,7 @@ onUnmounted(()=>clearInterval(timer))
     </form>
     <button class="primary" :disabled="!characters.length" @click="entered=true">게임 입장</button>
    </template>
-   <template v-else><p class="hint">세계에 입장했습니다. 캐릭터별 임무·성장·직업·관계 기능은 다음 단계에서 연결됩니다.</p><div v-for="c in characters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ ageOf(c.birth) }}세 · 임무 준비 중</small></div></div><button class="primary" @click="entered=false">캐릭터 관리로 돌아가기</button></template>
+   <template v-else><div v-for="c in characters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ ageOf(c.birth) }}세</small></div></div><button class="primary" @click="entered=false">캐릭터 관리로 돌아가기</button></template>
   </template>
   <p v-if="error" role="alert" class="error">{{ error }}</p>
  </main>
