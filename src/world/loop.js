@@ -29,11 +29,11 @@ export function advance(s,now=Date.now()){
  const offers=[]
  for(const f of fields){
  const regionalLevel=industryLevelsFor(n.region,n.cityIndustries||{})[f.id]
- if(regionalLevel===0&&(n.levels[f.id]||0)===0)continue
+ 
  const lv=n.levels[f.id]??0, row=f.levels[lv], next=f.levels[lv+1]
  if(!row)continue
- if(evaluateCondition({path:'cash',op:'gte',value:0},n))offers.push({id:f.id+':work:'+tick,field:f.id,kind:'work',title:row.title,reward:row.reward,cost:0,duration:row.duration,expires:tick+3600})
- if(next&&n.cash>=next.cost)offers.push({id:f.id+':upgrade:'+tick,field:f.id,kind:'upgrade',level:lv+1,title:lv===0?f.name+'회사 설립':f.name+' Lv.'+(lv+1)+' 업그레이드',reward:0,cost:next.cost,duration:600,expires:tick+3600,region:n.region})
+ if((regionalLevel>0||lv>0)&&evaluateCondition({path:'cash',op:'gte',value:0},n))offers.push({id:f.id+':work:'+tick,field:f.id,kind:'work',title:row.title,reward:row.reward,cost:0,duration:row.duration,expires:tick+3600})
+ if(next&&n.cash>=next.cost)offers.push({id:f.id+':upgrade:'+tick,field:f.id,kind:'upgrade',level:lv+1,title:lv===0?f.name+'회사 설립':f.name+' Lv.'+(lv+1)+' 업그레이드',reward:0,cost:next.cost,duration:regionalLevel===0?1800:600,expires:tick+3600,region:n.region})
  }
  n={...n,offers,next:tick+300}
  }
