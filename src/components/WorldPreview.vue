@@ -117,4 +117,29 @@ onUnmounted(()=>clearInterval(timer))
 .world-preview .secondary{border:1px solid #a48a60;border-radius:6px}
 .world-preview form label{gap:4px}
 .world-preview form{gap:8px}
+
+/* Refined compact mobile UI: one canvas, distinct header, clear controls. */
+.world-preview{background:#0d131d;color:#edf1f7;letter-spacing:0}
+.world-preview .game-head{background:#192230;border-bottom:1px solid #303c4c;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
+.world-preview .game-brand strong{font-size:15px;letter-spacing:.045em}
+.world-preview .game-clock strong{font-size:19px}
+.world-preview .main-zero{padding:14px 16px max(14px,env(safe-area-inset-bottom))}
+.world-preview .intro h1{font-size:21px;font-weight:700;margin:0 0 12px}
+.world-preview .world-time{gap:3px;margin-bottom:14px}
+.world-preview .world-time small{font-size:11px}
+.world-preview .world-time strong{font-size:23px;letter-spacing:-.025em}
+.world-preview .section-title{padding:5px 0;font-size:13px}
+.world-preview .section-title span{font-size:12px}
+.world-preview .character{padding:5px 0}
+.world-preview form{gap:9px;margin-top:10px}
+.world-preview form label{font-size:12px;font-weight:500;gap:4px}
+.world-preview input{font-size:14px;background:#151e2b;border:1px solid #344254;border-radius:7px;min-height:42px}
+.world-preview input::placeholder{color:#8291a5}
+.world-preview .field-row>span{font-size:12px;color:#c5d0dd}
+.world-preview .segments button{min-height:40px;padding:4px 14px;border-radius:7px;color:#aab8ca}
+.world-preview .segments .selected{color:#f1d8a5;background:#28261f;border-color:#c7a66e}
+.world-preview .primary,.world-preview .secondary{min-height:44px;border-radius:7px;font-size:14px;margin-top:6px}
+.world-preview .primary{background:#e8cf9b;color:#17202c}
+.world-preview .secondary{border-color:#8e7955;color:#e8cf9b}
+.world-preview .primary:disabled,.world-preview .secondary:disabled{opacity:.45}
 </style>
