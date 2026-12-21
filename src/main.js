@@ -1,6 +1,7 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import './style.css'
+import { watchUpdates } from './updates.js'
 
 createApp(App).mount('#app')
 document.getElementById('app').addEventListener(
@@ -11,3 +12,11 @@ document.getElementById('app').addEventListener(
   { passive: false },
 )
 import './phone.css'
+
+// Check deployed revisions and apply updates without requiring manual refresh.
+watchUpdates({
+  onStatus: () => {},
+  canReload: () => !document.querySelector('input:focus, textarea:focus, select:focus'),
+  getPage: () => null,
+  restorePage: () => {},
+})
