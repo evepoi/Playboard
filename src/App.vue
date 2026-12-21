@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted} from 'vue'
 import WorldPreview from './components/WorldPreview.vue'
-const showWorld=ref(false)
+const showWorld=ref(true)
 const KEY='playboard-schedule-only-v1'
 const projects=ref([]),selected=ref(''),now=ref(Date.now()),editor=ref(null),importing=ref(false),paste=ref(''),preview=ref([]),base=ref(''),error=ref(''),updateStatus=ref('확인 전')
 let timer
@@ -33,7 +33,7 @@ async function checkUpdate(){const current=document.querySelector('meta[name="pl
 <template>
 <section class="board">
 <div class="pb-top"><div class="pb-brand"><span class="pb-logo">P</span><div><strong>PLAYBOARD</strong><small>PROJECT TIMELINE</small></div></div><div class="pb-clock"><span>{{new Date(now).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'}).replaceAll('-','.')}}</span><strong>{{new Date(now).toLocaleTimeString('en-GB',{timeZone:'Asia/Seoul',hour12:false,hour:'2-digit',minute:'2-digit'})}}</strong></div></div>
-<div class="actions"><button @click="showWorld=!showWorld" :aria-expanded="showWorld">{{showWorld?'세계 테스트 닫기':'PLAYBOARD 2.0 · 게임 시작'}}</button></div>
+<div class="actions"><button @click="showWorld=!showWorld" :aria-expanded="showWorld">{{showWorld?'일정으로 돌아가기':'PLAYBOARD · 게임으로 돌아가기'}}</button></div>
 <WorldPreview v-if="showWorld" @close="showWorld=false"/>
 <div class="pb-label">프로젝트</div><div class="toolbar"><select v-model="selected"><option value="">전체 프로젝트</option><option v-for="p in projects" :key="p.id" :value="p.id">{{p.title}}</option></select><button @click="createProject">＋ 프로젝트</button></div>
 <div class="actions"><button @click="newEvent">＋ 직접 일정</button><button @click="importing=true;error='';preview=[]">채팅 일정 붙여넣기</button></div>
