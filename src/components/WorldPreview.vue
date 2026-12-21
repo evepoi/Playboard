@@ -15,7 +15,7 @@ const gameTime=computed(()=>{
 })
 const synced=computed(()=>!world.value||gameTime.value>=now.value-1000)
 const ageOf=b=>{const d=new Date(gameTime.value), year=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric'}).format(d));const month=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',month:'numeric'}).format(d));const day=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',day:'numeric'}).format(d));const [y,m,dd]=b.split('-').map(Number);return Math.max(0,year-y-(month<m||month===m&&day<dd?1:0))}
-const canCreate=computed(()=>world.value&&characters.value.length<10&&name.value.trim()&&gender.value&&birth.value&&birth.value<=kdate(gameTime.value))
+const canCreate=computed(()=>world.value&&characters.value.length<10&&name.value.trim()&&gender.value&&birth.value&&birth.value<=kdate(now.value))
 function save(){try{localStorage.setItem(KEY,JSON.stringify({world:world.value,characters:characters.value})) ;error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
 function startWorld(){if(world.value||!startValid.value)return;const t=Date.now(),start=mode.value==='now'?t:chosen.value;if(start>t)return;world.value={startedAt:start,realStart:t};if(!save())world.value=null}
 function addCharacter(){if(!canCreate.value)return;const c={id:crypto.randomUUID?.()||String(Date.now())+Math.random(),name:name.value.trim(),gender:gender.value,birth:birth.value};characters.value.push(c);if(!save())characters.value.pop();else{name.value='';gender.value='';birth.value=''}}
@@ -46,7 +46,7 @@ onUnmounted(()=>clearInterval(timer))
     <form v-if="characters.length<10" @submit.prevent="addCharacter">
      <label>이름<input v-model="name" maxlength="60" placeholder="캐릭터 이름" required></label>
      <div class="field-row"><span>성별</span><div class="segments"><button type="button" :class="{selected:gender==='male'}" @click="gender='male'">남성</button><button type="button" :class="{selected:gender==='female'}" @click="gender='female'">여성</button></div></div>
-     <label>생년월일<input type="date" v-model="birth" :max="kdate(gameTime)" required></label>
+     <label>생년월일<input type="date" v-model="birth" :max="kdate(now)" required></label>
      <button class="secondary" type="submit" :disabled="!canCreate">+ 캐릭터 생성</button>
     </form>
     <button class="primary" :disabled="!characters.length" @click="entered=true">게임 입장</button>
