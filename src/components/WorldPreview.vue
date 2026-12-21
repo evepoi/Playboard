@@ -53,7 +53,7 @@ onUnmounted(() => clearInterval(timer))
           <strong>{{ new Date(clock).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit' }) }}</strong>
         </div>
       </header>
-      <main class="main-zero">
+      <div class="main-zero">
         <div class="intro"><small>MAIN Lv.0</small><h1>{{ session ? session.name : '새로운 시작' }}</h1></div>
         <form v-if="!session" @submit.prevent="start">
           <label>이름<input v-model="name" required placeholder="이름 입력" maxlength="60"></label>
@@ -67,14 +67,14 @@ onUnmounted(() => clearInterval(timer))
         </form>
         <div v-else class="running"><p>시스템 시작 완료</p><small>게임 시간</small><strong>{{ localDate(gameTime).replaceAll('-', '.') }} {{ localTime(gameTime) }}</strong><p>{{ session.synced ? '실시간 진행 · 1초 = 1틱' : '시간 동기화 진행 · 1초 = 24틱' }}</p></div>
         <p v-if="error" role="alert">{{ error }}</p>
-      </main>
+      </div>
     </div>
   </section>
 </template>
 
 <style scoped>
 .world-preview{position:fixed;inset:0;background:#0b111b;color:#edf2f8;overflow:hidden;font:14px system-ui}
-.game-shell{max-width:600px;height:100%;margin:auto;padding:0 max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));box-sizing:border-box}
+.game-shell{width:100%;max-width:none;height:100%;margin:auto;padding:0 max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));box-sizing:border-box}
 .game-head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #2a394a;margin-bottom:12px;padding:calc(12px + env(safe-area-inset-top)) 0 14px}
 .game-brand{display:flex;align-items:center;gap:9px;min-width:0}
 .game-logo{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;background:#d8b97e;color:#18202b;font-weight:900;font-size:22px}
@@ -91,7 +91,7 @@ onUnmounted(() => clearInterval(timer))
 .main-zero{flex:1;overflow-y:auto;scrollbar-width:none;padding:16px 0 max(20px,env(safe-area-inset-bottom))}
 .main-zero::-webkit-scrollbar{display:none}
 .intro{text-align:center;margin:10px 0 24px}
-.intro small{color:#d8b97e;letter-spacing:1px}
+.intro small{color:#d8b97e;letter-spacing:1px;margin:0;font-size:11px}
 .intro h1{font-size:26px;margin:6px 0;color:#edf2f8}
 .main-zero form{display:flex;flex-direction:column;gap:10px}
 .main-zero label{display:flex;flex-direction:column;gap:7px;color:#c5d0dd;font-size:13px}
@@ -102,14 +102,14 @@ onUnmounted(() => clearInterval(timer))
 .segments button.selected{border-color:#d8b97e;color:#e8cf9b;background:#29303a}
 .main-zero hr{width:100%;border:0;border-top:1px solid #2a394a;margin:10px 0}
 .time-info{background:#152131;border-radius:8px;padding:12px;display:grid;gap:6px;color:#e8cf9b}
-.time-info small{color:#91a5bb}
+.time-info small{color:#91a5bb;margin:0;font-size:12px;letter-spacing:0}
 .main-zero button.start{margin-top:12px;background:#e8cf9b;color:#17202c;font-size:17px;font-weight:700;border:0}
 .main-zero button:disabled{opacity:.4}
 .running{text-align:center;display:grid;gap:10px;color:#e8cf9b}
 .running p{margin:0}
 
 /* Flat, single-surface onboarding */
-.main-zero{padding-top:20px;background:transparent;border:0;box-shadow:none}
+.main-zero{width:100%;min-height:0;max-width:none;height:auto;margin:0;padding-top:12px;background:none;border:0;box-shadow:none}
 .intro{text-align:left;margin:8px 0 20px}
 .intro h1{font-size:24px;margin:5px 0}
 .main-zero form{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0;gap:0;border-radius:0}
