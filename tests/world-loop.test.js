@@ -1,10 +1,10 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {initial,advance,accept,fields,moveTo} from '../src/world/loop.js'
+import {initial,advance,accept,fields,moveTo,places,industryLevelsFor,facilitiesFor} from '../src/world/loop.js'
 test('region filters repeat work and settlement occurs once',()=>{
  let s=advance(initial(0),0)
  assert.ok(s.offers.length>0)
- assert.ok(s.offers.length<fields.length)
+ assert.ok(s.offers.filter(o=>o.kind==='work').length<fields.length)
  const offer=s.offers.find(o=>o.kind==='work')
  s=accept(s,offer.id,0)
  assert.ok(s.active.worker.name)
@@ -29,9 +29,17 @@ test('travel follows neighboring cities and takes real time',()=>{
  s=advance(s,75*60000)
  assert.equal(s.region,'suwon')
  assert.equal(s.travel,null)
- assert.ok(s.offers.every(o=>['manufacturing','technology','food'].includes(o.field)))
+ assert.ok(s.offers.filter(o=>o.kind==='work').every(o=>['manufacturing','technology','food','retail'].includes(o.field)))
 })
 test('unaccepted offers do not pay rewards',()=>{
  let s=advance(initial(0),0)
  assert.equal(advance(s,86400000).cash,10000)
+})
+
+test('city levels and facilities are separate',()=>{
+ assert.equal(places.length,85)
+ assert.equal(industryLevelsFor('suwon').logistics,0)
+ assert.equal(facilitiesFor('suwon').length,0)
+ assert.equal(facilitiesFor('incheon').length,1)
+ assert.equal(industryLevelsFor('suwon',{suwon:{logistics:2}}).logistics,2)
 })
