@@ -1,135 +1,66 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-const clock = ref(Date.now())
-const name = ref(''), gender = ref(''), birth = ref(''), mode = ref('now')
-const localDate = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
-const localTime = ms => new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hour12: false })
-const date = ref(localDate(clock.value)), time = ref(localTime(clock.value).slice(0,5))
-const chosen = computed(() => Date.parse(date.value+'T'+time.value+':00+09:00'))
-const valid = computed(() => !!name.value.trim() && !!gender.value && !!birth.value && birth.value <= localDate(clock.value) && (mode.value === 'now' || (Number.isFinite(chosen.value) && chosen.value <= clock.value && birth.value <= date.value)))
-const key = 'playboard-main-zero-v1'
-const session = ref(null)
-const gameTime = ref(clock.value)
-const error = ref('')
-try { const saved = JSON.parse(localStorage.getItem(key) || 'null'); if (saved && Number.isFinite(saved.startedAt) && Number.isFinite(saved.realStart)) session.value = saved } catch {}
-function tick() {
-  const now = Date.now()
-  clock.value = now
-  const s = session.value
-  if (!s) return
-  const elapsed = Math.max(0, now - s.realStart)
-  const projected = s.startedAt + elapsed * 24
-  if (!s.synced && projected >= now) {
-    s.synced = true
-    try { localStorage.setItem(key, JSON.stringify(s)) } catch { error.value = '동기화 상태를 저장하지 못했습니다.' }
-  }
-  gameTime.value = s.synced ? now : Math.min(now, projected)
-}
-function start() {
-  tick()
-  if (!valid.value) return
-  const now = Date.now(), startedAt = mode.value === 'now' ? now : chosen.value
-  if (startedAt > now) return
-  const s = { name: name.value.trim(), gender: gender.value, birth: birth.value, startedAt, realStart: now, synced: startedAt === now }
-  try { localStorage.setItem(key, JSON.stringify(s)) } catch { error.value = '사용자 정보를 저장하지 못했습니다.'; return }
-  session.value = s
-  tick()
-}
+const KEY='playboard-main-zero-v2', OLD='playboard-main-zero-v1'
+const now=ref(Date.now()), world=ref(null), characters=ref([]), entered=ref(false)
+const mode=ref('now'), date=ref(kdate(Date.now())), time=ref(ktime(Date.now()).slice(0,5))
+const name=ref(''), gender=ref(''), birth=ref(''), error=ref('')
+function kdate(ms){return new Date(ms).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'})}
+function ktime(ms){return new Date(ms).toLocaleTimeString('en-GB',{timeZone:'Asia/Seoul',hour12:false})}
+const chosen=computed(()=>Date.parse(date.value+'T'+time.value+':00+09:00'))
+const startValid=computed(()=>mode.value==='now'||(Number.isFinite(chosen.value)&&chosen.value<=now.value))
+const gameTime=computed(()=>{
+ if(!world.value)return now.value
+ const w=world.value, t=now.value
+ return w.startedAt===w.realStart ? t : Math.min(t,w.startedAt+Math.max(0,t-w.realStart)*24)
+})
+const synced=computed(()=>!world.value||gameTime.value>=now.value-1000)
+const ageOf=b=>{const d=new Date(gameTime.value), year=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric'}).format(d));const month=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',month:'numeric'}).format(d));const day=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',day:'numeric'}).format(d));const [y,m,dd]=b.split('-').map(Number);return Math.max(0,year-y-(month<m||month===m&&day<dd?1:0))}
+const canCreate=computed(()=>world.value&&characters.value.length<10&&name.value.trim()&&gender.value&&birth.value&&birth.value<=kdate(gameTime.value))
+function save(){try{localStorage.setItem(KEY,JSON.stringify({world:world.value,characters:characters.value})) ;error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
+function startWorld(){if(world.value||!startValid.value)return;const t=Date.now(),start=mode.value==='now'?t:chosen.value;if(start>t)return;world.value={startedAt:start,realStart:t};if(!save())world.value=null}
+function addCharacter(){if(!canCreate.value)return;const c={id:crypto.randomUUID?.()||String(Date.now())+Math.random(),name:name.value.trim(),gender:gender.value,birth:birth.value};characters.value.push(c);if(!save())characters.value.pop();else{name.value='';gender.value='';birth.value=''}}
+function removeCharacter(c){if(!confirm(c.name+' 캐릭터를 삭제할까요?'+(characters.value.length===1?' 마지막 캐릭터를 삭제하면 세계를 다시 시작할 수 있습니다.':'')))return;const old=[...characters.value],oldWorld=world.value;characters.value=characters.value.filter(x=>x.id!==c.id);if(!characters.value.length){world.value=null;entered.value=false}if(!save()){characters.value=old;world.value=oldWorld}}
 let timer
-onMounted(() => { tick(); timer = setInterval(tick, 1000) })
-onUnmounted(() => clearInterval(timer))
+onMounted(()=>{try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved){world.value=saved.world||null;characters.value=Array.isArray(saved.characters)?saved.characters.slice(0,10):[]}else{const legacy=JSON.parse(localStorage.getItem(OLD)||'null');if(legacy?.startedAt&&legacy?.realStart){world.value={startedAt:legacy.startedAt,realStart:legacy.realStart};if(legacy.name)characters.value=[{id:'legacy-1',name:legacy.name,gender:legacy.gender||'male',birth:legacy.birth||kdate(legacy.startedAt)}];save()}}}catch{error.value='기존 데이터를 불러오지 못했습니다.'}timer=setInterval(()=>{now.value=Date.now()},100)})
+onUnmounted(()=>clearInterval(timer))
 </script>
 
 <template>
-  <section class="world-preview">
-    
-      <header class="game-head">
-        <div class="game-brand">
-          <span class="game-logo">P</span>
-          <div><strong>PLAYBOARD</strong><small>PROJECT TIMELINE</small></div>
-        </div>
-        <div class="game-clock">
-          <small>{{ new Date(clock).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).replaceAll('-', '.') }}</small>
-          <strong>{{ new Date(clock).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit' }) }}</strong>
-        </div>
-      </header>
-      <div class="main-zero">
-        <div class="intro"><small>MAIN Lv.0</small><h1>{{ session ? session.name : '새로운 시작' }}</h1></div>
-        <form v-if="!session" @submit.prevent="start">
-          <label>이름<input v-model="name" required placeholder="이름 입력" maxlength="60"></label>
-          <div class="field-row"><label>성별</label><div class="segments"><button type="button" :class="{selected:gender==='male'}" @click="gender='male'">남성</button><button type="button" :class="{selected:gender==='female'}" @click="gender='female'">여성</button></div></div>
-          <label class="field-row">생년월일<input type="date" v-model="birth" :max="localDate(clock)" required></label>
-          
-          <div class="field-row"><label>시작 시간</label><div class="segments"><button type="button" :class="{selected:mode==='now'}" @click="mode='now'">표준시간</button><button type="button" :class="{selected:mode==='past'}" @click="mode='past'">직접 설정</button></div></div>
-          <div v-if="mode==='past'" class="date-row"><input aria-label="시작 날짜" type="date" v-model="date" :max="localDate(clock)" required><input aria-label="시작 시각" type="time" v-model="time" required></div>
-          <div v-if="mode==='now'" class="current-start">{{ localDate(clock).replaceAll('-', '.') }} {{ localTime(clock).slice(0,5) }}</div><div class="time-info"><strong>{{ mode==='now' ? '실시간 진행 · 1초 = 1틱' : '시간 동기화 진행 · 1초 = 24틱' }}</strong><small v-if="mode==='past'">동기화 후 1초 = 1틱 고정</small><small v-if="mode==='past' && chosen>clock">미래 시간은 설정할 수 없습니다.</small></div>
-          <button class="start" :disabled="!valid" type="submit">시작</button>
-        </form>
-        <div v-else class="running"><p>시스템 시작 완료</p><small>게임 시간</small><strong>{{ localDate(gameTime).replaceAll('-', '.') }} {{ localTime(gameTime) }}</strong><p>{{ session.synced ? '실시간 진행 · 1초 = 1틱' : '시간 동기화 진행 · 1초 = 24틱' }}</p></div>
-        <p v-if="error" role="alert">{{ error }}</p>
-      </div>
-  </section>
+<section class="world-preview">
+ <header class="game-head"><div class="game-brand"><span class="game-logo">P</span><div><strong>PLAYBOARD</strong><small>PROJECT TIMELINE</small></div></div><div class="game-clock"><small>{{ kdate(now).replaceAll('-','.') }}</small><strong>{{ ktime(now).slice(0,5) }}</strong></div></header>
+ <main class="main-zero">
+  <div class="intro"><small>MAIN Lv.0</small><h1>{{ entered?'게임 세계':world?'캐릭터 관리':'세계 시작' }}</h1></div>
+  <template v-if="!world">
+   <p class="hint">세계의 시작 시간을 설정하세요. 캐릭터가 존재하는 동안 시간은 되돌릴 수 없습니다.</p>
+   <div class="field-row"><span>시작 시간</span><div class="segments"><button :class="{selected:mode==='now'}" @click="mode='now'">현재 시간</button><button :class="{selected:mode==='past'}" @click="mode='past'">과거 설정</button></div></div>
+   <div v-if="mode==='past'" class="date-row"><input aria-label="시작 날짜" type="date" v-model="date" :max="kdate(now)"><input aria-label="시작 시각" type="time" v-model="time"></div>
+   <div v-else class="current-start">{{ kdate(now).replaceAll('-','.') }} {{ ktime(now) }}</div>
+   <p class="hint">{{ mode==='past'?'현실 시간까지 1초 = 24틱 · 이후 1초 = 1틱':'실시간 · 1초 = 1틱' }}</p>
+   <button class="primary" :disabled="!startValid" @click="startWorld">세계 시작</button>
+  </template>
+  <template v-else>
+   <div class="world-time"><small>세계 시간 · {{ synced?'실시간':'가속 진행' }}</small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime) }}</strong><small>{{ synced?'1초 = 1틱':'1초 = 24틱 · 현실 시간 도달 시 자동 전환' }}</small></div>
+   <template v-if="!entered">
+    <div class="section-title"><strong>캐릭터</strong><span>{{ characters.length }} / 10</span></div>
+    <div v-for="c in characters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ c.gender==='male'?'남성':'여성' }} · {{ c.birth }} · {{ ageOf(c.birth) }}세</small></div><button class="delete" @click="removeCharacter(c)">삭제</button></div>
+    <form v-if="characters.length<10" @submit.prevent="addCharacter">
+     <label>이름<input v-model="name" maxlength="60" placeholder="캐릭터 이름" required></label>
+     <div class="field-row"><span>성별</span><div class="segments"><button type="button" :class="{selected:gender==='male'}" @click="gender='male'">남성</button><button type="button" :class="{selected:gender==='female'}" @click="gender='female'">여성</button></div></div>
+     <label>생년월일<input type="date" v-model="birth" :max="kdate(gameTime)" required></label>
+     <button class="secondary" type="submit" :disabled="!canCreate">+ 캐릭터 생성</button>
+    </form>
+    <button class="primary" :disabled="!characters.length" @click="entered=true">게임 입장</button>
+   </template>
+   <template v-else><p class="hint">세계에 입장했습니다. 캐릭터별 임무·성장·직업·관계 기능은 다음 단계에서 연결됩니다.</p><div v-for="c in characters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ ageOf(c.birth) }}세 · 임무 준비 중</small></div></div><button class="primary" @click="entered=false">캐릭터 관리로 돌아가기</button></template>
+  </template>
+  <p v-if="error" role="alert" class="error">{{ error }}</p>
+ </main>
+</section>
 </template>
 
 <style scoped>
-.world-preview{position:fixed;inset:0;background:#0b111b;color:#edf2f8;overflow:hidden;font:14px system-ui}
-.game-head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #2a394a;margin-bottom:12px;padding:calc(12px + env(safe-area-inset-top)) 0 14px}
-.game-brand{display:flex;align-items:center;gap:9px;min-width:0}
-.game-logo{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;background:#d8b97e;color:#18202b;font-weight:900;font-size:22px}
-.game-head strong{display:block}
-.game-brand strong{font-size:clamp(13px,4vw,19px);letter-spacing:.5px}
-.game-head small{display:block;margin:0;color:#91a5bb;line-height:1.4}
-.game-brand small{font-size:9px;letter-spacing:1px;margin-top:3px}
-.game-clock{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.game-clock small{font-size:11px;letter-spacing:0}
-.game-clock strong{font-size:20px;color:#e8cf9b}
-
-.game-head{flex:none}
-.main-zero{flex:1;overflow-y:auto;scrollbar-width:none;padding:16px 0 max(20px,env(safe-area-inset-bottom))}
-.main-zero::-webkit-scrollbar{display:none}
-.intro{text-align:center;margin:10px 0 24px}
-.intro small{color:#d8b97e;letter-spacing:1px;margin:0;font-size:11px}
-.intro h1{font-size:26px;margin:6px 0;color:#edf2f8}
-.main-zero form{display:flex;flex-direction:column;gap:10px}
-.main-zero label{display:flex;flex-direction:column;gap:7px;color:#c5d0dd;font-size:13px}
-.main-zero input,.main-zero button{box-sizing:border-box;min-width:0;font:inherit;color:#edf2f8;border:1px solid #34465b;border-radius:8px;background:#152131;padding:12px;color-scheme:dark}
-.main-zero input{width:100%;font-size:16px}
-.segments,.date-row{display:flex;gap:8px}
-.segments button,.date-row input{flex:1}
-.segments button.selected{border-color:#d8b97e;color:#e8cf9b;background:#29303a}
-.main-zero hr{width:100%;border:0;border-top:1px solid #2a394a;margin:10px 0}
-.time-info{background:#152131;border-radius:8px;padding:12px;display:grid;gap:6px;color:#e8cf9b}
-.time-info small{color:#91a5bb;margin:0;font-size:12px;letter-spacing:0}
-.main-zero button.start{margin-top:12px;background:#e8cf9b;color:#17202c;font-size:17px;font-weight:700;border:0}
-.main-zero button:disabled{opacity:.4}
-.running{text-align:center;display:grid;gap:10px;color:#e8cf9b}
-.running p{margin:0}
-
-/* Flat, single-surface onboarding */
-.main-zero{width:100%;min-height:0;max-width:none;height:auto;margin:0;padding-top:12px;background:none;border:0;box-shadow:none}
-.intro{text-align:left;margin:8px 0 20px}
-.intro h1{font-size:24px;margin:5px 0}
-.main-zero form{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0;gap:0;border-radius:0}
-.main-zero form>label,.field-row,.date-row{border-bottom:1px solid #2a394a;padding:12px 0}
-.main-zero form>label:first-child{gap:4px}
-.main-zero input,.main-zero button:not(.start){background:transparent;border:0;border-radius:0;box-shadow:none;padding:8px 0}
-.main-zero input:focus-visible,.main-zero button:focus-visible{outline:1px solid #d8b97e;outline-offset:2px}
-.field-row{display:flex!important;flex-direction:row!important;align-items:center;justify-content:space-between;gap:12px}
-.field-row>input{width:auto;max-width:65%;text-align:right}
-.field-row .segments{flex:0 1 auto;gap:20px}
-.segments button{white-space:nowrap;color:#91a5bb}
-.segments button.selected{background:transparent;border:0;color:#e8cf9b;font-weight:700}
-.date-row input{width:0}
-.current-start{font-size:21px;font-variant-numeric:tabular-nums;margin-top:16px}
-.time-info{background:transparent;border:0;padding:8px 0;color:#91a5bb;font-size:12px;gap:3px}
-.time-info strong{font-weight:500}
-.main-zero button.start{margin-top:26px;padding:13px;border-radius:8px;width:100%}
-
-.world-preview{display:flex;flex-direction:column;width:100%;height:100dvh;padding:0;background:#0b111b}
-.game-head{width:100%;margin:0;padding:calc(12px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left))}
-.main-zero{flex:1 1 0;width:100%;min-height:0;margin:0;padding:20px max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:none;overflow-x:hidden;overflow-y:auto}
-.main-zero form>label,.field-row,.date-row{padding:8px 0}
-.main-zero input,.main-zero button{min-height:44px}
-.intro{margin:0 0 14px}
-.main-zero button.start{margin-top:18px}
+.world-preview{position:fixed;inset:0;display:flex;flex-direction:column;background:#0b111b;color:#edf2f8;font:14px system-ui}
+.game-head{display:flex;align-items:center;justify-content:space-between;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;border-bottom:1px solid #2a394a}
+.game-brand{display:flex;align-items:center;gap:9px}.game-logo{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:#d8b97e;color:#18202b;font-size:22px;font-weight:900}.game-brand strong{font-size:17px}.game-brand small,.game-clock small{display:block;color:#91a5bb;font-size:10px}.game-clock{text-align:right;font-variant-numeric:tabular-nums}.game-clock strong{font-size:19px;color:#e8cf9b}
+.main-zero{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;padding:20px 16px max(24px,env(safe-area-inset-bottom))}.main-zero::-webkit-scrollbar{display:none}.intro small{color:#d8b97e;font-size:11px;letter-spacing:1px}.intro h1{margin:5px 0 20px;font-size:25px}.hint{color:#91a5bb;line-height:1.7;font-size:13px}.field-row,.character,.section-title{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #2a394a;padding:12px 0}.segments{display:flex;gap:18px}button{font:inherit;cursor:pointer}.segments button,.delete{border:0;background:none;color:#91a5bb;padding:8px 0}.segments .selected{color:#e8cf9b;font-weight:700}.delete{color:#d7a4a4}.date-row{display:flex;gap:10px;margin-top:12px}.date-row input{min-width:0;flex:1}.current-start,.world-time strong{font-variant-numeric:tabular-nums}.current-start{font-size:22px;margin:20px 0}.world-time{display:grid;gap:6px;margin-bottom:22px}.world-time strong{font-size:clamp(21px,5.8vw,29px);color:#e8cf9b;font-weight:650}.world-time small,.character small{color:#91a5bb}.section-title{margin-top:12px}.section-title span{color:#d8b97e}.character strong,.character small{display:block}.character small{margin-top:5px;font-size:12px}form{display:grid;gap:12px;margin-top:22px}form label{display:grid;gap:8px;color:#c5d0dd}input{box-sizing:border-box;width:100%;min-height:44px;background:#152131;color:#edf2f8;border:1px solid #34465b;border-radius:7px;padding:9px;font:inherit;color-scheme:dark}.primary,.secondary{width:100%;min-height:48px;border-radius:8px;margin-top:20px;font-weight:700}.primary{background:#e8cf9b;color:#17202c;border:0}.secondary{background:transparent;color:#e8cf9b;border:1px solid #a48a60;margin-top:4px}button:disabled{opacity:.4;cursor:not-allowed}.error{color:#eaa}
 </style>
