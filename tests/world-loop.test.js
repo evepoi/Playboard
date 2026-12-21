@@ -3,18 +3,18 @@ import assert from 'node:assert/strict'
 import {initial,advance,accept} from '../src/world/loop.js'
 test('repeat work settles once and reappears',()=>{
  let s=advance(initial(0),0)
- assert.equal(s.offers.length,1)
+ assert.equal(s.offers.length,10)
  s=accept(s,s.offers[0].id,0)
- s=advance(s,20000)
+ s=advance(s,60000)
  assert.equal(s.cash,11000)
  assert.equal(s.offers[0].kind,'work')
- assert.equal(advance(s,21000).cash,11000)
+ assert.equal(advance(s,61000).cash,11000)
 })
 test('company formation costs cash and unlocks larger rewards',()=>{
  let s=advance({...initial(0),cash:20000},0)
  s=accept(s,s.offers.find(o=>o.kind==='upgrade').id,0)
  assert.equal(s.cash,0)
- s=advance(s,30000)
+ s=advance(s,600000)
  assert.equal(s.levels.logistics,1)
  assert.equal(s.offers[0].reward,3000)
  assert.equal(s.offers.length,1)
