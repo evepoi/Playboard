@@ -42,7 +42,7 @@ onUnmounted(() => clearInterval(timer))
 
 <template>
   <section class="world-preview">
-    <div class="game-shell">
+    
       <header class="game-head">
         <div class="game-brand">
           <span class="game-logo">P</span>
@@ -68,13 +68,11 @@ onUnmounted(() => clearInterval(timer))
         <div v-else class="running"><p>시스템 시작 완료</p><small>게임 시간</small><strong>{{ localDate(gameTime).replaceAll('-', '.') }} {{ localTime(gameTime) }}</strong><p>{{ session.synced ? '실시간 진행 · 1초 = 1틱' : '시간 동기화 진행 · 1초 = 24틱' }}</p></div>
         <p v-if="error" role="alert">{{ error }}</p>
       </div>
-    </div>
   </section>
 </template>
 
 <style scoped>
 .world-preview{position:fixed;inset:0;background:#0b111b;color:#edf2f8;overflow:hidden;font:14px system-ui}
-.game-shell{width:100%;max-width:none;height:100%;margin:auto;padding:0 max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));box-sizing:border-box}
 .game-head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #2a394a;margin-bottom:12px;padding:calc(12px + env(safe-area-inset-top)) 0 14px}
 .game-brand{display:flex;align-items:center;gap:9px;min-width:0}
 .game-logo{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;background:#d8b97e;color:#18202b;font-weight:900;font-size:22px}
@@ -86,7 +84,6 @@ onUnmounted(() => clearInterval(timer))
 .game-clock small{font-size:11px;letter-spacing:0}
 .game-clock strong{font-size:20px;color:#e8cf9b}
 
-.game-shell{display:flex;flex-direction:column}
 .game-head{flex:none}
 .main-zero{flex:1;overflow-y:auto;scrollbar-width:none;padding:16px 0 max(20px,env(safe-area-inset-bottom))}
 .main-zero::-webkit-scrollbar{display:none}
@@ -127,4 +124,12 @@ onUnmounted(() => clearInterval(timer))
 .time-info{background:transparent;border:0;padding:8px 0;color:#91a5bb;font-size:12px;gap:3px}
 .time-info strong{font-weight:500}
 .main-zero button.start{margin-top:26px;padding:13px;border-radius:8px;width:100%}
+
+.world-preview{display:flex;flex-direction:column;width:100%;height:100dvh;padding:0;background:#0b111b}
+.game-head{width:100%;margin:0;padding:calc(12px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left))}
+.main-zero{flex:1 1 0;width:100%;min-height:0;margin:0;padding:20px max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:none;overflow-x:hidden;overflow-y:auto}
+.main-zero form>label,.field-row,.date-row{padding:8px 0}
+.main-zero input,.main-zero button{min-height:44px}
+.intro{margin:0 0 14px}
+.main-zero button.start{margin-top:18px}
 </style>
