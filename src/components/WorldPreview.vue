@@ -1,95 +1,39 @@
 <script setup>
-import {ref,computed,onMounted,onUnmounted} from 'vue'
-import {initial,advance,accept,fields,places,provinces,industryLevelsFor,facilitiesFor,optionsFor,moveTo} from '../world/loop.js'
-import {PROFILE_KEY,normalizeProfile,encounterNPC,enrichWorker,ageFromBirth,withPinnedFamily} from '../world/npc-profile.js'
-const KEY='playboard-world-loop-v1'
-const state=ref(initial()),error=ref('')
-const profile=ref({name:'',age:'',gender:'',occupation:''}),profileEdit=ref(false),npcTab=ref('nearby')
-const savedNPCs=()=>state.value.pinned||[]
-const encounterRound=ref(0),selectedNpc=ref(null),familyOpen=ref(false)
-const npcAge=n=>n.birthYear&&n.birthMonth?ageFromBirth(n.birthYear,n.birthMonth,new Date(clock.value)):n.age??'—'
-const npcField=n=>fields.find(f=>f.id===n.field)?.name||'분야 미등록'
-const npcCity=n=>places.find(p=>p.id===n.region)?.name||'지역 미등록'
-function inspectNPC(n){selectedNpc.value=savedNPCs().find(p=>p.id===n.id)||n;familyOpen.value=false}
-function nextEncounters(){encounterRound.value++;selectedNpc.value=null;familyOpen.value=false}
-const cityNPCs=()=>{const city=state.value.region||'seoul';const industries=industryLevelsFor(city,state.value.cityIndustries||{});return fields.filter(f=>industries[f.id]>0).slice(0,3).map((f,i)=>encounterNPC(city,f.id,(places.find(p=>p.id===city)?.index||0)*100000+encounterRound.value*100+i+1))}
-function saveProfile(){try{const p=normalizeProfile(profile.value);localStorage.setItem(PROFILE_KEY,JSON.stringify(p));profile.value=p;profileEdit.value=false;error.value=''}catch(e){error.value=e.message}}
-function remember(n){if(!n||savedNPCs().some(p=>p.id===n.id))return;const pinned=withPinnedFamily({...n,firstMetAt:n.firstMetAt||new Date().toISOString(),affinity:n.affinity??0,relationshipStatus:n.relationshipStatus||'초면'});save({...state.value,pinned:[...savedNPCs(),pinned]});if(selectedNpc.value?.id===n.id){selectedNpc.value=pinned;familyOpen.value=!!pinned.parents?.length}}
+import { ref, onMounted, onUnmounted } from 'vue'
+const clock = ref(Date.now())
 let timer
-function save(n){try{localStorage.setItem(KEY,JSON.stringify(n));state.value=n;error.value=''}catch{error.value='저장 실패 · 다시 시도합니다'}}
-function sync(){clock.value=Date.now();try{const raw=localStorage.getItem(KEY);const s=raw?JSON.parse(raw):state.value;save(advance(s.version===1?s:initial()))}catch{error.value='저장 데이터를 읽지 못했습니다'}}
-function travel(id){save(moveTo(state.value,id))}
-function pin(){const worker=state.value.active?.worker;if(worker)remember(enrichWorker(worker,state.value.region,state.value.active.field))}
-function take(id){try{const raw=localStorage.getItem(KEY);save(accept(raw?JSON.parse(raw):state.value,id))}catch{error.value='임무 수락 실패'}}
-onMounted(()=>{try{const p=JSON.parse(localStorage.getItem(PROFILE_KEY)||'null');if(p)profile.value={...profile.value,...p};else profileEdit.value=true}catch{profileEdit.value=true};sync();timer=setInterval(sync,1000)})
-onUnmounted(()=>clearInterval(timer))
-const won=n=>n.toLocaleString('ko-KR')+'원'
-const clock=ref(Date.now())
-const duration=n=>n>=3600?Math.floor(n/3600)+'시간 '+Math.floor(n%3600/60)+'분':n>=60?Math.floor(n/60)+'분 '+n%60+'초':n+'초'
-const province=ref('경기도'),destination=ref('suwon')
-const tab=ref('missions')
-function selectTab(t){tab.value=t}
+onMounted(() => { timer = setInterval(() => { clock.value = Date.now() }, 1000) })
+onUnmounted(() => clearInterval(timer))
 </script>
+
 <template>
-<Teleport to="body"><section class="world-preview">
-<div class="game-shell">
-<header class="game-head"><div class="game-brand"><span class="game-logo">P</span><div><strong>PLAYBOARD</strong><small>PROJECT TIMELINE</small></div></div><div class="game-clock"><small>{{new Date(clock).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'}).replaceAll('-','.')}}</small><strong>{{new Date(clock).toLocaleTimeString('en-GB',{timeZone:'Asia/Seoul',hour12:false,hour:'2-digit',minute:'2-digit'})}}</strong></div></header>
-<div class="hero"><div class="hero-top"><span>● {{places.find(p=>p.id===state.region)?.name||'서울'}} · 대한민국</span><small>실시간 진행</small></div><small>사용 가능 자금</small><div class="balance">{{won(state.cash)}}</div><div class="hero-bottom"><span>플레이어 Lv.{{state.playerLevel||1}}</span><span>완료 {{state.completed}}건</span></div></div>
-<div class="game-content">
-<div v-if="state.active" class="mission active"><div class="line"><small>● 진행 중</small><b>{{duration(Math.max(0,state.active.end-state.tick))}}</b></div><strong>{{state.active.title}}</strong><small v-if="state.active.worker">담당 {{state.active.worker.name}} · {{fields.find(f=>f.id===state.active.field)?.name}} 분야 <button class="pin" @click="pin">{{state.pinned?.some(p=>p.id===state.active.worker.id)?'저장됨':'인물 저장'}}</button></small><small v-if="state.active.variable">변수 Lv.0 · {{state.active.variable.label}} · {{duration(state.active.duration)}} · {{won(state.active.reward)}} <span v-if="state.active.baseDuration!==state.active.duration||state.active.baseReward!==state.active.reward">(기본 {{duration(state.active.baseDuration)}} / {{won(state.active.baseReward)}})</span></small><div class="track"><i :style="{width:Math.max(0,Math.min(100,100*(state.active.duration-state.active.end+state.tick)/state.active.duration))+'%'}"/></div><small>{{state.active.cost?'투입 '+won(state.active.cost):'완료 보상 '+won(state.active.reward)}}</small></div>
-<template v-if="tab==='missions'">
-<div class="section-head"><b>임무 게시판</b><small>현재 지역의 의뢰</small></div>
-<p v-if="state.active" class="empty-note">진행 중인 임무가 끝나면 새로운 임무가 등장합니다.</p>
-<template v-else><p v-if="state.travel" class="empty-note">{{places.find(p=>p.id===state.travel.destination)?.name}} 이동 중 · 도착까지 {{duration(Math.max(0,Math.ceil((state.travel.endAt-clock)/1000)))}}</p><article v-for="m in (state.travel?[]:state.offers)" :key="m.id" class="mission"><div class="line"><small :class="{gold:m.kind==='upgrade'}">{{fields.find(f=>f.id===m.field)?.name}} · {{m.kind==='work'?'반복 업무':'성장 임무'}}</small><small>{{duration(m.duration)}}</small></div><strong>{{m.title}}</strong><div class="line"><div><small>{{m.cost?'필요 자금':'완료 보상'}}</small><b class="reward">{{won(m.cost||m.reward)}}</b></div><button class="accept" @click="take(m.id)">수락 →</button></div></article><p v-if="!state.offers.length" class="empty-note">새로운 임무를 기다리는 중</p></template>
+  <section class="world-preview">
+    <div class="game-shell">
+      <header class="game-head">
+        <div class="game-brand">
+          <span class="game-logo">P</span>
+          <div><strong>PLAYBOARD</strong><small>PROJECT TIMELINE</small></div>
+        </div>
+        <div class="game-clock">
+          <small>{{ new Date(clock).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).replaceAll('-', '.') }}</small>
+          <strong>{{ new Date(clock).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit' }) }}</strong>
+        </div>
+      </header>
+    </div>
+  </section>
 </template>
-<template v-else-if="tab==='business'"><div class="section-head"><b>사업 관리</b><small>{{fields.length}}개 분야</small></div><article v-for="f in fields" :key="f.id" class="mission"><div class="line"><strong>{{f.name}}</strong><b class="gold">Lv.{{state.levels[f.id]||0}}</b></div><small>{{state.levels[f.id]?'회사 운영 중':'회사 미설립'}}</small><template v-if="f.levels[(state.levels[f.id]||0)+1]"><small>다음 단계 필요 자금</small><b>{{won(f.levels[(state.levels[f.id]||0)+1].cost)}}</b><div class="track"><i :style="{width:Math.min(100,state.cash/f.levels[(state.levels[f.id]||0)+1].cost*100)+'%'}"/></div></template><small v-else>현재 최고 단계</small></article></template>
-<template v-else-if="tab==='people'">
-<div class="section-head"><b>인물</b><small>{{npcTab==='nearby'?'현재 지역의 만남':'기억한 인물'}}</small></div>
-<div class="line"><button class="mini-tab" :class="{chosen:npcTab==='nearby'}" @click="npcTab='nearby';selectedNpc=null">주변 인물</button><button class="mini-tab" :class="{chosen:npcTab==='saved'}" @click="npcTab='saved';selectedNpc=null">핀한 인물 {{savedNPCs().length}}</button></div>
-<template v-if="npcTab==='nearby'">
-<div class="line"><small>{{places.find(p=>p.id===state.region)?.name||'서울'}} · 엑스트라는 핀하기 전까지 일시적</small><button class="mini-tab refresh-npc" @click="nextEncounters">다른 인물 보기</button></div>
-<article v-for="n in cityNPCs()" :key="n.id" class="mission npc-person" @click="inspectNPC(n)">
-<div class="line"><div class="npc-identity"><span class="npc-avatar">{{n.name.slice(0,1)}}</span><div><strong>{{n.name}}</strong><small>{{npcAge(n)}}세 · {{n.gender}} · {{npcCity(n)}}</small></div></div><button class="mini-tab" @click.stop="inspectNPC(n)">상세</button></div>
-<small>{{npcField(n)}} · {{npcAge(n)<13?'어린이 NPC':'지역 NPC'}}</small>
-<div class="line"><small>관계 정보는 필요할 때 확인</small><button class="accept" :disabled="savedNPCs().some(p=>p.id===n.id)" @click.stop="remember(n)">{{savedNPCs().some(p=>p.id===n.id)?'핀 완료':'핀하기'}}</button></div>
-</article>
-<p v-if="!cityNPCs().length" class="empty-note">현재 활성 산업에서 만날 인물이 없어.</p>
-</template>
-<template v-else>
-<article v-for="n in savedNPCs()" :key="n.id" class="mission npc-person" @click="inspectNPC(n)">
-<div class="line"><div class="npc-identity"><span class="npc-avatar">{{n.name.slice(0,1)}}</span><div><strong>{{n.name}}</strong><small>{{npcAge(n)}}세 · {{n.gender||'미등록'}} · {{npcCity(n)}}</small></div></div><button class="mini-tab" @click.stop="inspectNPC(n)">상세</button></div>
-<small>{{npcField(n)}} · 관계 {{n.relationshipStatus||'초면'}} · 친밀도 {{n.affinity??0}}</small>
-</article><p v-if="!savedNPCs().length" class="empty-note">아직 핀한 인물이 없어. 주변 인물에서 마음에 드는 사람을 선택해 봐.</p>
-</template>
-<div v-if="selectedNpc" class="npc-detail mission">
-<div class="line"><strong>인물 정보</strong><button class="mini-tab" @click="selectedNpc=null">닫기</button></div>
-<div class="npc-identity"><span class="npc-avatar large">{{selectedNpc.name.slice(0,1)}}</span><div><strong>{{selectedNpc.name}}</strong><small>{{npcAge(selectedNpc)}}세 · {{selectedNpc.gender||'미등록'}}</small></div></div>
-<div class="npc-facts"><div><small>출생</small><strong>{{selectedNpc.birthYear?selectedNpc.birthYear+'년 '+selectedNpc.birthMonth+'월':'미등록'}}</strong></div><div><small>지역</small><strong>{{npcCity(selectedNpc)}}</strong></div><div><small>분야</small><strong>{{npcField(selectedNpc)}}</strong></div><div><small>관계</small><strong>{{selectedNpc.relationshipStatus||'초면'}}</strong></div></div>
-<button class="mini-tab" @click="familyOpen=!familyOpen">{{familyOpen?'가족 정보 접기':'가족 관계 보기'}}</button>
-<div v-if="familyOpen" class="npc-family"><template v-if="selectedNpc.parents?.length"><small>함께 사는 가족 · 부모 2명</small><div v-for="parent in selectedNpc.parents" :key="parent.id" class="npc-parent"><strong>{{parent.relationship}} · {{parent.name}}</strong><small>{{npcAge(parent)}}세 · {{parent.gender}} · {{parent.status}} · 동거</small></div></template><template v-else><small v-if="npcAge(selectedNpc)<13">핀하면 부모 두 명의 정보가 함께 저장돼.</small><small v-else>가족 관계는 존재하지만 상세 정보는 현재 공개되지 않았어.</small></template></div>
-<small v-if="savedNPCs().some(p=>p.id===selectedNpc.id)">핀한 인물 · 첫 만남 {{selectedNpc.firstMetAt?new Date(selectedNpc.firstMetAt).toLocaleDateString('ko-KR'):'미등록'}}</small>
-<button v-else class="accept" @click="remember(selectedNpc)">이 인물 핀하기</button>
-</div>
-</template><template v-else><div class="section-head"><b>내 정보 · 이동</b></div><article class="mission"><div class="line"><strong>플레이어 기본 정보</strong><button class="mini-tab" @click="profileEdit=!profileEdit">{{profileEdit?'닫기':'수정'}}</button></div><template v-if="profileEdit"><label>이름<input v-model="profile.name" maxlength="60" placeholder="이름"/></label><label>나이 (선택)<input v-model="profile.age" type="number" min="0" max="130" placeholder="나이"/></label><label>성별 (선택)<input v-model="profile.gender" maxlength="30" placeholder="성별"/></label><label>직업 (선택)<input v-model="profile.occupation" maxlength="60" placeholder="직업"/></label><button class="accept" @click="saveProfile">기본 정보 저장</button></template><template v-else><strong>{{profile.name||'미등록'}}</strong><small>{{profile.age==null||profile.age===''?'나이 미등록':profile.age+'세'}} · {{profile.gender||'성별 미등록'}} · {{profile.occupation||'직업 미등록'}}</small></template></article><article class="mission"><small>현재 지역</small><strong>{{places.find(p=>p.id===state.region)?.name||'서울'}}</strong><small>플레이어 레벨</small><strong>Lv.{{state.playerLevel||1}}</strong><small>누적 완료</small><strong>{{state.completed}}건</strong><small>저장한 인물</small><strong>{{state.pinned?.map(p=>p.name).join(', ')||'없음'}}</strong></article><div class="section-head"><b>현재 도시 산업</b></div><article class="mission"><div v-for="f in fields" :key="f.id" class="line"><small>{{f.name}}</small><b>Lv.{{industryLevelsFor(state.region||'seoul',state.cityIndustries||{})[f.id]}}</b></div><small>Lv.0은 초기 비활성 분야이며 사업 설립 후 활성화할 수 있습니다.</small><div v-for="h in facilitiesFor(state.region||'seoul')" :key="h.id"><small>시설 · {{h.name}}</small></div><small v-if="!facilitiesFor(state.region||'seoul').length">등록된 특수 시설 없음 · 공항 등 시설 전용 임무는 생성되지 않습니다.</small></article><div class="section-head"><b>전국 도시 이동</b><small>{{places.length}}개 도시</small></div><article class="mission"><small>시·도 선택</small><select v-model="province" @change="destination=places.find(p=>p.province===province)?.id"><option v-for="p in provinces" :key="p" :value="p">{{p}}</option></select><small>도시 선택</small><select v-model="destination"><option v-for="p in places.filter(p=>p.province===province)" :key="p.id" :value="p.id">{{p.name}}</option></select><button class="accept" :disabled="!!state.active||!!state.travel||destination===state.region" @click="travel(destination)">선택 도시로 이동</button><small>지역 간 이동 시간은 임시 게임 수치이며 실제 교통시간이 아닙니다.</small></article><div class="section-head"><b>연결 도시</b></div><article v-for="id in optionsFor(state.region||'seoul')" :key="id" class="mission"><div class="line"><strong>{{places.find(p=>p.id===id)?.name}}</strong><button class="accept" :disabled="!!state.active||!!state.travel" @click="travel(id)">이동</button></div></article><p class="empty-note">이동 중에는 새 업무를 수락할 수 없어요. 실제 경과 시간에 따라 도착합니다.</p></template>
-<p v-if="error" role="alert">{{error}}</p>
-</div>
-<nav><button :class="{selected:tab==='missions'}" @click="selectTab('missions')"><span>▤</span>임무</button><button :class="{selected:tab==='business'}" @click="selectTab('business')"><span>▥</span>경영</button><button :class="{selected:tab==='people'}" @click="selectTab('people')"><span>♙</span>인물</button><button :class="{selected:tab==='profile'}" @click="selectTab('profile')"><span>◎</span>정보</button></nav>
-</div>
-</section></Teleport>
-</template>
-<style scoped>
-.world-preview{position:fixed;inset:0;z-index:30;background:#0b111b;color:#edf2f8;overflow:auto;scrollbar-width:none;font:14px system-ui;box-sizing:border-box}.game-shell{max-width:600px;margin:auto;min-height:100dvh;padding:0 16px calc(90px + env(safe-area-inset-bottom));box-sizing:border-box}.game-head{display:flex;align-items:center;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top)) 0 16px}.game-head strong{display:block;font-size:23px;letter-spacing:-1px}.world-preview small{font-size:11px;color:#91a5bb}.world-preview button{font:inherit;cursor:pointer;border:0;border-radius:10px;min-height:44px}.exit{background:#1a2635;color:#b7c7d8;padding:8px 12px}.hero{background:linear-gradient(130deg,#263b50,#152132 70%);border:1px solid #3b5064;border-radius:18px;padding:18px;display:grid;gap:12px}.hero-top,.hero-bottom,.line,.section-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.hero-top span{color:#a9dfd2;font-size:12px}.balance{font-size:clamp(24px,7vw,36px);font-weight:800;color:#f1d49a;letter-spacing:-1px;overflow-wrap:anywhere}.hero-bottom{border-top:1px solid #3b5064;padding-top:10px;color:#b5c5d5;font-size:12px}.section-head{margin:22px 0 10px}.mission{background:#152131;border:1px solid #2c3e51;border-radius:14px;padding:14px;display:grid;gap:10px;margin:10px 0}.mission strong{font-size:16px}.mission .reward{display:block;color:#e8cf9b;font-size:18px;margin-top:3px}.mission .gold{color:#e8cf9b}.mission select{width:100%;min-height:40px;background:#0e1927;color:#edf2f8;border:1px solid #40536a;border-radius:8px;padding:8px}.mission .pin{min-height:30px;padding:3px 9px;background:#34485d;color:#edf2f8}.mission .accept:disabled{opacity:.45}.mission .accept{background:#e8cf9b;color:#17202c;padding:8px 20px;font-weight:800}.active{border-color:#487d79}.active .line small{color:#91d6cd}.track{height:6px;background:#0b111b;border-radius:6px;overflow:hidden}.track i{display:block;height:100%;background:#82cfc2;transition:width .4s linear}.empty-note{color:#91a5bb;font-size:13px}.world-preview nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,600px);display:grid;grid-template-columns:repeat(3,1fr);background:#111b29;border-top:1px solid #2c3e51;padding:6px 10px calc(8px + env(safe-area-inset-bottom));box-sizing:border-box}.world-preview nav button{display:grid;justify-items:center;gap:3px;background:transparent;color:#91a5bb;font-size:12px}.world-preview nav span{font-size:22px}.world-preview nav .selected{color:#e8cf9b;background:#233042}
-.world-preview{overflow:hidden;overscroll-behavior:contain;touch-action:pan-y}.game-shell{height:100%;min-height:0;display:flex;flex-direction:column;padding:0 max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));overflow:hidden}.game-head{flex:none;padding-bottom:10px}.game-head strong{font-size:20px}.world-preview small{display:block;margin:0;letter-spacing:0;font-size:12px;line-height:1.4}.world-preview b{font-size:14px;color:inherit}.world-preview .exit{width:auto;height:auto;display:block;white-space:nowrap;border:1px solid #34485d;font-size:12px}.hero{flex:none;padding:14px;gap:7px}.balance{font-size:clamp(24px,7vw,32px);font-variant-numeric:tabular-nums}.game-content{flex:1;min-height:0;overflow:auto;scrollbar-width:none;overscroll-behavior:contain;padding-bottom:12px}.game-content::-webkit-scrollbar{display:none}.world-preview nav{position:static;transform:none;width:100%;flex:none;padding:6px 0 calc(8px + env(safe-area-inset-bottom));gap:6px}.world-preview nav button{padding:6px;min-height:48px}.world-preview nav span{line-height:1}.section-head{margin:14px 0 8px}.mission{margin:8px 0;padding:12px;gap:8px}.mission .accept{flex:none;white-space:nowrap}.world-preview p{margin:8px 0;line-height:1.45}.line>*{min-width:0}.line b{font-variant-numeric:tabular-nums}@media(max-height:500px){.game-head{padding-top:6px;padding-bottom:6px}.hero{padding:8px 12px;gap:3px}.hero-bottom{padding-top:4px}.balance{font-size:22px}.world-preview nav button{min-height:44px}.world-preview nav span{font-size:16px}}
-.world-preview nav{grid-template-columns:repeat(3,minmax(0,1fr))}.game-shell.schedule nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,600px);padding-inline:14px;z-index:32}.game-shell.schedule{justify-content:flex-end}.world-preview:has(.game-shell.schedule){z-index:32;background:transparent;pointer-events:none}.game-shell.schedule nav{pointer-events:auto}
-.game-head{border-bottom:1px solid #2a394a;margin-bottom:12px;padding:calc(12px + env(safe-area-inset-top)) 0 14px}.game-brand{display:flex;align-items:center;gap:9px;min-width:0}.game-logo{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;background:#d8b97e;color:#18202b;font-weight:900;font-size:22px}.game-brand strong{font-size:clamp(13px,4vw,19px);letter-spacing:.5px}.game-brand small{font-size:9px;letter-spacing:1px;margin-top:3px}.game-clock{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.game-clock small{font-size:11px}.game-clock strong{font-size:20px;color:#e8cf9b}
-</style>
 
 <style scoped>
-.world-preview nav{grid-template-columns:repeat(4,minmax(0,1fr))}.world-preview .mini-tab{padding:7px 12px;background:#2a3b50;color:#dbe5ef;flex:1}.world-preview .mini-tab.chosen{background:#d8b97e;color:#18202b}.world-preview .mission label{display:grid;gap:5px;color:#b7c7d8;font-size:12px}.world-preview .mission input{min-height:42px;padding:8px 10px;border-radius:8px;background:#0e1927;color:#edf2f8;border:1px solid #40536a;font-size:16px}
+.world-preview{position:fixed;inset:0;background:#0b111b;color:#edf2f8;overflow:hidden;font:14px system-ui}
+.game-shell{max-width:600px;height:100%;margin:auto;padding:0 max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));box-sizing:border-box}
+.game-head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #2a394a;margin-bottom:12px;padding:calc(12px + env(safe-area-inset-top)) 0 14px}
+.game-brand{display:flex;align-items:center;gap:9px;min-width:0}
+.game-logo{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;background:#d8b97e;color:#18202b;font-weight:900;font-size:22px}
+.game-head strong{display:block}
+.game-brand strong{font-size:clamp(13px,4vw,19px);letter-spacing:.5px}
+.game-head small{display:block;margin:0;color:#91a5bb;line-height:1.4}
+.game-brand small{font-size:9px;letter-spacing:1px;margin-top:3px}
+.game-clock{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.game-clock small{font-size:11px;letter-spacing:0}
+.game-clock strong{font-size:20px;color:#e8cf9b}
 </style>
-
-<style scoped>
-.npc-person{cursor:pointer}.npc-identity{display:flex;align-items:center;gap:10px;min-width:0}.npc-identity>div{min-width:0}.npc-avatar{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;background:#33475d;color:#f0d49b;font-weight:800;font-size:18px}.npc-avatar.large{width:54px;height:54px;font-size:23px}.npc-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.npc-facts>div{display:grid;gap:4px;background:#101b29;border-radius:9px;padding:10px;min-width:0}.npc-facts strong{font-size:13px;overflow-wrap:anywhere}.npc-family{display:grid;gap:7px;padding:10px;border:1px solid #34485d;border-radius:9px}.refresh-npc{flex:none!important;font-size:12px!important;min-height:36px!important}.npc-detail{border-color:#8c7954}.npc-person .accept{min-height:36px}.world-preview .npc-person .line{flex-wrap:wrap}
-</style>
-
-<style scoped>.npc-parent{display:grid;gap:4px;padding:9px 10px;background:#0e1927;border-radius:9px}.npc-parent strong{font-size:13px}</style>
