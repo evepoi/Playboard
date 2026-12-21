@@ -72,4 +72,7 @@ onUnmounted(()=>clearInterval(timer))
 .world-preview input{padding:9px 0}
 .world-preview .primary,.world-preview .secondary{color:#e8cf9b;background:transparent;border:0}
 .world-preview input:focus-visible,.world-preview button:focus-visible{outline:1px solid #e8cf9b;outline-offset:2px}
+
+/* Keep the top navigation visually distinct; content remains flat. */
+.world-preview .game-head{background:#171e29;border-bottom:1px solid #303946;flex-shrink:0}
 </style>
