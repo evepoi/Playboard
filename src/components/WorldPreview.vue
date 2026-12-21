@@ -1,18 +1,28 @@
 <script setup>
-import {ref,computed} from 'vue'
-import {loadWorld} from '../world/world-loader.js'
-const cash=ref(100000),level=ref(1)
-const world=computed(()=>loadWorld({player:{regionId:'seoul',cash:cash.value},company:{level:level.value}}))
+import {ref,onMounted,onUnmounted} from 'vue'
+import {initial,advance,accept,fields} from '../world/loop.js'
+const KEY='playboard-world-loop-v1'
+const state=ref(initial()),error=ref('')
+let timer
+function save(n){try{localStorage.setItem(KEY,JSON.stringify(n));state.value=n;error.value=''}catch{error.value='저장 실패 · 다시 시도합니다'}}
+function sync(){try{const raw=localStorage.getItem(KEY);const s=raw?JSON.parse(raw):state.value;save(advance(s.version===1?s:initial()))}catch{error.value='저장 데이터를 읽지 못했습니다'}}
+function take(id){try{const raw=localStorage.getItem(KEY);save(accept(raw?JSON.parse(raw):state.value,id))}catch{error.value='임무 수락 실패'}}
+onMounted(()=>{sync();timer=setInterval(sync,1000)})
+onUnmounted(()=>clearInterval(timer))
+const won=n=>n.toLocaleString('ko-KR')+'원'
 </script>
 <template>
 <section class="world-preview">
-<header><strong>WORLD · 2.0</strong><small>규칙 테스트</small></header>
-<div class="stats"><div><small>현재 지역</small><b>{{world.region?.name}}</b></div><div><small>보유 자금</small><b>{{cash.toLocaleString()}}원</b></div><div><small>회사</small><b>Lv.{{level}}</b></div></div>
-<label>테스트 자금 <input v-model.number="cash" type="range" min="0" max="5000000" step="100000"/></label>
-<label>회사 레벨 <input v-model.number="level" type="range" min="1" max="3"/></label>
-<p class="muted">등장 가능한 임무 · {{world.missions.length}}개</p>
-<article v-for="m in world.missions" :key="m.id"><small>발동 가능</small><strong>{{m.title}}</strong><span>{{world.npcs.find(n=>n.id===m.npcTemplateId)?.name}}</span></article>
-<p class="muted">테스트 값은 실제 일정이나 저장 기록을 변경하지 않습니다. 자동 등장 및 수락은 아직 미구현입니다.</p>
+<header><strong>WORLD · 2.0</strong><small>{{state.tick.toLocaleString()}} TICK</small></header>
+<div class="stats"><div><small>지역</small><b>서울</b></div><div><small>보유 자금</small><b>{{won(state.cash)}}</b></div><div><small>완료</small><b>{{state.completed}}건</b></div></div>
+<article v-for="f in fields" :key="f.id"><small>분야 · {{f.name}}</small><strong>{{state.levels[f.id]?'회사 Lv.'+state.levels[f.id]:'회사 미설립'}}</strong><span v-if="f.levels[state.levels[f.id]+1]">다음 단계 비용 {{won(f.levels[state.levels[f.id]+1].cost)}}</span></article>
+<article v-if="state.active"><small>진행 중 · {{Math.max(0,state.active.end-state.tick)}}초</small><strong>{{state.active.title}}</strong><progress :value="state.active.duration-Math.max(0,state.active.end-state.tick)" :max="state.active.duration"/></article>
+<template v-else>
+<p class="muted">임무 목록 · 갱신까지 {{Math.max(0,state.next-state.tick)}}초</p>
+<article v-for="m in state.offers" :key="m.id"><small>{{m.kind==='work'?'반복 임무':'단독 성장 임무'}}</small><strong>{{m.title}}</strong><span>{{m.duration}}초 · {{m.cost?'비용 '+won(m.cost):'보상 '+won(m.reward)}}</span><button @click="take(m.id)">수락</button></article>
+</template>
+<p v-if="error" role="alert">{{error}}</p>
+<p class="muted">1초 = 1틱 · 수동 수락 · 자동 정산 · 기기 내 저장</p>
 </section>
 </template>
 <style scoped>
