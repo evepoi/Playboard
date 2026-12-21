@@ -57,14 +57,12 @@ onUnmounted(() => clearInterval(timer))
         <div class="intro"><small>MAIN Lv.0</small><h1>{{ session ? session.name : '새로운 시작' }}</h1></div>
         <form v-if="!session" @submit.prevent="start">
           <label>이름<input v-model="name" required placeholder="이름 입력" maxlength="60"></label>
-          <label>성별</label>
-          <div class="segments"><button type="button" :class="{selected:gender==='male'}" @click="gender='male'">남성</button><button type="button" :class="{selected:gender==='female'}" @click="gender='female'">여성</button></div>
-          <label>생년월일<input type="date" v-model="birth" :max="localDate(clock)" required></label>
-          <hr>
-          <label>시작 시간</label>
-          <div class="segments"><button type="button" :class="{selected:mode==='now'}" @click="mode='now'">표준시간</button><button type="button" :class="{selected:mode==='past'}" @click="mode='past'">직접 설정</button></div>
+          <div class="field-row"><label>성별</label><div class="segments"><button type="button" :class="{selected:gender==='male'}" @click="gender='male'">남성</button><button type="button" :class="{selected:gender==='female'}" @click="gender='female'">여성</button></div></div>
+          <label class="field-row">생년월일<input type="date" v-model="birth" :max="localDate(clock)" required></label>
+          
+          <div class="field-row"><label>시작 시간</label><div class="segments"><button type="button" :class="{selected:mode==='now'}" @click="mode='now'">표준시간</button><button type="button" :class="{selected:mode==='past'}" @click="mode='past'">직접 설정</button></div></div>
           <div v-if="mode==='past'" class="date-row"><input aria-label="시작 날짜" type="date" v-model="date" :max="localDate(clock)" required><input aria-label="시작 시각" type="time" v-model="time" required></div>
-          <div class="time-info"><strong>{{ mode==='now' ? '실시간 진행 · 1초 = 1틱' : '시간 동기화 진행 · 1초 = 24틱' }}</strong><small>{{ mode==='now' ? '표준시간을 기준으로 시작합니다.' : '표준시간 도달 후 1초 = 1틱으로 고정됩니다.' }}</small><small v-if="mode==='past' && chosen>clock">미래 시간은 설정할 수 없습니다.</small></div>
+          <div v-if="mode==='now'" class="current-start">{{ localDate(clock).replaceAll('-', '.') }} {{ localTime(clock).slice(0,5) }}</div><div class="time-info"><strong>{{ mode==='now' ? '실시간 진행 · 1초 = 1틱' : '시간 동기화 진행 · 1초 = 24틱' }}</strong><small v-if="mode==='past'">동기화 후 1초 = 1틱 고정</small><small v-if="mode==='past' && chosen>clock">미래 시간은 설정할 수 없습니다.</small></div>
           <button class="start" :disabled="!valid" type="submit">시작</button>
         </form>
         <div v-else class="running"><p>시스템 시작 완료</p><small>게임 시간</small><strong>{{ localDate(gameTime).replaceAll('-', '.') }} {{ localTime(gameTime) }}</strong><p>{{ session.synced ? '실시간 진행 · 1초 = 1틱' : '시간 동기화 진행 · 1초 = 24틱' }}</p></div>
@@ -109,4 +107,24 @@ onUnmounted(() => clearInterval(timer))
 .main-zero button:disabled{opacity:.4}
 .running{text-align:center;display:grid;gap:10px;color:#e8cf9b}
 .running p{margin:0}
+
+/* Flat, single-surface onboarding */
+.main-zero{padding-top:20px;background:transparent;border:0;box-shadow:none}
+.intro{text-align:left;margin:8px 0 20px}
+.intro h1{font-size:24px;margin:5px 0}
+.main-zero form{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0;gap:0;border-radius:0}
+.main-zero form>label,.field-row,.date-row{border-bottom:1px solid #2a394a;padding:12px 0}
+.main-zero form>label:first-child{gap:4px}
+.main-zero input,.main-zero button:not(.start){background:transparent;border:0;border-radius:0;box-shadow:none;padding:8px 0}
+.main-zero input:focus-visible,.main-zero button:focus-visible{outline:1px solid #d8b97e;outline-offset:2px}
+.field-row{display:flex!important;flex-direction:row!important;align-items:center;justify-content:space-between;gap:12px}
+.field-row>input{width:auto;max-width:65%;text-align:right}
+.field-row .segments{flex:0 1 auto;gap:20px}
+.segments button{white-space:nowrap;color:#91a5bb}
+.segments button.selected{background:transparent;border:0;color:#e8cf9b;font-weight:700}
+.date-row input{width:0}
+.current-start{font-size:21px;font-variant-numeric:tabular-nums;margin-top:16px}
+.time-info{background:transparent;border:0;padding:8px 0;color:#91a5bb;font-size:12px;gap:3px}
+.time-info strong{font-weight:500}
+.main-zero button.start{margin-top:26px;padding:13px;border-radius:8px;width:100%}
 </style>
