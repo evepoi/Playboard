@@ -8,9 +8,11 @@ test('region filters repeat work and settlement occurs once',()=>{
  const offer=s.offers.find(o=>o.kind==='work')
  s=accept(s,offer.id,0)
  assert.ok(s.active.worker.name)
- s=advance(s,offer.duration*1000)
- assert.equal(s.cash,10000+offer.reward)
- assert.equal(advance(s,(offer.duration+1)*1000).cash,10000+offer.reward)
+ const {duration,reward,variable}=s.active
+ assert.ok(variable)
+ s=advance(s,duration*1000)
+ assert.equal(s.cash,10000+reward)
+ assert.equal(advance(s,(duration+1)*1000).cash,10000+reward)
 })
 test('company formation remains available in matching region',()=>{
  let s=advance({...initial(0),cash:20000},0)
@@ -18,7 +20,7 @@ test('company formation remains available in matching region',()=>{
  assert.ok(upgrade)
  s=accept(s,upgrade.id,0)
  assert.equal(s.cash,0)
- s=advance(s,600000)
+ s=advance(s,s.active.duration*1000)
  assert.equal(s.levels[upgrade.field],1)
 })
 test('travel follows neighboring cities and takes real time',()=>{
@@ -43,3 +45,5 @@ test('city levels and facilities are separate',()=>{
  assert.equal(facilitiesFor('incheon').length,1)
  assert.equal(industryLevelsFor('suwon',{suwon:{logistics:2}}).logistics,2)
 })
+
+test('variable outcome persists between ticks',()=>{let s=advance(initial(0),0);const offer=s.offers.find(o=>o.kind==='work');s=accept(s,offer.id,0);const active=JSON.stringify(s.active);s=advance(s,1000);assert.equal(JSON.stringify(s.active),active);assert.equal(s.active.end,s.active.duration)})
