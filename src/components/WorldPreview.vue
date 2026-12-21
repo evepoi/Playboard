@@ -39,7 +39,7 @@ onUnmounted(()=>clearInterval(timer))
    <button class="primary" :disabled="!startValid" @click="startWorld">세계 시작</button>
   </template>
   <template v-else>
-   <div class="world-time"><small>세계 시간</small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime) }}</strong></div>
+   <div class="world-time"><small>세계 시간</small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime).slice(0,5) }}</strong></div>
    <template v-if="!entered">
     <div class="section-title"><strong>캐릭터</strong><span>{{ characters.length }} / 10</span></div>
     <div v-for="c in characters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ c.gender==='male'?'남성':'여성' }} · {{ c.birth }} · {{ ageOf(c.birth) }}세</small></div><button class="delete" @click="removeCharacter(c)">삭제</button></div>
