@@ -36,3 +36,23 @@ export function enrichWorker(worker,region,field){
  const age=22+n%27,id=worker.id
  return {...encounterNPC(region,field,n),...worker,id,...birthMonthForAge(age),...basicFamily(id,region,age),region,field,occupation:field,age,gender:n%2?'남성':'여성'}
 }
+
+const familySurnames=['김','이','박','최','정','강','윤','한','조','임','장','신','오','서']
+const familyGivenA=['민','서','지','도','하','수','현','유','준','은','태','예']
+const familyGivenB=['준','연','우','아','빈','진','호','영','희','원','린','석']
+function hashId(value){let h=2166136261;for(const c of String(value)){h=Math.imul(h^c.charCodeAt(0),16777619)}return h>>>0}
+function parentFor(child,index){
+ const id=child.parentIds[index],seed=hashId(id)
+ const age=ageFromBirth(child.birthYear,child.birthMonth)+22+seed%17
+ const birth=birthMonthForAge(age)
+ return {id,name:(index===0?familySurnames[seed%familySurnames.length]:child.name.slice(0,1))+familyGivenA[(seed>>>4)%familyGivenA.length]+familyGivenB[(seed>>>9)%familyGivenB.length],...birth,gender:index===0?'여성':'남성',region:child.region,householdId:child.householdId,relationship:index===0?'어머니':'아버지',status:'생존',livesTogether:true}
+}
+// Generate a child's two linked parent profiles only when the child is pinned.
+// The result is stored with the child, so revisiting never rerolls family.
+export function withPinnedFamily(npc,now=new Date()){
+ if(!npc)return npc
+ const age=npc.birthYear&&npc.birthMonth?ageFromBirth(npc.birthYear,npc.birthMonth,now):npc.age
+ if(!(age>=8&&age<=12))return npc
+ const family=npc.parentIds?.length===2?npc: {...npc,...basicFamily(npc.id,npc.region,age)}
+ return {...family,parents:family.parents?.length===2?family.parents:family.parentIds.map((_,i)=>parentFor(family,i))}
+}
