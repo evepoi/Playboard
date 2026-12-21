@@ -50,12 +50,53 @@ function kdate(ms){return new Date(ms).toLocaleDateString('sv-SE',{timeZone:'Asi
 function ktime(ms){return new Date(ms).toLocaleTimeString('en-GB',{timeZone:'Asia/Seoul',hour12:false})}
 const chosen=computed(()=>Date.parse(date.value+'T'+time.value+':00+09:00'))
 const pastStartValid=computed(()=>Number.isFinite(chosen.value)&&chosen.value<now.value)
-const gameTime=computed(()=>{
- if(!world.value)return now.value
- const w=world.value, t=now.value
- return w.startedAt===w.realStart ? t : Math.min(t,w.startedAt+Math.max(0,t-w.realStart)*24)
+const KST_OFFSET=9*60*MINUTE
+function tenYearsAgo(t){
+ const z=new Date(t+KST_OFFSET), month=z.getUTCMonth(), day=z.getUTCDate(), year=z.getUTCFullYear()-10
+ z.setUTCDate(1)
+ z.setUTCFullYear(year)
+ const end=new Date(0)
+ end.setUTCFullYear(year,month+1,0)
+ z.setUTCDate(Math.min(day,end.getUTCDate()))
+ return z.getTime()-KST_OFFSET
+}
+function firstNormalTick(real,game){
+ if(game>=tenYearsAgo(real))return 0
+ const dayMs=DAY_MINUTES*MINUTE, gap=real-game
+ // Local calendar anniversaries can shift the cutoff at midnight.
+ // The possible crossing is within a short window, split at those midnights.
+ const first=Math.max(0,Math.ceil((gap-3654*dayMs)/47))
+ const last=Math.ceil((gap-3650*dayMs)/47)
+ for(let elapsed=first;elapsed<=last;){
+  const t=real+elapsed
+  const nextDay=(Math.floor((t+KST_OFFSET)/dayMs)+1)*dayMs-KST_OFFSET
+  const next=elapsed+Math.max(0,Math.ceil((tenYearsAgo(t)-(game+elapsed*48))/47))
+  if(next<nextDay-real)return next
+  elapsed=nextDay-real
+ }
+ return last
+}
+function legacyGameTime(w,t){
+ return w.startedAt===w.realStart?t:Math.min(t,w.startedAt+Math.max(0,t-w.realStart)*24)
+}
+const clockPlan=computed(()=>{
+ const a=world.value?.clockAnchor
+ if(!a||!Number.isFinite(a.real)||!Number.isFinite(a.game))return null
+ return {...a,fastMs:firstNormalTick(a.real,a.game)}
 })
-const synced=computed(()=>!world.value||gameTime.value>=now.value-1000)
+const worldClock=computed(()=>{
+ const t=now.value,w=world.value,p=clockPlan.value
+ if(!w)return {time:t,rate:1}
+ if(!p){
+  const time=legacyGameTime(w,t)
+  return {time,rate:time>=t?1:24}
+ }
+ const elapsed=Math.max(0,t-p.real)
+ const fast=Math.min(elapsed,p.fastMs)
+ const time=Math.min(t,p.game+fast*48+(elapsed-fast)*24)
+ return {time,rate:time>=t?1:elapsed<p.fastMs?48:24}
+})
+const gameTime=computed(()=>worldClock.value.time)
 function save(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');localStorage.setItem(KEY,JSON.stringify({...saved,world:world.value,characters:[],familyNpcs:familyNpcs.value}));error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
 function openRestart(){
  if(!world.value)return
@@ -73,7 +114,7 @@ function startWorld(mode){
  if(!Number.isFinite(start)||(mode==='past'&&start>=t))return
  const previous=world.value
  now.value=t
- world.value={startedAt:start,realStart:t}
+ world.value={startedAt:start,realStart:t,clockAnchor:{real:t,game:start}}
  if(!save()){world.value=previous;return}
  restarting.value=false
  choosingPast.value=false
@@ -101,6 +142,12 @@ onMounted(()=>{
     localStorage.setItem(OLD,JSON.stringify(rest))
    }
   }
+  if(world.value&&!clockPlan.value){
+   const t=Date.now(), previous=world.value
+   now.value=t
+   world.value={...previous,clockAnchor:{real:t,game:legacyGameTime(previous,t)}}
+   if(!save())world.value=previous
+  }
  }catch{error.value='기존 저장 데이터를 갱신하지 못했습니다.'}
  timer=setInterval(()=>{now.value=Date.now()},100)
 })
@@ -119,7 +166,7 @@ onUnmounted(()=>clearInterval(timer))
      <strong>지금 시작</strong><small>현재 표준 시간에서 실시간으로 시작</small>
     </button>
     <button type="button" class="start-choice start-past" :aria-expanded="choosingPast" aria-controls="past-start" @click="choosingPast=!choosingPast">
-     <strong>과거에서 시작</strong><small>현재를 따라잡을 때까지 24배속</small>
+     <strong>과거에서 시작</strong><small>10년 넘게 과거면 48배속, 그 이내는 24배속</small>
     </button>
    </div>
    <form v-if="choosingPast" id="past-start" class="past-start" @submit.prevent="startWorld('past')">
@@ -133,7 +180,7 @@ onUnmounted(()=>clearInterval(timer))
   </template>
   <template v-else>
    <div class="intro"><h1>게임 세계</h1></div>
-   <div class="world-time"><small>세계 시간 <span v-if="!synced"> · 24배속</span></small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime).slice(0,5) }}</strong></div>
+   <div class="world-time"><small>세계 시간 <span v-if="worldClock.rate>1"> · {{ worldClock.rate }}배속</span></small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime).slice(0,5) }}</strong></div>
    <button type="button" class="secondary restart-world" @click="openRestart">세계 시간 다시 시작하기</button>
     <div class="passerby-slot" role="status">
      <TransitionGroup name="passerby"><div v-for="person in visibleExtras" :key="person.id" class="passerby"><strong>{{ person.name }} · {{ person.age }}세</strong></div></TransitionGroup>
