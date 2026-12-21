@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 const KEY='playboard-main-zero-v2', OLD='playboard-main-zero-v1'
-const now=ref(Date.now()), world=ref(null), characters=ref([]), entered=ref(false)
+const now=ref(Date.now()), world=ref(null), characters=ref([]), familyNpcs=ref([]), entered=ref(false)
 const mode=ref('now'), date=ref(kdate(Date.now())), time=ref(ktime(Date.now()).slice(0,5))
 const name=ref(''), gender=ref(''), birth=ref(''), error=ref('')
 function kdate(ms){return new Date(ms).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'})}
@@ -15,17 +15,25 @@ const gameTime=computed(()=>{
 })
 const synced=computed(()=>!world.value||gameTime.value>=now.value-1000)
 const ageOf=b=>{const d=new Date(gameTime.value), year=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric'}).format(d));const month=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',month:'numeric'}).format(d));const day=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',day:'numeric'}).format(d));const [y,m,dd]=b.split('-').map(Number);return Math.max(0,year-y-(month<m||month===m&&day<dd?1:0))}
+// Family children are world NPCs, never managed player characters.
+function registerChildFromRelationship(child){
+ if(!entered.value||!world.value||!child?.relationshipId||!Array.isArray(child.parentIds)||child.parentIds.length!==2||new Set(child.parentIds).size!==2||!child.name||!child.gender)return false
+ const npc={id:crypto.randomUUID?.()||String(Date.now())+Math.random(),kind:'family-child',name:child.name,gender:child.gender,birth:kdate(gameTime.value),parentIds:[...child.parentIds],relationshipId:child.relationshipId}
+ familyNpcs.value.push(npc)
+ if(!save()){familyNpcs.value.pop();return false}
+ return true
+}
 const born=c=>c.birth<=kdate(gameTime.value)
 const visibleCharacters=computed(()=>characters.value.filter(born))
 const canControl=c=>born(c)&&ageOf(c.birth)>=20
 const characterStatus=c=>!born(c)?'미출생':canControl(c)?'대학생 · 조작 가능':'자동 성장 · 조작 불가'
 const canCreate=computed(()=>world.value&&characters.value.length<10&&name.value.trim()&&gender.value&&birth.value&&birth.value<=kdate(now.value))
-function save(){try{localStorage.setItem(KEY,JSON.stringify({world:world.value,characters:characters.value})) ;error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({world:world.value,characters:characters.value,familyNpcs:familyNpcs.value})) ;error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
 function startWorld(){if(world.value||!startValid.value)return;const t=Date.now(),start=mode.value==='now'?t:chosen.value;if(start>t)return;world.value={startedAt:start,realStart:t};if(!save())world.value=null}
 function addCharacter(){if(!canCreate.value)return;const c={id:crypto.randomUUID?.()||String(Date.now())+Math.random(),name:name.value.trim(),gender:gender.value,birth:birth.value};characters.value.push(c);if(!save())characters.value.pop();else{name.value='';gender.value='';birth.value=''}}
-function removeCharacter(c){if(!confirm(c.name+' 캐릭터를 삭제할까요?'+(characters.value.length===1?' 마지막 캐릭터를 삭제하면 세계를 다시 시작할 수 있습니다.':'')))return;const old=[...characters.value],oldWorld=world.value;characters.value=characters.value.filter(x=>x.id!==c.id);if(!characters.value.length){world.value=null;entered.value=false}if(!save()){characters.value=old;world.value=oldWorld}}
+function removeCharacter(c){if(!confirm(c.name+' 캐릭터를 삭제할까요?'+(characters.value.length===1?' 마지막 캐릭터를 삭제하면 세계를 다시 시작할 수 있습니다.':'')))return;const old=[...characters.value],oldWorld=world.value,oldFamily=[...familyNpcs.value];characters.value=characters.value.filter(x=>x.id!==c.id);if(!characters.value.length){world.value=null;familyNpcs.value=[];entered.value=false}if(!save()){characters.value=old;world.value=oldWorld;familyNpcs.value=oldFamily}}
 let timer
-onMounted(()=>{try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved){world.value=saved.world||null;characters.value=Array.isArray(saved.characters)?saved.characters.slice(0,10):[]}else{const legacy=JSON.parse(localStorage.getItem(OLD)||'null');if(legacy?.startedAt&&legacy?.realStart){world.value={startedAt:legacy.startedAt,realStart:legacy.realStart};if(legacy.name)characters.value=[{id:'legacy-1',name:legacy.name,gender:legacy.gender||'male',birth:legacy.birth||kdate(legacy.startedAt)}];save()}}}catch{error.value='기존 데이터를 불러오지 못했습니다.'}timer=setInterval(()=>{now.value=Date.now()},100)})
+onMounted(()=>{try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved){world.value=saved.world||null;familyNpcs.value=Array.isArray(saved.familyNpcs)?saved.familyNpcs:[];characters.value=Array.isArray(saved.characters)?saved.characters.slice(0,10):[]}else{const legacy=JSON.parse(localStorage.getItem(OLD)||'null');if(legacy?.startedAt&&legacy?.realStart){world.value={startedAt:legacy.startedAt,realStart:legacy.realStart};if(legacy.name)characters.value=[{id:'legacy-1',name:legacy.name,gender:legacy.gender||'male',birth:legacy.birth||kdate(legacy.startedAt)}];save()}}}catch{error.value='기존 데이터를 불러오지 못했습니다.'}timer=setInterval(()=>{now.value=Date.now()},100)})
 onUnmounted(()=>clearInterval(timer))
 </script>
 
