@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 const KEY='playboard-main-zero-v2', OLD='playboard-main-zero-v1'
-const now=ref(Date.now()), world=ref(null), characters=ref([]), familyNpcs=ref([]), entered=ref(false)
+const now=ref(Date.now()), world=ref(null), familyNpcs=ref([])
 const MINUTE=60_000, DAY_MINUTES=1440, EXTRA_COUNT=5
 const surnames=['김','이','박','최','정','강','윤','한','오','서','신','임']
 const givenFirst=['서','지','도','민','하','수','유','현','정','시','재','다']
@@ -40,42 +40,57 @@ function extraSchedule(worldStart,day){
 const extraDay=computed(()=>world.value?Math.floor(Math.max(0,gameTime.value-world.value.startedAt)/MINUTE/DAY_MINUTES):0)
 const extraRoster=computed(()=>world.value?extraSchedule(world.value.startedAt,extraDay.value):[])
 const visibleExtras=computed(()=>{
- if(!entered.value||!world.value)return []
+ if(!world.value)return []
  const minute=Math.floor(Math.max(0,gameTime.value-world.value.startedAt)/MINUTE)%DAY_MINUTES
  return extraRoster.value.filter(person=>person.start<=minute&&minute<person.end)
 })
-const mode=ref('now'), date=ref(kdate(Date.now())), time=ref(ktime(Date.now()).slice(0,5))
-const name=ref(''), gender=ref(''), birth=ref(''), error=ref('')
+const choosingPast=ref(false), date=ref(kdate(Date.now())), time=ref(ktime(Date.now()).slice(0,5))
+const error=ref('')
 function kdate(ms){return new Date(ms).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'})}
 function ktime(ms){return new Date(ms).toLocaleTimeString('en-GB',{timeZone:'Asia/Seoul',hour12:false})}
 const chosen=computed(()=>Date.parse(date.value+'T'+time.value+':00+09:00'))
-const startValid=computed(()=>mode.value==='now'||(Number.isFinite(chosen.value)&&chosen.value<=now.value))
+const pastStartValid=computed(()=>Number.isFinite(chosen.value)&&chosen.value<now.value)
 const gameTime=computed(()=>{
  if(!world.value)return now.value
  const w=world.value, t=now.value
  return w.startedAt===w.realStart ? t : Math.min(t,w.startedAt+Math.max(0,t-w.realStart)*24)
 })
 const synced=computed(()=>!world.value||gameTime.value>=now.value-1000)
-const ageOf=b=>{const d=new Date(gameTime.value), year=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric'}).format(d));const month=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',month:'numeric'}).format(d));const day=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',day:'numeric'}).format(d));const [y,m,dd]=b.split('-').map(Number);return Math.max(0,year-y-(month<m||month===m&&day<dd?1:0))}
-// Family children are world NPCs, never managed player characters.
-function registerChildFromRelationship(child){
- if(!entered.value||!world.value||!child?.relationshipId||!Array.isArray(child.parentIds)||child.parentIds.length!==2||new Set(child.parentIds).size!==2||!child.name||!child.gender)return false
- const npc={id:crypto.randomUUID?.()||String(Date.now())+Math.random(),kind:'family-child',name:child.name,gender:child.gender,birth:kdate(gameTime.value),parentIds:[...child.parentIds],relationshipId:child.relationshipId}
- familyNpcs.value.push(npc)
- if(!save()){familyNpcs.value.pop();return false}
- return true
+function save(){try{localStorage.setItem(KEY,JSON.stringify({world:world.value,characters:[],familyNpcs:familyNpcs.value})) ;error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
+function startWorld(mode){
+ if(world.value)return
+ const t=Date.now(),start=mode==='past'?chosen.value:t
+ if(!Number.isFinite(start)||(mode==='past'&&start>=t))return
+ now.value=t
+ world.value={startedAt:start,realStart:t}
+ if(!save())world.value=null
 }
-const born=c=>c.birth<=kdate(gameTime.value)
-const visibleCharacters=computed(()=>characters.value.filter(born))
-const canControl=c=>born(c)&&ageOf(c.birth)>=20
-const characterStatus=c=>!born(c)?'미출생':canControl(c)?'대학생 · 조작 가능':'자동 성장 · 조작 불가'
-const canCreate=computed(()=>world.value&&characters.value.length<10&&name.value.trim()&&gender.value&&birth.value&&birth.value<=kdate(now.value))
-function save(){try{localStorage.setItem(KEY,JSON.stringify({world:world.value,characters:characters.value,familyNpcs:familyNpcs.value})) ;error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
-function startWorld(){if(world.value||!startValid.value)return;const t=Date.now(),start=mode.value==='now'?t:chosen.value;if(start>t)return;world.value={startedAt:start,realStart:t};if(!save())world.value=null}
-function addCharacter(){if(!canCreate.value)return;const c={id:crypto.randomUUID?.()||String(Date.now())+Math.random(),name:name.value.trim(),gender:gender.value,birth:birth.value};characters.value.push(c);if(!save())characters.value.pop();else{name.value='';gender.value='';birth.value=''}}
-function removeCharacter(c){if(!confirm(c.name+' 캐릭터를 삭제할까요?'+(characters.value.length===1?' 마지막 캐릭터를 삭제하면 세계를 다시 시작할 수 있습니다.':'')))return;const old=[...characters.value],oldWorld=world.value,oldFamily=[...familyNpcs.value];characters.value=characters.value.filter(x=>x.id!==c.id);if(!characters.value.length){world.value=null;familyNpcs.value=[];entered.value=false}if(!save()){characters.value=old;world.value=oldWorld;familyNpcs.value=oldFamily}}
 let timer
-onMounted(()=>{try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved){world.value=saved.world||null;familyNpcs.value=Array.isArray(saved.familyNpcs)?saved.familyNpcs:[];characters.value=Array.isArray(saved.characters)?saved.characters.slice(0,10):[]}else{const legacy=JSON.parse(localStorage.getItem(OLD)||'null');if(legacy?.startedAt&&legacy?.realStart){world.value={startedAt:legacy.startedAt,realStart:legacy.realStart};if(legacy.name)characters.value=[{id:'legacy-1',name:legacy.name,gender:legacy.gender||'male',birth:legacy.birth||kdate(legacy.startedAt)}];save()}}}catch{error.value='기존 데이터를 불러오지 못했습니다.'}timer=setInterval(()=>{now.value=Date.now()},100)})
+onMounted(()=>{
+ try{
+  const saved=JSON.parse(localStorage.getItem(KEY)||'null')
+  if(saved){
+   world.value=saved.world||null
+   familyNpcs.value=Array.isArray(saved.familyNpcs)?saved.familyNpcs:[]
+   // The revised start no longer uses manually created characters.
+   if(Array.isArray(saved.characters)&&saved.characters.length){
+    localStorage.setItem(KEY,JSON.stringify({...saved,characters:[]}))
+   }
+  }
+  const oldValue=localStorage.getItem(OLD)
+  if(oldValue){
+   const legacy=JSON.parse(oldValue)
+   if(!saved&&Number.isFinite(legacy?.startedAt)&&Number.isFinite(legacy?.realStart)){
+    world.value={startedAt:legacy.startedAt,realStart:legacy.realStart}
+    if(save())localStorage.removeItem(OLD)
+   }else if(legacy&&typeof legacy==='object'&&(legacy.name||legacy.gender||legacy.birth)){
+    const {name,gender,birth,...rest}=legacy
+    localStorage.setItem(OLD,JSON.stringify(rest))
+   }
+  }
+ }catch{error.value='기존 저장 데이터를 갱신하지 못했습니다.'}
+ timer=setInterval(()=>{now.value=Date.now()},100)
+})
 onUnmounted(()=>clearInterval(timer))
 </script>
 
@@ -83,33 +98,31 @@ onUnmounted(()=>clearInterval(timer))
 <section class="world-preview">
  <header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><small>{{ kdate(now).replaceAll('-','.') }}</small><strong>{{ ktime(now).slice(0,5) }}</strong></div></header>
  <main class="main-zero">
-  <div v-if="entered||!world" class="intro"><h1>{{ entered?'게임 세계':'세계 시작' }}</h1></div>
   <template v-if="!world">
-   
-   <div class="field-row"><span>시작 시간</span><div class="segments"><button :class="{selected:mode==='now'}" @click="mode='now'">현재 시간</button><button :class="{selected:mode==='past'}" @click="mode='past'">과거 설정</button></div></div>
-   <div v-if="mode==='past'" class="date-row"><input aria-label="시작 날짜" type="date" v-model="date" :max="kdate(now)"><input aria-label="시작 시각" type="time" v-model="time"></div>
-   <div v-else class="current-start">{{ kdate(now).replaceAll('-','.') }} {{ ktime(now) }}</div>
-   
-   <button class="primary" :disabled="!startValid" @click="startWorld">세계 시작</button>
+   <div class="intro"><h1>세계 시작</h1></div>
+   <p class="start-intro">어느 시간에서 시작할까요?</p>
+   <div class="start-options">
+    <button type="button" class="start-choice start-now" @click="startWorld('now')">
+     <strong>지금 시작</strong><small>현재 표준 시간에서 실시간으로 시작</small>
+    </button>
+    <button type="button" class="start-choice start-past" :aria-expanded="choosingPast" aria-controls="past-start" @click="choosingPast=!choosingPast">
+     <strong>과거에서 시작</strong><small>현재를 따라잡을 때까지 24배속</small>
+    </button>
+   </div>
+   <form v-if="choosingPast" id="past-start" class="past-start" @submit.prevent="startWorld('past')">
+    <div class="date-row">
+     <label>시작 날짜<input type="date" v-model="date" :max="kdate(now)" required></label>
+     <label>시작 시각<input type="time" v-model="time" :max="date===kdate(now)?ktime(now).slice(0,5):undefined" required></label>
+    </div>
+    <button class="primary" type="submit" :disabled="!pastStartValid">선택한 시간에서 시작</button>
+   </form>
   </template>
   <template v-else>
-   <div class="world-time"><small>세계 시간</small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime).slice(0,5) }}</strong></div>
-   <template v-if="!entered">
-    <div class="section-title"><strong>캐릭터</strong><span>{{ characters.length }} / 10</span></div>
-    <div v-for="c in characters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ c.gender==='male'?'남성':'여성' }} · {{ c.birth }} · {{ born(c)?ageOf(c.birth)+'세':'미출생' }}</small></div><button class="delete" @click="removeCharacter(c)">삭제</button></div>
-    <form v-if="characters.length<10" @submit.prevent="addCharacter">
-     <label>이름<input v-model="name" maxlength="60" placeholder="캐릭터 이름" required></label>
-     <div class="field-row"><span>성별</span><div class="segments"><button type="button" :class="{selected:gender==='male'}" @click="gender='male'">남성</button><button type="button" :class="{selected:gender==='female'}" @click="gender='female'">여성</button></div></div>
-     <label>생년월일<input type="date" v-model="birth" :max="kdate(now)" required></label>
-     <button class="secondary" type="submit" :disabled="!canCreate">+ 캐릭터 생성</button>
-    </form>
-    <button class="primary" :disabled="!characters.length" @click="entered=true">게임 입장</button>
-   </template>
-   <template v-else>
+   <div class="intro"><h1>게임 세계</h1></div>
+   <div class="world-time"><small>세계 시간 <span v-if="!synced"> · 24배속</span></small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime).slice(0,5) }}</strong></div>
     <div class="passerby-slot" role="status">
      <TransitionGroup name="passerby"><div v-for="person in visibleExtras" :key="person.id" class="passerby"><strong>{{ person.name }} · {{ person.age }}세</strong></div></TransitionGroup>
     </div>
-    <div v-for="c in visibleCharacters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ ageOf(c.birth) }}세 · {{ characterStatus(c) }}</small></div></div><button class="primary" @click="entered=false">캐릭터 관리로 돌아가기</button></template>
   </template>
   <p v-if="error" role="alert" class="error">{{ error }}</p>
  </main>
@@ -207,4 +220,14 @@ onUnmounted(()=>clearInterval(timer))
 .passerby-enter-active,.passerby-leave-active{transition:opacity .22s ease,transform .22s ease}
 .passerby-enter-from,.passerby-leave-to{opacity:0;transform:translateY(4px)}
 @media(prefers-reduced-motion:reduce){.passerby-enter-active,.passerby-leave-active{transition:none}}
+.start-intro{color:#aab8ca;margin:0 0 18px}
+.start-options{display:grid;gap:9px}
+.world-preview .start-choice{width:100%;display:grid;gap:4px;min-height:64px;border-radius:8px;text-align:left;padding:12px 14px}
+.start-choice strong{font-size:16px}
+.start-choice small{font-size:12px}
+.world-preview .start-now{background:#e8cf9b;color:#17202c}
+.world-preview .start-past{border:1px solid #46556a;color:#edf1f7}
+.start-past small{color:#aab8ca}
+.world-preview .past-start{margin:12px 0 0}
+.past-start .date-row label{flex:1;min-width:0}
 </style>
