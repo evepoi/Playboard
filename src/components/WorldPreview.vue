@@ -90,4 +90,21 @@ onUnmounted(()=>clearInterval(timer))
 .world-preview .primary,.world-preview .secondary{letter-spacing:.025em}
 .world-preview .game-brand{gap:8px}
 .world-preview .game-clock{line-height:1.3}
+
+/* Compact content; preserve the distinct top bar and touch targets. */
+.world-preview .main-zero{padding:12px 16px max(12px,env(safe-area-inset-bottom));line-height:1.35}
+.world-preview .intro h1{font-size:21px;margin:3px 0 8px}
+.world-preview .field-row,.world-preview .section-title,.world-preview .character{padding:3px 0;gap:10px}
+.world-preview .segments{gap:16px}
+.world-preview .segments button,.world-preview .delete{min-height:44px;padding:4px 0}
+.world-preview .current-start{font-size:18px;margin:4px 0 6px}
+.world-preview .world-time{gap:3px;margin-bottom:8px}
+.world-preview .world-time strong{font-size:22px}
+.world-preview .section-title{margin-top:4px}
+.world-preview form{gap:4px;margin-top:8px}
+.world-preview form label{gap:0}
+.world-preview input{min-height:44px;padding:4px 0}
+.world-preview .date-row{margin-top:2px}
+.world-preview .primary,.world-preview .secondary{min-height:44px;margin-top:4px;padding:4px 0}
+.world-preview .character small{margin-top:2px}
 </style>
