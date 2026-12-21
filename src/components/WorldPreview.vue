@@ -44,7 +44,7 @@ const visibleExtras=computed(()=>{
  const minute=Math.floor(Math.max(0,gameTime.value-world.value.startedAt)/MINUTE)%DAY_MINUTES
  return extraRoster.value.filter(person=>person.start<=minute&&minute<person.end)
 })
-const choosingPast=ref(false), date=ref(kdate(Date.now())), time=ref(ktime(Date.now()).slice(0,5))
+const restarting=ref(false), choosingPast=ref(false), date=ref(kdate(Date.now())), time=ref(ktime(Date.now()).slice(0,5))
 const error=ref('')
 function kdate(ms){return new Date(ms).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'})}
 function ktime(ms){return new Date(ms).toLocaleTimeString('en-GB',{timeZone:'Asia/Seoul',hour12:false})}
@@ -56,14 +56,27 @@ const gameTime=computed(()=>{
  return w.startedAt===w.realStart ? t : Math.min(t,w.startedAt+Math.max(0,t-w.realStart)*24)
 })
 const synced=computed(()=>!world.value||gameTime.value>=now.value-1000)
-function save(){try{localStorage.setItem(KEY,JSON.stringify({world:world.value,characters:[],familyNpcs:familyNpcs.value})) ;error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
+function save(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');localStorage.setItem(KEY,JSON.stringify({...saved,world:world.value,characters:[],familyNpcs:familyNpcs.value}));error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
+function openRestart(){
+ if(!world.value)return
+ const t=world.value.startedAt
+ date.value=kdate(t)
+ time.value=ktime(t).slice(0,5)
+ choosingPast.value=false
+ restarting.value=true
+ error.value=''
+}
+function cancelRestart(){restarting.value=false;choosingPast.value=false;error.value=''}
 function startWorld(mode){
- if(world.value)return
+ if(world.value&&!restarting.value)return
  const t=Date.now(),start=mode==='past'?chosen.value:t
  if(!Number.isFinite(start)||(mode==='past'&&start>=t))return
+ const previous=world.value
  now.value=t
  world.value={startedAt:start,realStart:t}
- if(!save())world.value=null
+ if(!save()){world.value=previous;return}
+ restarting.value=false
+ choosingPast.value=false
 }
 let timer
 onMounted(()=>{
@@ -98,8 +111,8 @@ onUnmounted(()=>clearInterval(timer))
 <section class="world-preview">
  <header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><small>{{ kdate(now).replaceAll('-','.') }}</small><strong>{{ ktime(now).slice(0,5) }}</strong></div></header>
  <main class="main-zero">
-  <template v-if="!world">
-   <div class="intro"><h1>세계 시작</h1></div>
+  <template v-if="!world||restarting">
+   <div class="intro"><h1>{{ restarting ? '세계 시간 다시 시작하기' : '세계 시작' }}</h1></div>
    <p class="start-intro">어느 시간에서 시작할까요?</p>
    <div class="start-options">
     <button type="button" class="start-choice start-now" @click="startWorld('now')">
@@ -116,10 +129,12 @@ onUnmounted(()=>clearInterval(timer))
     </div>
     <button class="primary" type="submit" :disabled="!pastStartValid">선택한 시간에서 시작</button>
    </form>
+   <button v-if="restarting" type="button" class="secondary restart-cancel" @click="cancelRestart">취소</button>
   </template>
   <template v-else>
    <div class="intro"><h1>게임 세계</h1></div>
    <div class="world-time"><small>세계 시간 <span v-if="!synced"> · 24배속</span></small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime).slice(0,5) }}</strong></div>
+   <button type="button" class="secondary restart-world" @click="openRestart">세계 시간 다시 시작하기</button>
     <div class="passerby-slot" role="status">
      <TransitionGroup name="passerby"><div v-for="person in visibleExtras" :key="person.id" class="passerby"><strong>{{ person.name }} · {{ person.age }}세</strong></div></TransitionGroup>
     </div>
@@ -230,4 +245,6 @@ onUnmounted(()=>clearInterval(timer))
 .start-past small{color:#aab8ca}
 .world-preview .past-start{margin:12px 0 0}
 .past-start .date-row label{flex:1;min-width:0}
+.world-preview .restart-world,.world-preview .restart-cancel{border:1px solid #46556a;max-width:300px}
+.world-preview .restart-cancel{margin-top:14px}
 </style>
