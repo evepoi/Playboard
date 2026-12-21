@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted} from 'vue'
 import {initial,advance,accept,fields,places,provinces,industryLevelsFor,facilitiesFor,optionsFor,moveTo} from '../world/loop.js'
-import {PROFILE_KEY,normalizeProfile,encounterNPC,enrichWorker,ageFromBirth} from '../world/npc-profile.js'
+import {PROFILE_KEY,normalizeProfile,encounterNPC,enrichWorker,ageFromBirth,withPinnedFamily} from '../world/npc-profile.js'
 const KEY='playboard-world-loop-v1'
 const state=ref(initial()),error=ref('')
 const profile=ref({name:'',age:'',gender:'',occupation:''}),profileEdit=ref(false),npcTab=ref('nearby')
@@ -10,11 +10,11 @@ const encounterRound=ref(0),selectedNpc=ref(null),familyOpen=ref(false)
 const npcAge=n=>n.birthYear&&n.birthMonth?ageFromBirth(n.birthYear,n.birthMonth,new Date(clock.value)):n.age??'—'
 const npcField=n=>fields.find(f=>f.id===n.field)?.name||'분야 미등록'
 const npcCity=n=>places.find(p=>p.id===n.region)?.name||'지역 미등록'
-function inspectNPC(n){selectedNpc.value=n;familyOpen.value=false}
+function inspectNPC(n){selectedNpc.value=savedNPCs().find(p=>p.id===n.id)||n;familyOpen.value=false}
 function nextEncounters(){encounterRound.value++;selectedNpc.value=null;familyOpen.value=false}
 const cityNPCs=()=>{const city=state.value.region||'seoul';const industries=industryLevelsFor(city,state.value.cityIndustries||{});return fields.filter(f=>industries[f.id]>0).slice(0,3).map((f,i)=>encounterNPC(city,f.id,(places.find(p=>p.id===city)?.index||0)*100000+encounterRound.value*100+i+1))}
 function saveProfile(){try{const p=normalizeProfile(profile.value);localStorage.setItem(PROFILE_KEY,JSON.stringify(p));profile.value=p;profileEdit.value=false;error.value=''}catch(e){error.value=e.message}}
-function remember(n){if(!n||savedNPCs().some(p=>p.id===n.id))return;save({...state.value,pinned:[...savedNPCs(),{...n,firstMetAt:n.firstMetAt||new Date().toISOString(),affinity:n.affinity??0,relationshipStatus:n.relationshipStatus||'초면'}]});if(selectedNpc.value?.id===n.id)selectedNpc.value=n}
+function remember(n){if(!n||savedNPCs().some(p=>p.id===n.id))return;const pinned=withPinnedFamily({...n,firstMetAt:n.firstMetAt||new Date().toISOString(),affinity:n.affinity??0,relationshipStatus:n.relationshipStatus||'초면'});save({...state.value,pinned:[...savedNPCs(),pinned]});if(selectedNpc.value?.id===n.id){selectedNpc.value=pinned;familyOpen.value=!!pinned.parents?.length}}
 let timer
 function save(n){try{localStorage.setItem(KEY,JSON.stringify(n));state.value=n;error.value=''}catch{error.value='저장 실패 · 다시 시도합니다'}}
 function sync(){clock.value=Date.now();try{const raw=localStorage.getItem(KEY);const s=raw?JSON.parse(raw):state.value;save(advance(s.version===1?s:initial()))}catch{error.value='저장 데이터를 읽지 못했습니다'}}
@@ -66,7 +66,7 @@ function selectTab(t){tab.value=t}
 <div class="npc-identity"><span class="npc-avatar large">{{selectedNpc.name.slice(0,1)}}</span><div><strong>{{selectedNpc.name}}</strong><small>{{npcAge(selectedNpc)}}세 · {{selectedNpc.gender||'미등록'}}</small></div></div>
 <div class="npc-facts"><div><small>출생</small><strong>{{selectedNpc.birthYear?selectedNpc.birthYear+'년 '+selectedNpc.birthMonth+'월':'미등록'}}</strong></div><div><small>지역</small><strong>{{npcCity(selectedNpc)}}</strong></div><div><small>분야</small><strong>{{npcField(selectedNpc)}}</strong></div><div><small>관계</small><strong>{{selectedNpc.relationshipStatus||'초면'}}</strong></div></div>
 <button class="mini-tab" @click="familyOpen=!familyOpen">{{familyOpen?'가족 정보 접기':'가족 관계 보기'}}</button>
-<div v-if="familyOpen" class="npc-family"><small>가족 관계는 기본적으로 존재하지만 상세 인물은 아직 공개되지 않았어.</small><small v-if="selectedNpc.parentIds?.length">부모 관계 2명 · {{npcAge(selectedNpc)<13?'부모와 동거':'동거 정보 미확인'}}</small><small v-else>기존 인물 · 가족 정보는 추후 연결</small></div>
+<div v-if="familyOpen" class="npc-family"><template v-if="selectedNpc.parents?.length"><small>함께 사는 가족 · 부모 2명</small><div v-for="parent in selectedNpc.parents" :key="parent.id" class="npc-parent"><strong>{{parent.relationship}} · {{parent.name}}</strong><small>{{npcAge(parent)}}세 · {{parent.gender}} · {{parent.status}} · 동거</small></div></template><template v-else><small v-if="npcAge(selectedNpc)<13">핀하면 부모 두 명의 정보가 함께 저장돼.</small><small v-else>가족 관계는 존재하지만 상세 정보는 현재 공개되지 않았어.</small></template></div>
 <small v-if="savedNPCs().some(p=>p.id===selectedNpc.id)">핀한 인물 · 첫 만남 {{selectedNpc.firstMetAt?new Date(selectedNpc.firstMetAt).toLocaleDateString('ko-KR'):'미등록'}}</small>
 <button v-else class="accept" @click="remember(selectedNpc)">이 인물 핀하기</button>
 </div>
@@ -91,3 +91,5 @@ function selectTab(t){tab.value=t}
 <style scoped>
 .npc-person{cursor:pointer}.npc-identity{display:flex;align-items:center;gap:10px;min-width:0}.npc-identity>div{min-width:0}.npc-avatar{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;background:#33475d;color:#f0d49b;font-weight:800;font-size:18px}.npc-avatar.large{width:54px;height:54px;font-size:23px}.npc-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.npc-facts>div{display:grid;gap:4px;background:#101b29;border-radius:9px;padding:10px;min-width:0}.npc-facts strong{font-size:13px;overflow-wrap:anywhere}.npc-family{display:grid;gap:7px;padding:10px;border:1px solid #34485d;border-radius:9px}.refresh-npc{flex:none!important;font-size:12px!important;min-height:36px!important}.npc-detail{border-color:#8c7954}.npc-person .accept{min-height:36px}.world-preview .npc-person .line{flex-wrap:wrap}
 </style>
+
+<style scoped>.npc-parent{display:grid;gap:4px;padding:9px 10px;background:#0e1927;border-radius:9px}.npc-parent strong{font-size:13px}</style>
