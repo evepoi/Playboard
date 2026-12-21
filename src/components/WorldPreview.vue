@@ -107,4 +107,14 @@ onUnmounted(()=>clearInterval(timer))
 .world-preview .date-row{margin-top:2px}
 .world-preview .primary,.world-preview .secondary{min-height:44px;margin-top:4px;padding:4px 0}
 .world-preview .character small{margin-top:2px}
+
+/* Delineate interactive controls only, without adding content panels. */
+.world-preview input{background:#141d29;border:1px solid #354456;border-radius:6px;padding:6px 10px}
+.world-preview .segments{gap:6px}
+.world-preview .segments button{border:1px solid #354456;border-radius:6px;padding:4px 12px;min-height:36px}
+.world-preview .segments .selected{border-color:#d8b97e;background:#24251f}
+.world-preview .primary{background:#e8cf9b;color:#17202c;border-radius:6px}
+.world-preview .secondary{border:1px solid #a48a60;border-radius:6px}
+.world-preview form label{gap:4px}
+.world-preview form{gap:8px}
 </style>
