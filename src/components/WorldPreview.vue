@@ -29,7 +29,7 @@ onUnmounted(()=>clearInterval(timer))
 <section class="world-preview">
  <header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><small>{{ kdate(now).replaceAll('-','.') }}</small><strong>{{ ktime(now).slice(0,5) }}</strong></div></header>
  <main class="main-zero">
-  <div class="intro"><small>MAIN Lv.0</small><h1 v-if="entered||!world">{{ entered?'게임 세계':'세계 시작' }}</h1></div>
+  <div v-if="entered||!world" class="intro"><h1>{{ entered?'게임 세계':'세계 시작' }}</h1></div>
   <template v-if="!world">
    
    <div class="field-row"><span>시작 시간</span><div class="segments"><button :class="{selected:mode==='now'}" @click="mode='now'">현재 시간</button><button :class="{selected:mode==='past'}" @click="mode='past'">과거 설정</button></div></div>
