@@ -1,5 +1,6 @@
 import {places,provinces,industryLevelsFor,facilitiesFor,extraFor,optionsFor,moveTo} from './geography.js'
 import {evaluateCondition} from '../core/rule-engine.js'
+import {applyMissionVariable} from './variable-engine.js'
 export const fields=[
  ['logistics','물류',['소형 물품 배송','지역 배송 계약','기업 정기 운송','대형 화물 운송']],
  ['retail','유통',['상품 포장','지역 상품 납품','도매 공급 계약','전국 유통 계약']],
@@ -43,7 +44,8 @@ export function accept(s,id,now=Date.now()){
  const n=advance(s,now),o=n.offers.find(x=>x.id===id)
  if(!o||n.active||n.travel||n.cash<o.cost)return n
  if(o.kind==='upgrade'&&o.level!==(n.levels[o.field]??0)+1)return n
- return {...n,cash:n.cash-o.cost,offers:[],active:{...o,worker:extraFor(o.field,n.tick+n.completed+fields.findIndex(f=>f.id===o.field)),end:n.tick+o.duration},next:n.tick+o.duration}
+ const mission=applyMissionVariable(o)
+ return {...n,cash:n.cash-o.cost,offers:[],active:{...mission,worker:extraFor(o.field,n.tick+n.completed+fields.findIndex(f=>f.id===o.field)),end:n.tick+mission.duration},next:n.tick+mission.duration}
 }
 
 export {places,provinces,industryLevelsFor,facilitiesFor,optionsFor,moveTo}
