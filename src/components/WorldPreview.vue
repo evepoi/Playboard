@@ -15,6 +15,10 @@ const gameTime=computed(()=>{
 })
 const synced=computed(()=>!world.value||gameTime.value>=now.value-1000)
 const ageOf=b=>{const d=new Date(gameTime.value), year=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric'}).format(d));const month=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',month:'numeric'}).format(d));const day=Number(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',day:'numeric'}).format(d));const [y,m,dd]=b.split('-').map(Number);return Math.max(0,year-y-(month<m||month===m&&day<dd?1:0))}
+const born=c=>c.birth<=kdate(gameTime.value)
+const visibleCharacters=computed(()=>characters.value.filter(born))
+const canControl=c=>born(c)&&ageOf(c.birth)>=20
+const characterStatus=c=>!born(c)?'출생 전':canControl(c)?'대학생 · 조작 가능':'자동 성장 · 조작 불가'
 const canCreate=computed(()=>world.value&&characters.value.length<10&&name.value.trim()&&gender.value&&birth.value&&birth.value<=kdate(now.value))
 function save(){try{localStorage.setItem(KEY,JSON.stringify({world:world.value,characters:characters.value})) ;error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
 function startWorld(){if(world.value||!startValid.value)return;const t=Date.now(),start=mode.value==='now'?t:chosen.value;if(start>t)return;world.value={startedAt:start,realStart:t};if(!save())world.value=null}
@@ -42,7 +46,7 @@ onUnmounted(()=>clearInterval(timer))
    <div class="world-time"><small>세계 시간</small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime).slice(0,5) }}</strong></div>
    <template v-if="!entered">
     <div class="section-title"><strong>캐릭터</strong><span>{{ characters.length }} / 10</span></div>
-    <div v-for="c in characters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ c.gender==='male'?'남성':'여성' }} · {{ c.birth }} · {{ ageOf(c.birth) }}세</small></div><button class="delete" @click="removeCharacter(c)">삭제</button></div>
+    <div v-for="c in characters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ c.gender==='male'?'남성':'여성' }} · {{ c.birth }} · {{ born(c)?ageOf(c.birth)+'세':'출생 전' }}</small></div><button class="delete" @click="removeCharacter(c)">삭제</button></div>
     <form v-if="characters.length<10" @submit.prevent="addCharacter">
      <label>이름<input v-model="name" maxlength="60" placeholder="캐릭터 이름" required></label>
      <div class="field-row"><span>성별</span><div class="segments"><button type="button" :class="{selected:gender==='male'}" @click="gender='male'">남성</button><button type="button" :class="{selected:gender==='female'}" @click="gender='female'">여성</button></div></div>
@@ -51,7 +55,7 @@ onUnmounted(()=>clearInterval(timer))
     </form>
     <button class="primary" :disabled="!characters.length" @click="entered=true">게임 입장</button>
    </template>
-   <template v-else><div v-for="c in characters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ ageOf(c.birth) }}세</small></div></div><button class="primary" @click="entered=false">캐릭터 관리로 돌아가기</button></template>
+   <template v-else><div v-for="c in visibleCharacters" :key="c.id" class="character"><div><strong>{{ c.name }}</strong><small>{{ ageOf(c.birth) }}세 · {{ characterStatus(c) }}</small></div></div><button class="primary" @click="entered=false">캐릭터 관리로 돌아가기</button></template>
   </template>
   <p v-if="error" role="alert" class="error">{{ error }}</p>
  </main>
