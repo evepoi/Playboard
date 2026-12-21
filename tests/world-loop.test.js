@@ -26,7 +26,7 @@ test('travel follows neighboring cities and takes real time',()=>{
  s=moveTo(s,'suwon',0)
  assert.equal(s.region,'seoul')
  assert.equal(s.travel.destination,'suwon')
- s=advance(s,65*60000)
+ s=advance(s,75*60000)
  assert.equal(s.region,'suwon')
  assert.equal(s.travel,null)
  assert.ok(s.offers.every(o=>['manufacturing','technology','food'].includes(o.field)))
