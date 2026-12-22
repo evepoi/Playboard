@@ -64,7 +64,7 @@ onMounted(()=>{try{const s=JSON.parse(localStorage.getItem(KEY)||'null');world.v
 onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
-<div class="board"><header><div class="top"><b>PLAYBOARD</b><small>{{fmt(now)}}</small></div><div class="clock"><strong>{{fmt(gameTime)}}</strong><small>{{worldClock.rate}}배속</small></div></header><main>
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><small>{{ fmt(now).slice(0,10).replaceAll('-','.') }}</small><strong>{{ fmt(now).slice(-5) }}</strong></div></header><main><div class="clock"><small>세계 시간 · {{worldClock.rate}}배속</small><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div>
 <button class="primary" @click="opened=!opened">프로젝트 붙여넣기</button>
 <template v-if="opened"><textarea v-model="raw" @input="preview=null" placeholder="프로젝트 JSON 붙여넣기" rows="7"></textarea><button @click="parse">미리보기</button><div v-if="preview"><h3>{{preview.title}}</h3><p>{{preview.description}}</p><div v-for="(t,i) in preview.tasks" :key="i">{{t.title}} · {{fmt(t.start)}} ~ {{fmt(t.end)}}</div><button class="primary" @click="add">등록</button></div></template>
 <p v-if="error" role="alert">{{error}}</p>
@@ -73,7 +73,7 @@ onUnmounted(()=>clearInterval(timer))
 </template>
 <style scoped>
 .board{position:fixed;inset:0;background:#0d131d;color:#edf1f7;display:flex;flex-direction:column;font:14px system-ui}
-header{padding:calc(14px + env(safe-area-inset-top)) 18px 12px;border-bottom:1px solid #303c4c}
+header{padding:calc(14px + env(safe-area-inset-top)) 18px 12px;border:0}
 .top,.clock{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .top b{font-size:15px;letter-spacing:1px}.clock{margin-top:10px}.clock strong{font-size:21px;font-variant-numeric:tabular-nums;color:#e8cf9b}
 small{color:#aab8ca;font-size:12px}
@@ -84,6 +84,10 @@ button{cursor:pointer;border:1px solid #46556a;border-radius:8px;background:tran
 textarea{display:block;width:100%;resize:vertical;background:transparent;border:1px solid #46556a;border-radius:8px;padding:12px;margin:12px 0}
 details{margin:0;padding:16px 0;border-bottom:1px solid #303c4c}summary{cursor:pointer}summary b{font-size:16px}summary small,.task small{display:block;margin:6px 0}
 progress{width:100%;height:6px;accent-color:#e8cf9b}.task{padding:8px 0}
-footer{padding:8px 18px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #303c4c;display:flex;justify-content:flex-end}
+footer{padding:8px 18px calc(8px + env(safe-area-inset-bottom));border:0;display:flex;justify-content:flex-end}
 .reset{color:#c5a5a5;border:0;font-size:12px}
+.board header,.board main,.board footer{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;width:100%;box-sizing:border-box}
+.game-head{display:flex;align-items:center;justify-content:space-between;flex-shrink:0;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
+.game-brand{display:flex;align-items:center;gap:8px}.game-logo{display:grid;place-items:center;width:30px;height:30px;color:#d8b97e;flex:none}.game-logo svg{width:27px;height:27px;display:block}.game-brand strong{font-size:15px;letter-spacing:.045em}.game-clock{text-align:right;font-variant-numeric:tabular-nums;line-height:1.3}.game-clock small{display:block;color:#91a5bb;font-size:10px}.game-clock strong{font-size:19px;color:#e8cf9b}
+.clock{display:grid;justify-content:start;gap:3px;margin:0 0 14px}
 </style>
