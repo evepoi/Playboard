@@ -1,6 +1,6 @@
 <script setup>
 import { adjustTerrain, randomTerrain, validTerrain } from '../lib/terrain.js'
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 const KEY='playboard-main-zero-v3'
 const now=ref(Date.now()), world=ref(null)
 const MINUTE=60_000, DAY_MINUTES=1440
@@ -68,6 +68,60 @@ const worldClock=computed(()=>{
  return {time,rate:time>=t?1:elapsed<p.fastMs?48:24}
 })
 const gameTime=computed(()=>worldClock.value.time)
+// First facility: one production line, a provisional one-world-day cycle.
+const facilityPage=ref('campus'), production=ref(null), productionBusy=ref(false), productionError=ref('')
+const PRODUCTION_MS=24*60*MINUTE
+let facilityDb
+function openFacilityDb(){
+ if(facilityDb)return facilityDb
+ facilityDb=new Promise((resolve,reject)=>{
+  const request=indexedDB.open('playboard-facilities',1)
+  request.onupgradeneeded=()=>request.result.createObjectStore('production')
+  request.onsuccess=()=>resolve(request.result)
+  request.onerror=()=>reject(request.error)
+ }).catch(e=>{facilityDb=null;throw e})
+ return facilityDb
+}
+async function facilityRecord(key,value){
+ const db=await openFacilityDb()
+ return new Promise((resolve,reject)=>{
+  const writing=value!==undefined
+  const tx=db.transaction('production',writing?'readwrite':'readonly')
+  const store=tx.objectStore('production')
+  const request=writing?store.put(value,key):store.get(key)
+  tx.oncomplete=()=>resolve(request.result)
+  tx.onerror=()=>reject(tx.error)
+  tx.onabort=()=>reject(tx.error)
+ })
+}
+const worldKey=computed(()=>world.value?String(world.value.realStart):null)
+watch(worldKey,async key=>{
+ facilityPage.value='campus'
+ production.value=null
+ productionError.value=''
+ if(!key)return
+ try{
+  const stored=await facilityRecord(key)
+  if(worldKey.value===key)production.value=stored??{completed:0,startedAt:null,finishAt:null}
+ }catch{if(worldKey.value===key)productionError.value='생산 상태를 불러오지 못했습니다.'}
+},{immediate:true})
+const producing=computed(()=>production.value?.finishAt!=null&&gameTime.value<production.value.finishAt)
+const produced=computed(()=>production.value?(production.value.completed+(production.value.finishAt!=null&&!producing.value?1:0)):0)
+const productionProgress=computed(()=>producing.value?Math.max(0,Math.min(100,(gameTime.value-production.value.startedAt)/PRODUCTION_MS*100)):0)
+async function startProduction(){
+ if(!production.value||producing.value||productionBusy.value)return
+ const key=worldKey.value, start=gameTime.value
+ const next={completed:produced.value,startedAt:start,finishAt:start+PRODUCTION_MS}
+ productionBusy.value=true
+ productionError.value=''
+ try{
+  await facilityRecord(key,next)
+  if(worldKey.value===key)production.value=next
+ }catch{if(worldKey.value===key)productionError.value='생산 요청을 저장하지 못했습니다.'}
+ finally{productionBusy.value=false}
+}
+function openProduction(){facilityPage.value='production'}
+function closeProduction(){facilityPage.value='campus'}
 function save(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');localStorage.setItem(KEY,JSON.stringify({...saved,world:world.value}));error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
 function openRestart(){
  if(!world.value)return
@@ -146,14 +200,41 @@ onUnmounted(()=>clearInterval(timer))
    <button v-if="restarting" type="button" class="secondary restart-cancel" @click="cancelRestart">취소</button>
   </template>
   <template v-else>
-   <div class="intro"><h1>게임 세계</h1></div>
+   <div class="intro"><h1>{{ facilityPage==='production' ? '차량 생산시설' : '사옥 단지' }}</h1></div>
    <div class="world-time"><small>세계 시간 <span v-if="worldClock.rate>1"> · {{ worldClock.rate }}배속</span></small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime).slice(0,5) }}</strong></div>
+   <template v-if="facilityPage==='campus'">
    <section class="terrain-section" aria-labelledby="current-terrain-title">
     <div class="terrain-heading"><h2 id="current-terrain-title">현재 도시 지형</h2></div>
     <div class="terrain-bar" aria-hidden="true"><span v-for="item in terrainTypes" :key="item.key" :style="{width:world.terrain[item.key]+'%',background:item.color}"></span></div>
     <div v-for="item in terrainTypes" :key="item.key" class="terrain-current"><span><i class="terrain-dot" :style="{background:item.color}"></i>{{ item.label }}</span><strong>{{ world.terrain[item.key] }}%</strong></div>
    </section>
+   <section class="facility-section" aria-labelledby="facility-title">
+    <h2 id="facility-title">단지 시설</h2>
+    <button type="button" class="facility-link" @click="openProduction">
+     <span class="facility-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M4 27V13l8-5v8l8-5v5l8-5v16H4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M10 22h3m3 0h3m3 0h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+     <span class="facility-info"><strong>차량 생산시설</strong><small>Lv.1 · {{ production ? (producing ? '생산 중' : '생산 대기') : '상태 확인 중' }}</small></span><span aria-hidden="true" class="facility-arrow">›</span>
+    </button>
+   </section>
    <button type="button" class="secondary restart-world" @click="openRestart">세계 시간 다시 시작하기</button>
+   </template>
+   <template v-else>
+    <p class="facility-location">사옥 단지 / 차량 생산시설</p>
+    <section class="facility-section" aria-labelledby="production-title">
+     <div class="production-heading"><h2 id="production-title">생산 현황</h2><span>Lv.1</span></div>
+     <div class="production-row"><span>동시 생산 능력</span><strong>1대</strong></div>
+     <div class="production-row"><span>차량 1대 생산 시간</span><strong>세계 시간 24시간</strong></div>
+     <div class="production-row"><span>생산 완료 · 출고 대기</span><strong>{{ produced }}대</strong></div>
+     <div v-if="producing" class="production-progress">
+      <div class="production-heading"><strong>생산 중</strong><span>{{ Math.floor(productionProgress) }}%</span></div>
+      <progress :value="productionProgress" max="100" aria-label="차량 생산 진행률"></progress>
+      <small>완료 예정 {{ kdate(production.finishAt).replaceAll('-','.') }} {{ ktime(production.finishAt).slice(0,5) }}</small>
+     </div>
+     <button type="button" class="primary" :disabled="!production||producing||productionBusy" @click="startProduction">{{ producing?'생산 진행 중':'차량 1대 생산' }}</button>
+     <p v-if="productionError" class="error" role="alert">{{ productionError }}</p>
+     <small class="production-note">차고지 연결 전까지 완성 차량은 출고 대기로 유지됩니다.</small>
+    </section>
+    <button type="button" class="secondary" @click="closeProduction">사옥 단지로 돌아가기</button>
+   </template>
   </template>
   <p v-if="error" role="alert" class="error">{{ error }}</p>
  </main>
@@ -289,4 +370,19 @@ onUnmounted(()=>clearInterval(timer))
 .terrain-current span{display:flex;align-items:center;gap:8px;color:#c5d0dd}
 .terrain-current strong{font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:reduce){.terrain-bar span{transition:none}}
+/* First campus facility: compact list and a separate detail screen. */
+.facility-section{margin:20px 0 18px}
+.facility-section h2{font-size:16px;margin:0 0 8px}
+.world-preview .facility-link{display:flex;align-items:center;gap:12px;width:100%;min-height:68px;padding:10px 0;text-align:left;color:#edf1f7;border-top:1px solid #303c4c;border-bottom:1px solid #303c4c}
+.facility-icon{display:grid;place-items:center;width:42px;height:42px;color:#e8cf9b;flex:none}
+.facility-icon svg{width:32px;height:32px}
+.facility-info{display:grid;gap:4px;flex:1}.facility-info small,.facility-location,.production-note,.production-progress small{color:#aab8ca;font-size:12px}
+.facility-arrow{font-size:26px;color:#e8cf9b;padding-right:4px}
+.facility-location{margin:8px 0 18px}
+.production-heading,.production-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.production-heading span{color:#e8cf9b;font-size:13px}.production-row{padding:12px 0;border-bottom:1px solid #303c4c}
+.production-row span{color:#aab8ca}.production-row strong{text-align:right}
+.production-progress{display:grid;gap:8px;margin:16px 0}
+.production-progress progress{width:100%;height:10px;accent-color:#e8cf9b}
+.production-note{display:block;margin-top:10px;line-height:1.5}
 </style>
