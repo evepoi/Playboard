@@ -79,7 +79,7 @@ onMounted(()=>{try{const s=JSON.parse(localStorage.getItem(KEY)||'null');world.v
 onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
-<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><small>{{ fmt(now).slice(0,10).replaceAll('-','.') }}</small><strong>{{ fmt(now).slice(-5) }}</strong></div></header><main><div class="clock"><small>세계 시간 · {{worldClock.rate}}배속</small><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div>
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><small>{{ fmt(now).slice(0,10).replaceAll('-','.') }}</small><strong>{{ fmt(now).slice(-5) }}</strong></div></header><main><div class="world-clock-display"><small>세계 시간 · {{worldClock.rate}}배속</small><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div>
 <button class="primary" @click="opened=!opened">프로젝트 붙여넣기</button>
 <template v-if="opened"><textarea v-model="raw" @input="preview=null" placeholder="프로젝트 JSON 붙여넣기" rows="7"></textarea><button @click="parse">미리보기</button><div v-if="preview"><h3>{{preview.title}}</h3><p>{{preview.description}}</p><div v-for="(t,i) in preview.tasks" :key="i">{{t.title}} · {{fmt(t.start)}} ~ {{fmt(t.end)}}</div><button class="primary" @click="add">등록</button></div></template>
 <p v-if="error" role="alert">{{error}}</p>
@@ -118,4 +118,10 @@ details[open] .chevron{transform:rotate(180deg)}
 .board .task{display:grid;position:static;grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 0;line-height:1.45;height:auto;min-width:0}
 .board .task-date{margin:0;overflow-wrap:anywhere}.task-meter progress{flex:1;min-width:0;width:auto}.task-meter small{flex:none}
 .board details>p{margin:12px 0 4px;line-height:1.5;overflow-wrap:anywhere}
+
+.board main{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-start!important;gap:14px;position:relative!important;inset:auto!important;height:auto!important}
+.board main>*{flex-shrink:0;min-width:0;position:relative!important;inset:auto!important}
+.board .world-clock-display{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0;padding:0;line-height:1.4;height:auto;min-height:0}
+.world-clock-display strong{font-size:21px;color:#e8cf9b;font-variant-numeric:tabular-nums}
+.board main>details{margin:0;padding:12px 0}
 </style>
