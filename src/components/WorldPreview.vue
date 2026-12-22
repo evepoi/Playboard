@@ -1,53 +1,22 @@
 <script setup>
-import MissionBoard from './MissionBoard.vue'
+import { adjustTerrain, randomTerrain, validTerrain } from '../lib/terrain.js'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-const KEY='playboard-main-zero-v2', OLD='playboard-main-zero-v1'
-const now=ref(Date.now()), world=ref(null), familyNpcs=ref([])
-const MINUTE=60_000, DAY_MINUTES=1440, EXTRA_COUNT=5
-const surnames=['김','이','박','최','정','강','윤','한','오','서','신','임']
-const givenFirst=['서','지','도','민','하','수','유','현','정','시','재','다']
-const givenLast=['윤','우','현','아','준','은','진','연','훈','영','희','율']
-const EXTRA_MIN_AGE=20, EXTRA_MAX_AGE=65
-function mixExtra(n){
- n=Math.imul(n^(n>>>16),0x21f0aaad)
- n=Math.imul(n^(n>>>15),0x735a2d97)
- return (n^(n>>>15))>>>0
+const KEY='playboard-main-zero-v3'
+const now=ref(Date.now()), world=ref(null)
+const MINUTE=60_000, DAY_MINUTES=1440
+const terrainTypes=[
+ {key:'land',label:'평지',color:'#80ad83'},
+ {key:'mountain',label:'산악',color:'#c4a47f'},
+ {key:'water',label:'해상',color:'#73a6db'}
+]
+const terrain=ref(randomTerrain())
+function rerollTerrain(){terrain.value=randomTerrain(terrain.value)}
+function editTerrain(key,event){
+ terrain.value=adjustTerrain(terrain.value,key,event.target.value)
+ event.target.value=terrain.value[key]
 }
-function extraIdentity(seed,id){
- const count=surnames.length*givenFirst.length*givenLast.length
- // A coprime step assigns each cast member a distinct name combination.
- const index=(mixExtra(seed)%count+id*101)%count
- const front=Math.floor(index/givenLast.length)%givenFirst.length
- const last=index%givenLast.length
- const surname=Math.floor(index/(givenFirst.length*givenLast.length))
- const age=EXTRA_MIN_AGE+mixExtra(seed^Math.imul(index+1,0x9e3779b1))%(EXTRA_MAX_AGE-EXTRA_MIN_AGE+1)
- return {name:surnames[surname]+givenFirst[front]+givenLast[last],age,id}
-}
-const normalExtraWindows=[[0,40],[55,145],[155,320],[300,610],[600,1120]]
-function extraSchedule(worldStart,day){
- const seed=Math.floor(worldStart/1000)
- const daySeed=seed^Math.imul(day+1,0x9e3779b1)
- const busy=day>0&&mixExtra(daySeed)%5===0
- const gathering=180+mixExtra(daySeed^0x5e331651)%900
- return Array.from({length:EXTRA_COUNT},(_,id)=>{
-  const key=daySeed^Math.imul(id+1,0x45d9f3b)
-  const [low,high]=normalExtraWindows[id]
-  const start=busy?gathering+id*8+mixExtra(key)%8:
-   id===0&&day===0?0:low+mixExtra(key)%(high-low+1)
-  const stay=60+mixExtra(key^0x2c97831b)%61
-  return {...extraIdentity(seed,id),start,end:start+stay}
- })
-}
-const extraDay=computed(()=>world.value?Math.floor(Math.max(0,gameTime.value-world.value.startedAt)/MINUTE/DAY_MINUTES):0)
-const extraRoster=computed(()=>world.value?extraSchedule(world.value.startedAt,extraDay.value):[])
-const visibleExtras=computed(()=>{
- if(!world.value)return []
- const minute=Math.floor(Math.max(0,gameTime.value-world.value.startedAt)/MINUTE)%DAY_MINUTES
- return extraRoster.value.filter(person=>person.start<=minute&&minute<person.end)
-})
 const restarting=ref(false), choosingPast=ref(false), date=ref(kdate(Date.now())), time=ref(ktime(Date.now()).slice(0,5))
 const error=ref('')
-function missionDate(ms){return kdate(ms).slice(5).replace('-','.')+' '+ktime(ms).slice(0,5)}
 function kdate(ms){return new Date(ms).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'})}
 function ktime(ms){return new Date(ms).toLocaleTimeString('en-GB',{timeZone:'Asia/Seoul',hour12:false})}
 const chosen=computed(()=>Date.parse(date.value+'T'+time.value+':00+09:00'))
@@ -99,13 +68,14 @@ const worldClock=computed(()=>{
  return {time,rate:time>=t?1:elapsed<p.fastMs?48:24}
 })
 const gameTime=computed(()=>worldClock.value.time)
-function save(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');localStorage.setItem(KEY,JSON.stringify({...saved,world:world.value,characters:[],familyNpcs:familyNpcs.value}));error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
+function save(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');localStorage.setItem(KEY,JSON.stringify({...saved,world:world.value}));error.value='';return true}catch{error.value='저장에 실패했습니다. 저장 공간을 확인해주세요.';return false}}
 function openRestart(){
  if(!world.value)return
  const t=world.value.startedAt
  date.value=kdate(t)
  time.value=ktime(t).slice(0,5)
  choosingPast.value=false
+ terrain.value=randomTerrain(world.value.terrain)
  restarting.value=true
  error.value=''
 }
@@ -113,10 +83,10 @@ function cancelRestart(){restarting.value=false;choosingPast.value=false;error.v
 function startWorld(mode){
  if(world.value&&!restarting.value)return
  const t=Date.now(),start=mode==='past'?chosen.value:t
- if(!Number.isFinite(start)||(mode==='past'&&start>=t))return
+ if(!validTerrain(terrain.value)||!Number.isFinite(start)||(mode==='past'&&start>=t))return
  const previous=world.value
  now.value=t
- world.value={startedAt:start,realStart:t,clockAnchor:{real:t,game:start}}
+ world.value={startedAt:start,realStart:t,clockAnchor:{real:t,game:start},terrain:{...terrain.value}}
  if(!save()){world.value=previous;return}
  restarting.value=false
  choosingPast.value=false
@@ -125,24 +95,9 @@ let timer
 onMounted(()=>{
  try{
   const saved=JSON.parse(localStorage.getItem(KEY)||'null')
-  if(saved){
-   world.value=saved.world||null
-   familyNpcs.value=Array.isArray(saved.familyNpcs)?saved.familyNpcs:[]
-   // The revised start no longer uses manually created characters.
-   if(Array.isArray(saved.characters)&&saved.characters.length){
-    localStorage.setItem(KEY,JSON.stringify({...saved,characters:[]}))
-   }
-  }
-  const oldValue=localStorage.getItem(OLD)
-  if(oldValue){
-   const legacy=JSON.parse(oldValue)
-   if(!saved&&Number.isFinite(legacy?.startedAt)&&Number.isFinite(legacy?.realStart)){
-    world.value={startedAt:legacy.startedAt,realStart:legacy.realStart}
-    if(save())localStorage.removeItem(OLD)
-   }else if(legacy&&typeof legacy==='object'&&(legacy.name||legacy.gender||legacy.birth)){
-    const {name,gender,birth,...rest}=legacy
-    localStorage.setItem(OLD,JSON.stringify(rest))
-   }
+  if(saved?.world&&validTerrain(saved.world.terrain)){
+   world.value=saved.world
+   terrain.value={...world.value.terrain}
   }
   if(world.value&&!clockPlan.value){
    const t=Date.now(), previous=world.value
@@ -164,30 +119,41 @@ onUnmounted(()=>clearInterval(timer))
    <div class="intro"><h1>{{ restarting ? '세계 시간 다시 시작하기' : '세계 시작' }}</h1></div>
    <p class="start-intro">어느 시간에서 시작할까요?</p>
    <div class="start-options">
-    <button type="button" class="start-choice start-now" @click="startWorld('now')">
+    <button type="button" class="start-choice start-now" :aria-pressed="!choosingPast" :class="{active:!choosingPast}" @click="choosingPast=false">
      <strong>지금 시작</strong><small>현재 표준 시간에서 실시간으로 시작</small>
     </button>
-    <button type="button" class="start-choice start-past" :aria-expanded="choosingPast" aria-controls="past-start" @click="choosingPast=!choosingPast">
+    <button type="button" class="start-choice start-past" :aria-pressed="choosingPast" :aria-expanded="choosingPast" aria-controls="past-start" :class="{active:choosingPast}" @click="choosingPast=true">
      <strong>과거에서 시작</strong><small>10년 넘게 과거면 48배속, 그 이내는 24배속</small>
     </button>
    </div>
-   <form v-if="choosingPast" id="past-start" class="past-start" @submit.prevent="startWorld('past')">
+   <form v-if="choosingPast" id="past-start" class="past-start" @submit.prevent>
     <div class="date-row">
      <label>시작 날짜<input type="date" v-model="date" :max="kdate(now)" required></label>
      <label>시작 시각<input type="time" v-model="time" :max="date===kdate(now)?ktime(now).slice(0,5):undefined" required></label>
     </div>
-    <button class="primary" type="submit" :disabled="!pastStartValid">선택한 시간에서 시작</button>
    </form>
+   <section class="terrain-section" aria-labelledby="terrain-title">
+    <div class="terrain-heading"><h2 id="terrain-title">도시 지형</h2><button type="button" class="terrain-random" @click="rerollTerrain">랜덤 생성</button></div>
+    <div class="terrain-bar" aria-hidden="true"><span v-for="item in terrainTypes" :key="item.key" :style="{width:terrain[item.key]+'%',background:item.color}"></span></div>
+    <div v-for="item in terrainTypes" :key="item.key" class="terrain-row">
+     <label :for="'terrain-'+item.key"><span class="terrain-dot" :style="{background:item.color}"></span>{{ item.label }}</label>
+     <input type="range" min="0" max="100" step="1" :aria-label="item.label+' 비율 슬라이더'" :value="terrain[item.key]" :style="{accentColor:item.color}" @input="editTerrain(item.key,$event)">
+     <div class="terrain-number"><input :id="'terrain-'+item.key" type="number" min="0" max="100" step="1" inputmode="numeric" :value="terrain[item.key]" @change="editTerrain(item.key,$event)"><span>%</span></div>
+    </div>
+    <p class="terrain-total">합계 <strong>100%</strong></p>
+   </section>
+   <button type="button" class="primary start-confirm" :disabled="choosingPast&&!pastStartValid" @click="startWorld(choosingPast?'past':'now')">게임 시작</button>
    <button v-if="restarting" type="button" class="secondary restart-cancel" @click="cancelRestart">취소</button>
   </template>
   <template v-else>
    <div class="intro"><h1>게임 세계</h1></div>
    <div class="world-time"><small>세계 시간 <span v-if="worldClock.rate>1"> · {{ worldClock.rate }}배속</span></small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime).slice(0,5) }}</strong></div>
-   <MissionBoard :world="world" :time="gameTime" :format="missionDate" />
+   <section class="terrain-section" aria-labelledby="current-terrain-title">
+    <div class="terrain-heading"><h2 id="current-terrain-title">현재 도시 지형</h2></div>
+    <div class="terrain-bar" aria-hidden="true"><span v-for="item in terrainTypes" :key="item.key" :style="{width:world.terrain[item.key]+'%',background:item.color}"></span></div>
+    <div v-for="item in terrainTypes" :key="item.key" class="terrain-current"><span><i class="terrain-dot" :style="{background:item.color}"></i>{{ item.label }}</span><strong>{{ world.terrain[item.key] }}%</strong></div>
+   </section>
    <button type="button" class="secondary restart-world" @click="openRestart">세계 시간 다시 시작하기</button>
-    <div class="passerby-slot" role="status">
-     <TransitionGroup name="passerby"><div v-for="person in visibleExtras" :key="person.id" class="passerby"><strong>{{ person.name }} · {{ person.age }}세</strong></div></TransitionGroup>
-    </div>
   </template>
   <p v-if="error" role="alert" class="error">{{ error }}</p>
  </main>
@@ -297,4 +263,30 @@ onUnmounted(()=>clearInterval(timer))
 .past-start .date-row label{flex:1;min-width:0}
 .world-preview .restart-world,.world-preview .restart-cancel{border:1px solid #46556a;max-width:300px}
 .world-preview .restart-cancel{margin-top:14px}
+
+/* A single flat start screen: time, terrain, then entry. */
+.world-preview .start-choice{background:transparent;border:1px solid #46556a;color:#edf1f7}
+.world-preview .start-choice small{color:#aab8ca}
+.world-preview .start-choice.active{border-color:#e8cf9b;background:#25251f;color:#f1d8a5}
+.world-preview .start-choice.active small{color:#d9c6a1}
+.terrain-section{margin:20px 0 12px}
+.terrain-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.terrain-heading h2{margin:0;font-size:16px;font-weight:700}
+.world-preview .terrain-random{color:#e8cf9b;border:1px solid #8e7955;border-radius:7px;padding:8px 12px;min-height:40px}
+.terrain-bar{display:flex;height:12px;overflow:hidden;border-radius:4px;background:#202c3b;margin-bottom:12px}
+.terrain-bar span{display:block;height:100%;transition:width .15s ease}
+.terrain-row{display:flex;align-items:center;gap:8px;margin:5px 0}
+.terrain-row label{display:flex;align-items:center;gap:5px;flex:0 0 52px;color:#c5d0dd}
+.terrain-dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none}
+.world-preview .terrain-row input[type=range]{min-width:0;width:auto;flex:1;min-height:40px;border:0;background:transparent;padding:0}
+.terrain-number{display:flex;align-items:center;gap:4px;width:70px;flex:none;color:#aab8ca}
+.world-preview .terrain-number input{width:50px;min-height:40px;padding:4px;text-align:center;font-variant-numeric:tabular-nums;appearance:textfield}
+.terrain-number input::-webkit-inner-spin-button,.terrain-number input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.terrain-total{text-align:right;color:#aab8ca;font-size:12px;margin:6px 0}
+.terrain-total strong{color:#edf1f7}
+.world-preview .start-confirm{margin-top:8px}
+.terrain-current{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303c4c;padding:9px 0}
+.terrain-current span{display:flex;align-items:center;gap:8px;color:#c5d0dd}
+.terrain-current strong{font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){.terrain-bar span{transition:none}}
 </style>
