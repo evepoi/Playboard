@@ -81,7 +81,7 @@ onUnmounted(()=>clearInterval(timer))
 <button class="primary" @click="opened=!opened">프로젝트 붙여넣기</button>
 <template v-if="opened"><textarea v-model="raw" @input="preview=null" placeholder="프로젝트 JSON 붙여넣기" rows="7"></textarea><button @click="parse">미리보기</button><div v-if="preview"><h3>{{preview.title}}</h3><p>{{preview.description}}</p><div v-for="(t,i) in preview.tasks" :key="i">{{t.title}} · {{fmt(t.start)}} ~ {{fmt(t.end)}}</div><button class="primary" @click="add">등록</button></div></template>
 <p v-if="error" role="alert">{{error}}</p>
-<details v-for="p in projects" :key="p.id"><summary><b>{{p.title}}</b><small>{{remaining(p)}} · {{total(p)}}%</small><progress :value="total(p)" max="100"></progress></summary><p>{{p.description}}</p><div class="task" v-for="(t,i) in p.tasks" :key="i"><b>{{t.title}}</b><small>{{fmt(t.start)}} ~ {{fmt(t.end)}}</small><progress :value="progress(t)" max="100"></progress><small>{{Math.floor(progress(t))}}%</small></div></details>
+<details v-for="p in projects" :key="p.id"><summary class="project-summary"><div class="project-title"><b>{{p.title}}</b><span class="chevron" aria-hidden="true">⌄</span></div><div class="project-meta"><small>{{remaining(p)}}</small><small>{{total(p)}}%</small></div><progress :value="total(p)" max="100"></progress></summary><p>{{p.description}}</p><div class="task" v-for="(t,i) in p.tasks" :key="i"><b>{{t.title}}</b><small class="task-date">{{fmt(t.start)}} ~ {{fmt(t.end)}}</small><div class="task-meter"><progress :value="progress(t)" max="100"></progress><small>{{Math.floor(progress(t))}}%</small></div></div></details>
 </main><footer><button class="reset" @click="reset">전체 초기화</button></footer></div>
 </template>
 <style scoped>
@@ -104,4 +104,16 @@ footer{padding:8px 18px calc(8px + env(safe-area-inset-bottom));border:0;display
 .game-brand{display:flex;align-items:center;gap:8px}.game-logo{display:grid;place-items:center;width:30px;height:30px;color:#d8b97e;flex:none}.game-logo svg{width:27px;height:27px;display:block}.game-brand strong{font-size:15px;letter-spacing:.045em}.game-clock{text-align:right;font-variant-numeric:tabular-nums;line-height:1.3}.game-clock small{display:block;color:#91a5bb;font-size:10px}.game-clock strong{font-size:19px;color:#e8cf9b}
 .clock{display:grid;justify-content:start;gap:3px;margin:0 0 14px}
 .board header.game-head{background:#192230!important}
+
+.board details{display:block;position:static;height:auto;min-width:0;max-width:100%;overflow:visible;box-sizing:border-box;padding:16px 0}
+.board .project-summary{display:grid;position:static;grid-template-columns:minmax(0,1fr);gap:8px;list-style:none;height:auto;min-height:0;padding:0;margin:0;line-height:1.45}
+.project-summary::-webkit-details-marker{display:none}
+.project-title,.project-meta,.task-meter{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.project-title b{min-width:0;overflow-wrap:anywhere}.chevron{flex:none;color:#aab8ca;font-size:20px;line-height:1}
+details[open] .chevron{transform:rotate(180deg)}
+.board .project-meta small,.board .task-meter small{margin:0;line-height:1.4;position:static}
+.board progress{display:block;position:static;appearance:auto;max-width:100%;margin:0;height:6px;min-height:6px}
+.board .task{display:grid;position:static;grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 0;line-height:1.45;height:auto;min-width:0}
+.board .task-date{margin:0;overflow-wrap:anywhere}.task-meter progress{flex:1;min-width:0;width:auto}.task-meter small{flex:none}
+.board details>p{margin:12px 0 4px;line-height:1.5;overflow-wrap:anywhere}
 </style>
