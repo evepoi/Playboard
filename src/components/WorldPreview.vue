@@ -1,4 +1,5 @@
 <script setup>
+import MissionBoard from './MissionBoard.vue'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 const KEY='playboard-main-zero-v2', OLD='playboard-main-zero-v1'
 const now=ref(Date.now()), world=ref(null), familyNpcs=ref([])
@@ -46,6 +47,7 @@ const visibleExtras=computed(()=>{
 })
 const restarting=ref(false), choosingPast=ref(false), date=ref(kdate(Date.now())), time=ref(ktime(Date.now()).slice(0,5))
 const error=ref('')
+function missionDate(ms){return kdate(ms).slice(5).replace('-','.')+' '+ktime(ms).slice(0,5)}
 function kdate(ms){return new Date(ms).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'})}
 function ktime(ms){return new Date(ms).toLocaleTimeString('en-GB',{timeZone:'Asia/Seoul',hour12:false})}
 const chosen=computed(()=>Date.parse(date.value+'T'+time.value+':00+09:00'))
@@ -181,6 +183,7 @@ onUnmounted(()=>clearInterval(timer))
   <template v-else>
    <div class="intro"><h1>게임 세계</h1></div>
    <div class="world-time"><small>세계 시간 <span v-if="worldClock.rate>1"> · {{ worldClock.rate }}배속</span></small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime).slice(0,5) }}</strong></div>
+   <MissionBoard :world="world" :time="gameTime" :format="missionDate" />
    <button type="button" class="secondary restart-world" @click="openRestart">세계 시간 다시 시작하기</button>
     <div class="passerby-slot" role="status">
      <TransitionGroup name="passerby"><div v-for="person in visibleExtras" :key="person.id" class="passerby"><strong>{{ person.name }} · {{ person.age }}세</strong></div></TransitionGroup>
