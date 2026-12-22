@@ -59,8 +59,21 @@ function progress(t){return Math.max(0,Math.min(100,(gameTime.value-t.start)/(t.
 function total(p){return Math.floor(p.tasks.reduce((s,t)=>s+progress(t)*(t.end-t.start),0)/p.tasks.reduce((s,t)=>s+t.end-t.start,0))}
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
 function remaining(p){const m=Math.max(0,Math.ceil((Math.max(...p.tasks.map(t=>t.end))-gameTime.value)/MINUTE));return m===0?'완료':Math.floor(m/1440)+'일 '+Math.floor(m%1440/60)+'시간 '+m%60+'분'}
+function seedSamples(){
+ const marker=KEY+'-sample-20261223'
+ if(localStorage.getItem(marker))return
+ const base=gameTime.value
+ const specs=[
+ ['본사 사옥 건설',['부지 조사','설계','기초 공사','건축 공사','준공 검사'],[-180,-60,120,360,720,1080]],
+ ['차량 생산시설 구축',['시설 설계','설비 발주','설비 설치','시운전'],[-90,30,240,600,900]],
+ ['차고지 조성',['부지 정리','포장 공사','주차 구획','운영 준비'],[60,180,360,540,720]]
+ ]
+ const samples=specs.map(([title,names,times],i)=>({id:'sample-20261223-'+i,title:'[샘플] '+title,description:'화면 및 진행률 테스트용',tasks:names.map((title,j)=>({title,start:base+times[j]*MINUTE,end:base+times[j+1]*MINUTE}))}))
+ const next=[...projects.value,...samples.filter(p=>!projects.value.some(x=>x.id===p.id))]
+ persist(world.value,next);projects.value=next;localStorage.setItem(marker,'1')
+}
 let timer
-onMounted(()=>{try{const s=JSON.parse(localStorage.getItem(KEY)||'null');world.value=s?.world||fresh();projects.value=s?.projects||[];persist(world.value,projects.value);for(const k of Object.keys(localStorage))if(k.startsWith('playboard-')&&k!==KEY)localStorage.removeItem(k);indexedDB.deleteDatabase('playboard-facilities')}catch{error.value='저장 데이터 초기화 실패';if(!world.value)world.value=fresh()}timer=setInterval(()=>now.value=Date.now(),1000)})
+onMounted(()=>{try{const s=JSON.parse(localStorage.getItem(KEY)||'null');world.value=s?.world||fresh();projects.value=s?.projects||[];persist(world.value,projects.value);for(const k of Object.keys(localStorage))if(k.startsWith('playboard-')&&k!==KEY&&k!==KEY+'-sample-20261223')localStorage.removeItem(k);indexedDB.deleteDatabase('playboard-facilities');seedSamples()}catch{error.value='저장 데이터 초기화 실패';if(!world.value)world.value=fresh()}timer=setInterval(()=>now.value=Date.now(),1000)})
 onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
