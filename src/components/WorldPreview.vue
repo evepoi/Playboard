@@ -49,6 +49,9 @@ const worldClock=computed(()=>{
  return {time,rate:time>=t?1:elapsed<p.fastMs?48:24}
 })
 const gameTime=computed(()=>worldClock.value.time)
+const projectEnd=p=>Math.max(...p.tasks.map(t=>t.end))
+const sortedProjects=computed(()=>[...projects.value].sort((a,b)=>Number(projectEnd(a)<=gameTime.value)-Number(projectEnd(b)<=gameTime.value)||projectEnd(a)-projectEnd(b)))
+const sortedTasks=p=>[...p.tasks].sort((a,b)=>Number(a.end<=gameTime.value)-Number(b.end<=gameTime.value)||a.end-b.end)
 
 function fresh(){const t=Date.now();return {startedAt:yearsAgo(t,30),realStart:t,clockAnchor:{real:t,game:yearsAgo(t,30)}}}
 function persist(w,p){localStorage.setItem(KEY,JSON.stringify({world:w,projects:p}))}
@@ -83,7 +86,7 @@ onUnmounted(()=>clearInterval(timer))
 <button class="primary import-action" @click="opened=!opened"><span aria-hidden="true">＋</span> 프로젝트 붙여넣기</button>
 <template v-if="opened"><textarea v-model="raw" @input="preview=null" placeholder="프로젝트 JSON 붙여넣기" rows="7"></textarea><button @click="parse">미리보기</button><div v-if="preview"><h3>{{preview.title}}</h3><p>{{preview.description}}</p><div v-for="(t,i) in preview.tasks" :key="i">{{t.title}} · {{fmt(t.start)}} ~ {{fmt(t.end)}}</div><button class="primary" @click="add">등록</button></div></template>
 <p v-if="error" role="alert">{{error}}</p>
-<details v-for="p in projects" :key="p.id" open><summary class="project-summary"><div class="project-title"><b>{{p.title}}</b><span class="chevron" aria-hidden="true">⌄</span></div><div class="project-meta"><small>{{remaining(p)}}</small><small>{{total(p)}}%</small></div><progress :value="total(p)" max="100"></progress></summary><p>{{p.description}}</p><div class="task" v-for="(t,i) in p.tasks" :key="i"><b>{{t.title}}</b><small class="task-date">{{fmt(t.start)}} ~ {{fmt(t.end)}}</small><div class="task-meter"><progress :value="progress(t)" max="100"></progress><small>{{Math.floor(progress(t))}}%</small></div></div></details>
+<details v-for="p in sortedProjects" :key="p.id" open><summary class="project-summary"><div class="project-title"><b>{{p.title}}</b><span class="chevron" aria-hidden="true">⌄</span></div><div class="project-meta"><small>{{remaining(p)}}</small><small>{{total(p)}}%</small></div><progress :value="total(p)" max="100"></progress></summary><p>{{p.description}}</p><div class="task" v-for="(t,i) in sortedTasks(p)" :key="t.title+'-'+t.start+'-'+i"><b>{{t.title}}</b><small class="task-date">{{fmt(t.start)}} ~ {{fmt(t.end)}}</small><div class="task-meter"><progress :value="progress(t)" max="100"></progress><small>{{Math.floor(progress(t))}}%</small></div></div></details>
 </main><footer><button class="reset" @click="reset">전체 초기화</button></footer></div>
 </template>
 <style scoped>
