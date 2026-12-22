@@ -52,23 +52,25 @@ const gameTime=computed(()=>worldClock.value.time)
 
 function fresh(){const t=Date.now();return {startedAt:yearsAgo(t,30),realStart:t,clockAnchor:{real:t,game:yearsAgo(t,30)}}}
 function persist(w,p){localStorage.setItem(KEY,JSON.stringify({world:w,projects:p}))}
-function reset(){if(!confirm('모든 프로젝트를 삭제하고 세계를 30년 전부터 다시 시작할까요?'))return;try{const w=fresh();persist(w,[]);world.value=w;projects.value=[];raw.value='';preview.value=null;opened.value=false;error.value=''}catch{error.value='저장 실패'}}
+function reset(){if(!confirm('등록된 프로젝트를 초기화하고 세계와 샘플 일정을 다시 시작할까요?'))return;try{const w=fresh();const samples=makeSamples(w.startedAt);persist(w,samples);world.value=w;projects.value=samples;raw.value='';preview.value=null;opened.value=false;error.value=''}catch{error.value='저장 실패'}}
 function parse(){try{const p=JSON.parse(raw.value);if(!p||typeof p.title!=='string'||!p.title.trim()||!Array.isArray(p.tasks)||!p.tasks.length)throw Error('title과 tasks가 필요합니다.');const tasks=p.tasks.map(t=>{const start=Date.parse(t.start),end=Date.parse(t.end);if(typeof t.title!=='string'||!t.title.trim()||typeof t.start!=='string'||typeof t.end!=='string'||!/[Zz]|[+-]\d\d:\d\d$/.test(t.start)||!/[Zz]|[+-]\d\d:\d\d$/.test(t.end)||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)throw Error('일정 제목과 시작·종료 시간(시간대 포함)을 확인하세요.');return {title:t.title,start,end}});preview.value={title:p.title,description:typeof p.description==='string'?p.description:'',tasks};error.value=''}catch(e){preview.value=null;error.value=e.message}}
 function add(){if(!preview.value)return;try{const next=[...projects.value,{...preview.value,id:crypto.randomUUID()}];persist(world.value,next);projects.value=next;preview.value=null;raw.value='';opened.value=false;error.value=''}catch{error.value='저장 실패'}}
 function progress(t){return Math.max(0,Math.min(100,(gameTime.value-t.start)/(t.end-t.start)*100))}
 function total(p){return Math.floor(p.tasks.reduce((s,t)=>s+progress(t)*(t.end-t.start),0)/p.tasks.reduce((s,t)=>s+t.end-t.start,0))}
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
 function remaining(p){const m=Math.max(0,Math.ceil((Math.max(...p.tasks.map(t=>t.end))-gameTime.value)/MINUTE));return m===0?'완료':Math.floor(m/1440)+'일 '+Math.floor(m%1440/60)+'시간 '+m%60+'분'}
-function seedSamples(){
- const marker=KEY+'-sample-20261223'
- if(localStorage.getItem(marker))return
- const base=gameTime.value
+function makeSamples(base){
  const specs=[
  ['본사 사옥 건설',['부지 조사','설계','기초 공사','건축 공사','준공 검사'],[-180,-60,120,360,720,1080]],
  ['차량 생산시설 구축',['시설 설계','설비 발주','설비 설치','시운전'],[-90,30,240,600,900]],
  ['차고지 조성',['부지 정리','포장 공사','주차 구획','운영 준비'],[60,180,360,540,720]]
  ]
- const samples=specs.map(([title,names,times],i)=>({id:'sample-20261223-'+i,title:'[샘플] '+title,description:'화면 및 진행률 테스트용',tasks:names.map((title,j)=>({title,start:base+times[j]*MINUTE,end:base+times[j+1]*MINUTE}))}))
+ return specs.map(([title,names,times],i)=>({id:'sample-20261223-'+i,title:'[샘플] '+title,description:'화면 및 진행률 테스트용',tasks:names.map((title,j)=>({title,start:base+times[j]*MINUTE,end:base+times[j+1]*MINUTE}))}))
+}
+function seedSamples(){
+ const marker=KEY+'-sample-20261223'
+ if(localStorage.getItem(marker))return
+ const samples=makeSamples(gameTime.value)
  const next=[...projects.value,...samples.filter(p=>!projects.value.some(x=>x.id===p.id))]
  persist(world.value,next);projects.value=next;localStorage.setItem(marker,'1')
 }
@@ -81,7 +83,7 @@ onUnmounted(()=>clearInterval(timer))
 <button class="primary" @click="opened=!opened">프로젝트 붙여넣기</button>
 <template v-if="opened"><textarea v-model="raw" @input="preview=null" placeholder="프로젝트 JSON 붙여넣기" rows="7"></textarea><button @click="parse">미리보기</button><div v-if="preview"><h3>{{preview.title}}</h3><p>{{preview.description}}</p><div v-for="(t,i) in preview.tasks" :key="i">{{t.title}} · {{fmt(t.start)}} ~ {{fmt(t.end)}}</div><button class="primary" @click="add">등록</button></div></template>
 <p v-if="error" role="alert">{{error}}</p>
-<details v-for="p in projects" :key="p.id"><summary class="project-summary"><div class="project-title"><b>{{p.title}}</b><span class="chevron" aria-hidden="true">⌄</span></div><div class="project-meta"><small>{{remaining(p)}}</small><small>{{total(p)}}%</small></div><progress :value="total(p)" max="100"></progress></summary><p>{{p.description}}</p><div class="task" v-for="(t,i) in p.tasks" :key="i"><b>{{t.title}}</b><small class="task-date">{{fmt(t.start)}} ~ {{fmt(t.end)}}</small><div class="task-meter"><progress :value="progress(t)" max="100"></progress><small>{{Math.floor(progress(t))}}%</small></div></div></details>
+<details v-for="p in projects" :key="p.id" open><summary class="project-summary"><div class="project-title"><b>{{p.title}}</b><span class="chevron" aria-hidden="true">⌄</span></div><div class="project-meta"><small>{{remaining(p)}}</small><small>{{total(p)}}%</small></div><progress :value="total(p)" max="100"></progress></summary><p>{{p.description}}</p><div class="task" v-for="(t,i) in p.tasks" :key="i"><b>{{t.title}}</b><small class="task-date">{{fmt(t.start)}} ~ {{fmt(t.end)}}</small><div class="task-meter"><progress :value="progress(t)" max="100"></progress><small>{{Math.floor(progress(t))}}%</small></div></div></details>
 </main><footer><button class="reset" @click="reset">전체 초기화</button></footer></div>
 </template>
 <style scoped>
