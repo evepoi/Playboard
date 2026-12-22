@@ -90,4 +90,5 @@ footer{padding:8px 18px calc(8px + env(safe-area-inset-bottom));border:0;display
 .game-head{display:flex;align-items:center;justify-content:space-between;flex-shrink:0;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
 .game-brand{display:flex;align-items:center;gap:8px}.game-logo{display:grid;place-items:center;width:30px;height:30px;color:#d8b97e;flex:none}.game-logo svg{width:27px;height:27px;display:block}.game-brand strong{font-size:15px;letter-spacing:.045em}.game-clock{text-align:right;font-variant-numeric:tabular-nums;line-height:1.3}.game-clock small{display:block;color:#91a5bb;font-size:10px}.game-clock strong{font-size:19px;color:#e8cf9b}
 .clock{display:grid;justify-content:start;gap:3px;margin:0 0 14px}
+.board header.game-head{background:#192230!important}
 </style>
