@@ -64,31 +64,26 @@ onMounted(()=>{try{const s=JSON.parse(localStorage.getItem(KEY)||'null');world.v
 onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
-<div class="board"><header><b>PLAYBOARD</b><span>{{fmt(now)}}</span></header><main>
-<div class="clock"><small>세계 시간 · {{worldClock.rate}}배속</small><strong>{{fmt(gameTime)}}</strong></div>
+<div class="board"><header><div class="top"><b>PLAYBOARD</b><small>{{fmt(now)}}</small></div><div class="clock"><strong>{{fmt(gameTime)}}</strong><small>{{worldClock.rate}}배속</small></div></header><main>
 <button class="primary" @click="opened=!opened">프로젝트 붙여넣기</button>
 <template v-if="opened"><textarea v-model="raw" @input="preview=null" placeholder="프로젝트 JSON 붙여넣기" rows="7"></textarea><button @click="parse">미리보기</button><div v-if="preview"><h3>{{preview.title}}</h3><p>{{preview.description}}</p><div v-for="(t,i) in preview.tasks" :key="i">{{t.title}} · {{fmt(t.start)}} ~ {{fmt(t.end)}}</div><button class="primary" @click="add">등록</button></div></template>
 <p v-if="error" role="alert">{{error}}</p>
 <details v-for="p in projects" :key="p.id"><summary><b>{{p.title}}</b><small>{{remaining(p)}} · {{total(p)}}%</small><progress :value="total(p)" max="100"></progress></summary><p>{{p.description}}</p><div class="task" v-for="(t,i) in p.tasks" :key="i"><b>{{t.title}}</b><small>{{fmt(t.start)}} ~ {{fmt(t.end)}}</small><progress :value="progress(t)" max="100"></progress><small>{{Math.floor(progress(t))}}%</small></div></details>
-<button class="reset" @click="reset">전체 초기화</button>
-</main></div>
+</main><footer><button class="reset" @click="reset">전체 초기화</button></footer></div>
 </template>
 <style scoped>
 .board{position:fixed;inset:0;background:#0d131d;color:#edf1f7;display:flex;flex-direction:column;font:14px system-ui}
-header{display:flex;justify-content:space-between;align-items:center;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;border-bottom:1px solid #303c4c}
-header span,small{color:#aab8ca}
-main{padding:16px;overflow:auto;scrollbar-width:none;flex:1}
-main::-webkit-scrollbar{display:none}
-.clock{display:grid;gap:5px;margin-bottom:12px}
-.clock strong{font-size:24px;color:#e8cf9b}
-button,textarea{font:inherit;color:inherit;background:transparent;box-sizing:border-box}
-button{border:0;padding:10px 0;cursor:pointer;text-align:left;display:block}
-.primary{color:#e8cf9b;font-weight:bold}
-textarea{width:100%;resize:vertical;border:0;border-bottom:1px solid #46556a;padding:8px 0}
-details{margin:12px 0;padding:8px 0}
-summary{cursor:pointer}
-summary small,.task small{display:block;margin:6px 0}
-progress{width:100%;height:6px;accent-color:#e8cf9b}
-.task{padding:8px 0}
-.reset{margin-top:24px;color:#c5a5a5}
+header{padding:calc(14px + env(safe-area-inset-top)) 18px 12px;border-bottom:1px solid #303c4c}
+.top,.clock{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.top b{font-size:15px;letter-spacing:1px}.clock{margin-top:10px}.clock strong{font-size:21px;font-variant-numeric:tabular-nums;color:#e8cf9b}
+small{color:#aab8ca;font-size:12px}
+main{padding:14px 18px;overflow:auto;scrollbar-width:none;flex:1;min-height:0}main::-webkit-scrollbar{display:none}
+button,textarea{font:inherit;color:inherit;box-sizing:border-box}
+button{cursor:pointer;border:1px solid #46556a;border-radius:8px;background:transparent;padding:10px 14px;min-height:44px}
+.primary{display:block;width:100%;background:#e8cf9b;color:#17202c;border:0;font-weight:700}
+textarea{display:block;width:100%;resize:vertical;background:transparent;border:1px solid #46556a;border-radius:8px;padding:12px;margin:12px 0}
+details{margin:0;padding:16px 0;border-bottom:1px solid #303c4c}summary{cursor:pointer}summary b{font-size:16px}summary small,.task small{display:block;margin:6px 0}
+progress{width:100%;height:6px;accent-color:#e8cf9b}.task{padding:8px 0}
+footer{padding:8px 18px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #303c4c;display:flex;justify-content:flex-end}
+.reset{color:#c5a5a5;border:0;font-size:12px}
 </style>
