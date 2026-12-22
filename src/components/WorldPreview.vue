@@ -1,20 +1,8 @@
 <script setup>
-import { adjustTerrain, randomTerrain, validTerrain } from '../lib/terrain.js'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 const KEY='playboard-main-zero-v3'
 const now=ref(Date.now()), world=ref(null)
 const MINUTE=60_000, DAY_MINUTES=1440
-const terrainTypes=[
- {key:'land',label:'평지',color:'#80ad83'},
- {key:'mountain',label:'산악',color:'#c4a47f'},
- {key:'water',label:'해상',color:'#73a6db'}
-]
-const terrain=ref(randomTerrain())
-function rerollTerrain(){terrain.value=randomTerrain(terrain.value)}
-function editTerrain(key,event){
- terrain.value=adjustTerrain(terrain.value,key,event.target.value)
- event.target.value=terrain.value[key]
-}
 const restarting=ref(false), choosingPast=ref(false), date=ref(kdate(Date.now())), time=ref(ktime(Date.now()).slice(0,5))
 const error=ref('')
 function kdate(ms){return new Date(ms).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'})}
@@ -129,7 +117,6 @@ function openRestart(){
  date.value=kdate(t)
  time.value=ktime(t).slice(0,5)
  choosingPast.value=false
- terrain.value=randomTerrain(world.value.terrain)
  restarting.value=true
  error.value=''
 }
@@ -137,10 +124,10 @@ function cancelRestart(){restarting.value=false;choosingPast.value=false;error.v
 function startWorld(mode){
  if(world.value&&!restarting.value)return
  const t=Date.now(),start=mode==='past'?chosen.value:t
- if(!validTerrain(terrain.value)||!Number.isFinite(start)||(mode==='past'&&start>=t))return
+ if(!Number.isFinite(start)||(mode==='past'&&start>=t))return
  const previous=world.value
  now.value=t
- world.value={startedAt:start,realStart:t,clockAnchor:{real:t,game:start},terrain:{...terrain.value}}
+ world.value={startedAt:start,realStart:t,clockAnchor:{real:t,game:start}}
  if(!save()){world.value=previous;return}
  restarting.value=false
  choosingPast.value=false
@@ -149,9 +136,10 @@ let timer
 onMounted(()=>{
  try{
   const saved=JSON.parse(localStorage.getItem(KEY)||'null')
-  if(saved?.world&&validTerrain(saved.world.terrain)){
-   world.value=saved.world
-   terrain.value={...world.value.terrain}
+  if(saved?.world&&Number.isFinite(saved.world.startedAt)&&Number.isFinite(saved.world.realStart)){
+   const { terrain: _obsoleteTerrain, ...rest } = saved.world
+   world.value=rest
+   if(_obsoleteTerrain!==undefined)save()
   }
   if(world.value&&!clockPlan.value){
    const t=Date.now(), previous=world.value
@@ -186,16 +174,6 @@ onUnmounted(()=>clearInterval(timer))
      <label>시작 시각<input type="time" v-model="time" :max="date===kdate(now)?ktime(now).slice(0,5):undefined" required></label>
     </div>
    </form>
-   <section class="terrain-section" aria-labelledby="terrain-title">
-    <div class="terrain-heading"><h2 id="terrain-title">도시 지형</h2><button type="button" class="terrain-random" @click="rerollTerrain">랜덤 생성</button></div>
-    <div class="terrain-bar" aria-hidden="true"><span v-for="item in terrainTypes" :key="item.key" :style="{width:terrain[item.key]+'%',background:item.color}"></span></div>
-    <div v-for="item in terrainTypes" :key="item.key" class="terrain-row">
-     <label :for="'terrain-'+item.key"><span class="terrain-dot" :style="{background:item.color}"></span>{{ item.label }}</label>
-     <input type="range" min="0" max="100" step="1" :aria-label="item.label+' 비율 슬라이더'" :value="terrain[item.key]" :style="{accentColor:item.color}" @input="editTerrain(item.key,$event)">
-     <div class="terrain-number"><input :id="'terrain-'+item.key" type="number" min="0" max="100" step="1" inputmode="numeric" :value="terrain[item.key]" @change="editTerrain(item.key,$event)"><span>%</span></div>
-    </div>
-    <p class="terrain-total">합계 <strong>100%</strong></p>
-   </section>
    <button type="button" class="primary start-confirm" :disabled="choosingPast&&!pastStartValid" @click="startWorld(choosingPast?'past':'now')">게임 시작</button>
    <button v-if="restarting" type="button" class="secondary restart-cancel" @click="cancelRestart">취소</button>
   </template>
@@ -203,11 +181,6 @@ onUnmounted(()=>clearInterval(timer))
    <div class="intro"><h1>{{ facilityPage==='production' ? '차량 생산시설' : '사옥 단지' }}</h1></div>
    <div class="world-time"><small>세계 시간 <span v-if="worldClock.rate>1"> · {{ worldClock.rate }}배속</span></small><strong>{{ kdate(gameTime).replaceAll('-','.') }} {{ ktime(gameTime).slice(0,5) }}</strong></div>
    <template v-if="facilityPage==='campus'">
-   <section class="terrain-section" aria-labelledby="current-terrain-title">
-    <div class="terrain-heading"><h2 id="current-terrain-title">현재 도시 지형</h2></div>
-    <div class="terrain-bar" aria-hidden="true"><span v-for="item in terrainTypes" :key="item.key" :style="{width:world.terrain[item.key]+'%',background:item.color}"></span></div>
-    <div v-for="item in terrainTypes" :key="item.key" class="terrain-current"><span><i class="terrain-dot" :style="{background:item.color}"></i>{{ item.label }}</span><strong>{{ world.terrain[item.key] }}%</strong></div>
-   </section>
    <section class="facility-section" aria-labelledby="facility-title">
     <h2 id="facility-title">단지 시설</h2>
     <button type="button" class="facility-link" @click="openProduction">
@@ -345,31 +318,11 @@ onUnmounted(()=>clearInterval(timer))
 .world-preview .restart-world,.world-preview .restart-cancel{border:1px solid #46556a;max-width:300px}
 .world-preview .restart-cancel{margin-top:14px}
 
-/* A single flat start screen: time, terrain, then entry. */
+/* A single flat start screen: time, then entry. */
 .world-preview .start-choice{background:transparent;border:1px solid #46556a;color:#edf1f7}
 .world-preview .start-choice small{color:#aab8ca}
 .world-preview .start-choice.active{border-color:#e8cf9b;background:#25251f;color:#f1d8a5}
 .world-preview .start-choice.active small{color:#d9c6a1}
-.terrain-section{margin:20px 0 12px}
-.terrain-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
-.terrain-heading h2{margin:0;font-size:16px;font-weight:700}
-.world-preview .terrain-random{color:#e8cf9b;border:1px solid #8e7955;border-radius:7px;padding:8px 12px;min-height:40px}
-.terrain-bar{display:flex;height:12px;overflow:hidden;border-radius:4px;background:#202c3b;margin-bottom:12px}
-.terrain-bar span{display:block;height:100%;transition:width .15s ease}
-.terrain-row{display:flex;align-items:center;gap:8px;margin:5px 0}
-.terrain-row label{display:flex;align-items:center;gap:5px;flex:0 0 52px;color:#c5d0dd}
-.terrain-dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none}
-.world-preview .terrain-row input[type=range]{min-width:0;width:auto;flex:1;min-height:40px;border:0;background:transparent;padding:0}
-.terrain-number{display:flex;align-items:center;gap:4px;width:70px;flex:none;color:#aab8ca}
-.world-preview .terrain-number input{width:50px;min-height:40px;padding:4px;text-align:center;font-variant-numeric:tabular-nums;appearance:textfield}
-.terrain-number input::-webkit-inner-spin-button,.terrain-number input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
-.terrain-total{text-align:right;color:#aab8ca;font-size:12px;margin:6px 0}
-.terrain-total strong{color:#edf1f7}
-.world-preview .start-confirm{margin-top:8px}
-.terrain-current{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #303c4c;padding:9px 0}
-.terrain-current span{display:flex;align-items:center;gap:8px;color:#c5d0dd}
-.terrain-current strong{font-variant-numeric:tabular-nums}
-@media(prefers-reduced-motion:reduce){.terrain-bar span{transition:none}}
 /* First campus facility: compact list and a separate detail screen. */
 .facility-section{margin:20px 0 18px}
 .facility-section h2{font-size:16px;margin:0 0 8px}
