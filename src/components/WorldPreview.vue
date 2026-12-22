@@ -79,8 +79,8 @@ onMounted(()=>{try{const s=JSON.parse(localStorage.getItem(KEY)||'null');world.v
 onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
-<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><small>{{ fmt(now).slice(0,10).replaceAll('-','.') }}</small><strong>{{ fmt(now).slice(-5) }}</strong></div></header><main><div class="world-clock-display"><small>세계 시간 · {{worldClock.rate}}배속</small><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div>
-<button class="primary" @click="opened=!opened">프로젝트 붙여넣기</button>
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><small>{{ fmt(now).slice(0,10).replaceAll('-','.') }}</small><strong>{{ fmt(now).slice(-5) }}</strong></div></header><main><div class="world-clock-display"><small>세계 시간 <span class="speed-tag">×{{worldClock.rate}}</span></small><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div>
+<button class="primary import-action" @click="opened=!opened"><span aria-hidden="true">＋</span> 프로젝트 붙여넣기</button>
 <template v-if="opened"><textarea v-model="raw" @input="preview=null" placeholder="프로젝트 JSON 붙여넣기" rows="7"></textarea><button @click="parse">미리보기</button><div v-if="preview"><h3>{{preview.title}}</h3><p>{{preview.description}}</p><div v-for="(t,i) in preview.tasks" :key="i">{{t.title}} · {{fmt(t.start)}} ~ {{fmt(t.end)}}</div><button class="primary" @click="add">등록</button></div></template>
 <p v-if="error" role="alert">{{error}}</p>
 <details v-for="p in projects" :key="p.id" open><summary class="project-summary"><div class="project-title"><b>{{p.title}}</b><span class="chevron" aria-hidden="true">⌄</span></div><div class="project-meta"><small>{{remaining(p)}}</small><small>{{total(p)}}%</small></div><progress :value="total(p)" max="100"></progress></summary><p>{{p.description}}</p><div class="task" v-for="(t,i) in p.tasks" :key="i"><b>{{t.title}}</b><small class="task-date">{{fmt(t.start)}} ~ {{fmt(t.end)}}</small><div class="task-meter"><progress :value="progress(t)" max="100"></progress><small>{{Math.floor(progress(t))}}%</small></div></div></details>
@@ -133,4 +133,25 @@ details[open] .chevron{transform:rotate(180deg)}
 .board details>.task:last-child{padding-bottom:0}
 .board .task b{font-size:13px;font-weight:600}
 .board .task-date{font-size:11px}
+
+/* Unified management-game HUD; all content remains in normal document flow. */
+.board{background:#101722;color:#e8edf5;font-family:system-ui,sans-serif;line-height:1.45}
+.board header.game-head{background:#202c3d!important;border-bottom:1px solid #39485c!important}
+.board .game-brand strong{letter-spacing:.1em;color:#f2e3c2}
+.board .world-clock-display{gap:5px;padding:4px 0 8px}
+.board .world-clock-display>small{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.06em}
+.board .world-clock-display strong{font-size:clamp(21px,6vw,28px);font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.speed-tag{color:#e8cf9b;border:1px solid #77664b;border-radius:4px;padding:1px 7px;font-variant-numeric:tabular-nums}
+.board .import-action{background:#d9bd83;color:#18202b;border:1px solid #f0d6a3;border-radius:7px;letter-spacing:.025em;min-height:44px}
+.board main>details{background:#192332;border:1px solid #36465a;border-left:3px solid #c8a66c;border-radius:8px;padding:14px}
+.board .project-title b{color:#f1e5cc;letter-spacing:.015em}
+.board .project-meta small:last-child{font-size:14px}
+.board progress{appearance:none;border:0;border-radius:3px;background:#303d50;overflow:hidden}
+.board progress::-webkit-progress-bar{background:#303d50;border-radius:3px}
+.board progress::-webkit-progress-value{background:linear-gradient(90deg,#a98b54,#e8cf9b);border-radius:3px;transition:width .5s linear}
+.board progress::-moz-progress-bar{background:#d9bd83;border-radius:3px}
+.board .task-meter progress::-webkit-progress-value{background:#79a9ad}
+.board .task-meter progress::-moz-progress-bar{background:#79a9ad}
+.board .task b{color:#dbe5f0}
+.board .reset{color:#b7a5a5}
 </style>
