@@ -124,4 +124,13 @@ details[open] .chevron{transform:rotate(180deg)}
 .board .world-clock-display{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0;padding:0;line-height:1.4;height:auto;min-height:0}
 .world-clock-display strong{font-size:21px;color:#e8cf9b;font-variant-numeric:tabular-nums}
 .board main>details{margin:0;padding:12px 0}
+
+.board main>details{background:#151e2b;border:1px solid #303c4c;border-radius:12px;padding:16px;box-shadow:none;overflow:hidden}
+.board .project-title b{font-size:16px;font-weight:700}
+.board .project-meta small:last-child{color:#e8cf9b;font-weight:700;font-variant-numeric:tabular-nums}
+.board details>p{color:#aab8ca;font-size:12px}
+.board details>.task{border-top:1px solid #303c4c;padding:12px 0}
+.board details>.task:last-child{padding-bottom:0}
+.board .task b{font-size:13px;font-weight:600}
+.board .task-date{font-size:11px}
 </style>
