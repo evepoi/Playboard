@@ -342,3 +342,17 @@ export function mutateIncome(action,id){
  })
  })
 }
+
+// Read/modify/write in one IndexedDB transaction; prevents duplicate purchases
+// or repeated settlements when multiple views or tabs access one game.
+export function mutateRecord(scope,engine,key,mutator){
+ const id=recordKey(scope,engine,key)
+ return transaction('readwrite',(store,done,guard)=>{
+  const q=store.get(id)
+  q.onsuccess=guard(()=>{
+   const result=mutator(q.result)
+   if(result.changed)store.put(result.value,id)
+   done(result.value)
+  })
+ })
+}

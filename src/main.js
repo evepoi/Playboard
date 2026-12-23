@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import './style.css'
 import { watchUpdates } from './updates.js'
+import { pendingWrites } from './data-engine.js'
 
 createApp(App).mount('#app')
 document.getElementById('app').addEventListener(
@@ -16,7 +17,7 @@ import './phone.css'
 // Check deployed revisions and apply updates without requiring manual refresh.
 watchUpdates({
   onStatus: () => {},
-  canReload: () => !document.querySelector('input:focus, textarea:focus, select:focus'),
+  canReload: () => pendingWrites===0 && !document.querySelector('input:focus, textarea:focus, select:focus'),
   getPage: () => null,
   restorePage: () => {},
 })

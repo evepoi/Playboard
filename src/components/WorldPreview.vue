@@ -1,5 +1,8 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted} from 'vue'
+import RealEstate from './RealEstate.vue'
+const view=ref('estate')
+const worldId=computed(()=>world.value?String(world.value.clockAnchor?.real??world.value.realStart):'')
 const KEY='playboard-projects-v1', MINUTE=60000, DAY_MINUTES=1440
 const now=ref(Date.now()),world=ref(null),projects=ref([]),raw=ref(''),preview=ref(null),error=ref(''),opened=ref(false)
 const KST_OFFSET=9*60*MINUTE
@@ -55,7 +58,7 @@ const sortedTasks=p=>p.tasks.filter(t=>t.end>gameTime.value).sort((a,b)=>Number(
 
 function fresh(){const t=Date.now();return {startedAt:yearsAgo(t,30),realStart:t,clockAnchor:{real:t,game:yearsAgo(t,30)}}}
 function persist(w,p){localStorage.setItem(KEY,JSON.stringify({world:w,projects:p}))}
-function reset(){if(!confirm('등록된 프로젝트를 초기화하고 세계와 샘플 일정을 다시 시작할까요?'))return;try{const w=fresh();const samples=makeSamples(w.startedAt);persist(w,samples);world.value=w;projects.value=samples;raw.value='';preview.value=null;opened.value=false;error.value=''}catch{error.value='저장 실패'}}
+function reset(){if(!confirm('새 세계를 시작할까요? 프로젝트와 부동산 진행은 새로 시작됩니다.'))return;try{const w=fresh();const samples=makeSamples(w.startedAt);persist(w,samples);world.value=w;projects.value=samples;raw.value='';preview.value=null;opened.value=false;error.value=''}catch{error.value='저장 실패'}}
 function parse(){try{const p=JSON.parse(raw.value);if(!p||typeof p.title!=='string'||!p.title.trim()||!Array.isArray(p.tasks)||!p.tasks.length)throw Error('title과 tasks가 필요합니다.');const tasks=p.tasks.map(t=>{const start=Date.parse(t.start),end=Date.parse(t.end);if(typeof t.title!=='string'||!t.title.trim()||typeof t.start!=='string'||typeof t.end!=='string'||!/[Zz]|[+-]\d\d:\d\d$/.test(t.start)||!/[Zz]|[+-]\d\d:\d\d$/.test(t.end)||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)throw Error('일정 제목과 시작·종료 시간(시간대 포함)을 확인하세요.');return {title:t.title,start,end}});preview.value={title:p.title,description:typeof p.description==='string'?p.description:'',tasks};error.value=''}catch(e){preview.value=null;error.value=e.message}}
 function add(){if(!preview.value)return;try{const next=[...projects.value,{...preview.value,id:crypto.randomUUID()}];persist(world.value,next);projects.value=next;preview.value=null;raw.value='';opened.value=false;error.value=''}catch{error.value='저장 실패'}}
 function progress(t){return Math.max(0,Math.min(100,(gameTime.value-t.start)/(t.end-t.start)*100))}
@@ -78,15 +81,19 @@ function seedSamples(){
  persist(world.value,next);projects.value=next;localStorage.setItem(marker,'1')
 }
 let timer
-onMounted(()=>{try{const s=JSON.parse(localStorage.getItem(KEY)||'null');world.value=s?.world||fresh();projects.value=s?.projects||[];persist(world.value,projects.value);for(const k of Object.keys(localStorage))if(k.startsWith('playboard-')&&k!==KEY&&k!==KEY+'-sample-20261223')localStorage.removeItem(k);indexedDB.deleteDatabase('playboard-facilities');seedSamples()}catch{error.value='저장 데이터 초기화 실패';if(!world.value)world.value=fresh()}timer=setInterval(()=>now.value=Date.now(),1000)})
+onMounted(()=>{try{const s=JSON.parse(localStorage.getItem(KEY)||'null');world.value=s?.world||fresh();projects.value=s?.projects||[];persist(world.value,projects.value);seedSamples()}catch{error.value='저장 데이터 초기화 실패';if(!world.value)world.value=fresh()}timer=setInterval(()=>now.value=Date.now(),1000)})
 onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
 <div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><small>{{ fmt(now).slice(0,10).replaceAll('-','.') }}</small><strong>{{ fmt(now).slice(-5) }}</strong></div></header><main><div v-if="worldClock.rate > 1" class="world-clock-display"><small>세계 시간 <span class="speed-tag">×{{worldClock.rate}}</span></small><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div>
+<div class="mode-tabs"><button :class="{selected:view==='estate'}" @click="view='estate'">부동산</button><button :class="{selected:view==='project'}" @click="view='project'">프로젝트</button></div>
+<div v-show="view==='estate'" v-if="worldId"><RealEstate :world-id="worldId" :time="gameTime" /></div>
+<template v-if="view==='project'">
 <button class="primary import-action" @click="opened=!opened"><span aria-hidden="true">＋</span> 프로젝트 붙여넣기</button>
 <template v-if="opened"><textarea v-model="raw" @input="preview=null" placeholder="프로젝트 JSON 붙여넣기" rows="7"></textarea><button @click="parse">미리보기</button><div v-if="preview"><h3>{{preview.title}}</h3><p>{{preview.description}}</p><div v-for="(t,i) in preview.tasks" :key="i">{{t.title}} · {{fmt(t.start)}} ~ {{fmt(t.end)}}</div><button class="primary" @click="add">등록</button></div></template>
 <p v-if="error" role="alert">{{error}}</p>
 <details v-for="p in sortedProjects" :key="p.id" open><summary class="project-summary"><div class="project-title"><b>{{p.title}}</b><span class="chevron" aria-hidden="true">⌄</span></div><div class="project-meta"><small>{{remaining(p)}}</small><small>{{total(p)}}%</small></div><div class="live-meter" role="progressbar" :aria-valuenow="total(p)" aria-valuemin="0" aria-valuemax="100"><span :style="{width: (total(p)) + '%'}"></span></div><div class="active-task-summary" v-for="(t,i) in sortedTasks(p).filter(t=>t.start<=gameTime).slice(0,1)" :key="i"><div class="active-task-title"><span>{{t.title}}</span><small>{{Math.floor(progress(t))}}%</small></div><div class="live-meter" role="progressbar" :aria-valuenow="progress(t)" aria-valuemin="0" aria-valuemax="100"><span :style="{width: (progress(t)) + '%'}"></span></div></div></summary><p>{{p.description}}</p><div class="task" v-for="(t,i) in sortedTasks(p)" :key="t.title+'-'+t.start+'-'+i"><b>{{t.title}}</b><small class="task-date">{{fmt(t.start)}} ~ {{fmt(t.end)}}</small><div class="task-meter"><div class="live-meter" role="progressbar" :aria-valuenow="progress(t)" aria-valuemin="0" aria-valuemax="100"><span :style="{width: (progress(t)) + '%'}"></span></div><small>{{Math.floor(progress(t))}}%</small></div></div></details>
+</template>
 </main><footer><button class="reset" @click="reset">전체 초기화</button></footer></div>
 </template>
 <style scoped>
@@ -160,4 +167,5 @@ details[open] .chevron{transform:rotate(180deg)}
 .active-task-summary{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#aab8ca;margin-top:6px}details[open] .active-task-summary{display:none}
 .board details:not([open]) .active-task-summary{display:grid!important;grid-template-columns:minmax(0,1fr);gap:5px;margin:4px 0 0;padding-top:8px;border-top:1px solid #36465a;color:#dbe5f0}.active-task-title{display:flex;justify-content:space-between;gap:8px;align-items:center}.active-task-title span{overflow-wrap:anywhere}.active-task-title small{margin:0;color:#79a9ad}.board .active-task-summary progress::-webkit-progress-value{background:#79a9ad}.board .active-task-summary progress::-moz-progress-bar{background:#79a9ad}
 .board .live-meter{display:block;position:relative;width:100%;height:7px;min-height:7px;background:#303d50;border-radius:4px;overflow:hidden;box-sizing:border-box}.board .live-meter>span{display:block;height:100%;background:#e8cf9b;border-radius:4px;transition:width 1s linear}.board .task-meter .live-meter{flex:1;min-width:0;width:auto}.board .task-meter .live-meter>span,.board .active-task-summary .live-meter>span{background:#79a9ad}
+.mode-tabs{display:flex;gap:8px}.mode-tabs button{flex:1;font-weight:600}.mode-tabs button.selected{background:#d9bd83;color:#18202b;border-color:#d9bd83}
 </style>
