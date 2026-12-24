@@ -39,7 +39,7 @@ function upgrade(){
  if(l.level===20){l.balance=0;sortKey.value='time';sortAsc.value=true}
  persist(world.value)
 }
-function hours(m){const s=Math.floor(m*60);return Math.floor(s/3600).toLocaleString('ko-KR')+'시간 '+String(Math.floor(s%3600/60)).padStart(2,'0')+'분 '+String(s%60).padStart(2,'0')+'초'}
+function hours(m){const s=Math.floor(m*60+1e-7);return Math.floor(s/3600).toLocaleString('ko-KR')+'시간 '+String(Math.floor(s%3600/60)).padStart(2,'0')+'분 '+String(s%60).padStart(2,'0')+'초'}
 const missionLimit=computed(()=>companyLevel.value*5)
 function randomMinutes(min,max){return min+Math.floor(Math.random()*(max-min+1))}
 const catalog=[
@@ -139,7 +139,8 @@ function fresh(){const t=Date.now();return {startedAt:yearsAgo(t,30),realStart:t
 function persist(w){localStorage.setItem(KEY,JSON.stringify(w))}
 function reset(){if(!confirm('새 세계를 시작할까요?'))return;const w=fresh();persist(w);world.value=w;now.value=Date.now();logisticsTick()}
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
-let timer
+let timer,frame
+function animateClock(){now.value=Date.now();frame=requestAnimationFrame(animateClock)}
 onMounted(()=>{try{
  const oldKey='playboard-projects-v1'
  const old=JSON.parse(localStorage.getItem(oldKey)||'null')
@@ -148,8 +149,8 @@ onMounted(()=>{try{
  localStorage.removeItem(oldKey)
  localStorage.removeItem(oldKey+'-sample-20261223')
 }catch(e){console.error(e);if(!world.value)world.value=fresh()}
-logisticsTick();timer=setInterval(()=>{now.value=Date.now();logisticsTick()},1000)})
-onUnmounted(()=>clearInterval(timer))
+logisticsTick();frame=requestAnimationFrame(animateClock);timer=setInterval(()=>{now.value=Date.now();logisticsTick()},1000)})
+onUnmounted(()=>{clearInterval(timer);cancelAnimationFrame(frame)})
 </script>
 <template>
 <div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div v-if="worldClock.rate > 1" class="clock-row world-row"><span>세계시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong><span class="clock-rate">×{{worldClock.rate}}</span></div><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(now).replaceAll("-", ".")}}</strong></div></div></header><main>
