@@ -37,7 +37,7 @@ function accept(id){
  l.active.push({...m,start,end:start+m.minutes*MINUTE})
  persist(world.value)
 }
-function duration(ms){const m=Math.max(0,Math.ceil(ms/MINUTE));return (Math.floor(m/60)?Math.floor(m/60)+'시간 ':'')+(m%60)+'분'}
+function duration(ms){const m=Math.max(0,Math.ceil(ms/MINUTE)),d=Math.floor(m/1440),h=Math.floor(m%1440/60);return [d?d+'일':'',h?h+'시간':'',m%60?m%60+'분':''].filter(Boolean).join(' ')||'0분'}
 function money(n){return n.toLocaleString('ko-KR')+'원'}
 function progress(m){return Math.max(0,Math.min(100,(gameTime.value-m.start)/(m.end-m.start)*100))}
 
@@ -114,12 +114,8 @@ onUnmounted(()=>clearInterval(timer))
     <template v-if="selected==='new'||selected==='active'">
       <div class="mission-count">진행 {{active.length}} / 100</div>
       <article v-for="m in (selected==='new'?offers:active)" :key="m.id" class="mission">
-        <small>{{m.field}}</small><strong>{{m.name}} 운송</strong>
-        <div class="mission-line"><span>운송시간</span><span>{{duration(m.minutes*MINUTE)}}</span></div>
-        <div class="mission-line"><span>운송대금</span><span>{{money(m.total)}}</span></div>
-        <div class="mission-line"><span>위탁 수익 (20%)</span><strong class="profit">{{money(m.profit)}}</strong></div>
-        <button v-if="selected==='new'" class="accept" :disabled="active.length>=100" @click="accept(m.id)">수락</button>
-        <template v-else>
+        <div class="mission-summary"><div class="mission-info"><div class="mission-title"><strong>{{m.name}} 운송</strong><small>{{m.field}}</small></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(m.profit)}}</strong></div></div><button v-if="selected==='new'" class="accept" :disabled="active.length>=100" @click="accept(m.id)">수락</button></div>
+        <template v-if="selected==='active'">
           <div class="mission-line"><span>위탁 운송 중</span><span>{{duration(m.end-gameTime)}} 남음 · {{Math.floor(progress(m))}}%</span></div>
           <progress :value="progress(m)" max="100"></progress>
           <small>완료 예정 {{fmt(m.end).replaceAll('-', '.')}}</small>
@@ -168,4 +164,14 @@ onUnmounted(()=>clearInterval(timer))
 .accept{align-self:flex-end;background:#d9bd83;color:#18202b;border:0;border-radius:4px;padding:8px 22px;cursor:pointer}
 .accept:disabled{opacity:.4;cursor:default}
 .mission progress{width:100%;accent-color:#83c9a2;height:8px}
+.mission{padding:8px 10px;gap:4px}
+.mission-summary{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mission-info{min-width:0;display:flex;flex-direction:column;gap:3px}
+.mission-title,.mission-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}
+.mission-title strong{font-size:14px}
+.mission-meta{font-size:12px;color:#aab8ca}
+.mission-meta .profit{font-size:14px;font-variant-numeric:tabular-nums}
+.mission-summary .accept{align-self:center;flex:none;padding:7px 14px;min-height:34px}
+.logistics-content{gap:5px}
+.mission-line{font-size:12px}
 </style>
