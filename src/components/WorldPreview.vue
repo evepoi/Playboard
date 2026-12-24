@@ -17,13 +17,17 @@ const sortedMissions=computed(()=>{
   return diff*(sortAsc.value?1:-1)||a.id-b.id
  })
 })
+const lifetimeProfit=computed(()=>world.value?.logistics?.lifetimeProfit??0)
+const companyLevel=computed(()=>Math.min(20,1+Math.floor(lifetimeProfit.value/1000000)))
+const missionLimit=computed(()=>companyLevel.value*5)
+function randomMinutes(min,max){return min+Math.floor(Math.random()*(max-min+1))}
 const catalog=[
  ['농업','농산물',120,480,60000],['축산','사료',120,480,65000],['수산','냉동수산물',120,600,90000],['식품','식자재',30,180,50000],['유통','생활용품',60,300,50000],['택배','소화물',60,360,50000],['건설','철근',120,480,80000],['제조','산업 원자재',180,720,80000],['자동차','완성차',240,720,90000],['전자','전자부품',60,480,75000],['에너지','연료',180,720,100000],['의료','의약품',60,360,90000],['환경','재활용품',60,480,60000],['중공업','산업기계',360,1440,100000],['중공업','대형 중장비',720,2880,150000],['이사','가구',120,480,70000],['식품','냉동식품',120,600,90000]]
-function newOffer(l){
+function newOffer(l,t){
  const [field,name,min,max,rate]=catalog[Math.floor(Math.random()*catalog.length)]
  const minutes=min+Math.floor(Math.random()*((max-min)/10+1))*10
  const total=Math.round(minutes*rate/60/100)*100
- return {id:++l.seq,field,name,minutes,total,profit:Math.round(total/5)}
+ return {id:++l.seq,field,name,minutes,total,profit:Math.round(total/5),expires:t+randomMinutes(60,360)*MINUTE}
 }
 function logisticsTick(){
  if(!world.value)return
@@ -31,20 +35,24 @@ function logisticsTick(){
  let changed=false
  if(!w.logistics){w.logistics={balance:0,offers:[],active:[],seq:0,nextOffer:t};changed=true}
  const l=w.logistics
+ if(!Number.isFinite(l.lifetimeProfit)){l.lifetimeProfit=Math.max(0,l.balance);changed=true}
  const done=l.active.filter(m=>m.end<=t)
- if(done.length){l.balance+=done.reduce((sum,m)=>sum+m.profit,0);l.active=l.active.filter(m=>m.end>t);changed=true}
- if(!l.offers.length){for(let i=0;i<10;i++)l.offers.push(newOffer(l));l.nextOffer=t+10*MINUTE;changed=true}
- if(t>=l.nextOffer){const count=Math.min(20-l.offers.length,Math.floor((t-l.nextOffer)/(10*MINUTE))+1);for(let i=0;i<count;i++)l.offers.push(newOffer(l));l.nextOffer=t+10*MINUTE;changed=true}
+ if(done.length){const earned=done.reduce((sum,m)=>sum+m.profit,0);l.balance+=earned;l.lifetimeProfit+=earned;l.active=l.active.filter(m=>m.end>t);changed=true}
+ for(const m of l.offers){if(!Number.isFinite(m.expires)){m.expires=t+randomMinutes(60,360)*MINUTE;changed=true}}
+ const valid=l.offers.filter(m=>m.expires>t)
+ if(valid.length!==l.offers.length){l.offers=valid;changed=true}
+ if(l.seq===0){for(let i=0;i<10;i++)l.offers.push(newOffer(l,t));l.nextOffer=t+randomMinutes(10,30)*MINUTE;changed=true}
+ if(t>=l.nextOffer&&l.offers.length<20){l.offers.push(newOffer(l,t));l.nextOffer=t+randomMinutes(10,30)*MINUTE;changed=true}
  if(changed)persist(w)
 }
 function confirmAccept(m){
- if(active.value.length>=100)return
+ if(active.value.length>=missionLimit.value)return
  if(confirm(m.name+' 운송\n운송시간: '+duration(m.minutes*MINUTE)+'\n위탁 수익: '+money(m.profit)+'\n수락하시겠습니까?'))accept(m.id)
 }
 function accept(id){
  now.value=Date.now();logisticsTick()
  const l=world.value?.logistics
- if(!l||l.active.length>=100)return
+ if(!l||l.active.length>=missionLimit.value)return
  const i=l.offers.findIndex(m=>m.id===id)
  if(i<0)return
  const [m]=l.offers.splice(i,1),start=gameTime.value
@@ -121,6 +129,7 @@ onUnmounted(()=>clearInterval(timer))
 <template>
 <div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div v-if="worldClock.rate > 1" class="clock-row world-row"><span>세계시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong><span class="clock-rate">×{{worldClock.rate}}</span></div><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(now).replaceAll("-", ".")}}</strong></div></div></header><main>
   <div class="funds-row"><span>자금</span><strong>{{balance.toLocaleString('ko-KR')}}원</strong></div>
+  <div class="company-level"><span>회사 레벨 <strong>Lv.{{companyLevel}}</strong></span><span v-if="companyLevel<20">다음 레벨까지 {{money(companyLevel*1000000-lifetimeProfit)}}</span><span v-else>최고 레벨</span></div>
   <div class="logistics-tabs" role="group" aria-label="물류 메뉴">
     <button v-for="tab in tabs" :key="tab.id" type="button" :class="{selected:selected===tab.id}" :aria-pressed="selected===tab.id" @click="selected=tab.id">{{tab.label}}</button>
   </div>
@@ -128,12 +137,12 @@ onUnmounted(()=>clearInterval(timer))
     <div class="sort-buttons" role="group" aria-label="임무 정렬">
       <button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button>
     </div>
-    <span class="mission-count">진행 {{active.length}} / 100</span>
+    <span class="mission-count">진행 {{active.length}} / {{missionLimit}}</span>
   </div>
   <section class="logistics-content" :aria-label="tabs.find(tab=>tab.id===selected).label">
     <template v-if="selected==='new'||selected==='active'">
       <article v-for="m in sortedMissions" :key="m.id" class="mission">
-        <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(m.profit)}}</strong></div></div><button v-if="selected==='new'" class="accept" :disabled="active.length>=100" @click="confirmAccept(m)">수락</button></div>
+        <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span v-if="selected==='new'" class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(m.profit)}}</strong></div></div><button v-if="selected==='new'" class="accept" :disabled="active.length>=missionLimit" @click="confirmAccept(m)">수락</button></div>
         <template v-if="selected==='active'">
           <div class="mission-line"><span>위탁 운송 중</span><span>{{duration(m.end-gameTime)}} 남음 · {{Math.floor(progress(m))}}%</span></div>
           <progress :value="progress(m)" max="100"></progress>
@@ -225,4 +234,8 @@ onUnmounted(()=>clearInterval(timer))
 .board .sort-buttons button{border:1px solid #36465a;border-radius:4px;background:transparent;color:#aab8ca;padding:5px 10px;min-height:30px;font:12px system-ui;cursor:pointer;white-space:nowrap}
 .board .sort-buttons button.chosen{border-color:#d9bd83;color:#f2e3c2;background:#293345}
 .board .mission-toolbar .mission-count{white-space:nowrap;color:#aab8ca}
+
+.board .company-level{display:flex;justify-content:space-between;align-items:center;gap:8px;flex:0 0 auto;font-size:12px;color:#aab8ca}
+.board .company-level strong{color:#d9bd83}
+.board .offer-expiry{margin-left:auto;flex:none;font-size:10px;color:#aab8ca;white-space:nowrap}
 </style>
