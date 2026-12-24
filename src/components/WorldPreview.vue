@@ -2,30 +2,41 @@
 import {ref,computed,onMounted,onUnmounted} from 'vue'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
 const now=ref(Date.now()),world=ref(null)
-const tabs=[{id:'new',label:'신규임무',empty:'신규 임무 없음'},{id:'active',label:'진행중임무',empty:'진행 중인 임무 없음'},{id:'fleet',label:'보유차량',empty:'보유 차량 없음'},{id:'shop',label:'차량구입',empty:'판매 차량 없음'}]
-const selected=ref('new')
 const balance=computed(()=>world.value?.logistics?.balance??0)
 const offers=computed(()=>world.value?.logistics?.offers??[])
 const active=computed(()=>world.value?.logistics?.active??[])
 const sortKey=ref('time'),sortAsc=ref(true)
-const sortOptions=[{id:'time',label:'시간'},{id:'field',label:'분야'},{id:'profit',label:'수익'}]
+const sortOptions=computed(()=>[{id:'time',label:'시간'},{id:'field',label:'분야'},...(companyLevel.value<20?[{id:'profit',label:'보상'}]:[])])
 function changeSort(key){if(sortKey.value===key)sortAsc.value=!sortAsc.value;else{sortKey.value=key;sortAsc.value=key!=='profit'}}
 const sortedMissions=computed(()=>{
- const running=selected.value==='active'
- return [...(running?active.value:offers.value)].sort((a,b)=>{
-  const diff=sortKey.value==='field'?a.field.localeCompare(b.field,'ko'):sortKey.value==='profit'?a.profit-b.profit:running?a.end-b.end:a.minutes-b.minutes
+ return [...offers.value].sort((a,b)=>{
+  const diff=sortKey.value==='field'?a.field.localeCompare(b.field,'ko'):sortKey.value==='profit'?a.profit-b.profit:a.minutes-b.minutes
   return diff*(sortAsc.value?1:-1)||a.id-b.id
  })
 })
-const lifetimeProfit=computed(()=>world.value?.logistics?.lifetimeProfit??0)
-const companyLevel=computed(()=>Math.min(20,1+Math.floor(lifetimeProfit.value/1000000)))
+const companyLevel=computed(()=>world.value?.logistics?.level??1)
+const transportMinutes=computed(()=>world.value?.logistics?.transportMinutes??0)
+const requiredMinutes=computed(()=>500*companyLevel.value**2*60)
+const upgradeCost=computed(()=>10000000*2**(companyLevel.value-1))
+const pendingReward=computed(()=>active.value.reduce((sum,m)=>sum+m.profit,0))
+const canUpgrade=computed(()=>companyLevel.value<20&&balance.value>=upgradeCost.value&&transportMinutes.value>=requiredMinutes.value)
+function upgrade(){
+ now.value=Date.now();logisticsTick()
+ if(!canUpgrade.value)return
+ const l=world.value.logistics
+ l.balance-=upgradeCost.value;l.level++
+ if(l.level===20){l.balance=0;sortKey.value='time';sortAsc.value=true}
+ persist(world.value)
+}
+function hours(m){return (m/60).toLocaleString('ko-KR',{maximumFractionDigits:1})+'시간'}
 const missionLimit=computed(()=>companyLevel.value*5)
 function randomMinutes(min,max){return min+Math.floor(Math.random()*(max-min+1))}
 const catalog=[
  ['농업','농산물',120,480,60000],['축산','사료',120,480,65000],['수산','냉동수산물',120,600,90000],['식품','식자재',30,180,50000],['유통','생활용품',60,300,50000],['택배','소화물',60,360,50000],['건설','철근',120,480,80000],['제조','산업 원자재',180,720,80000],['자동차','완성차',240,720,90000],['전자','전자부품',60,480,75000],['에너지','연료',180,720,100000],['의료','의약품',60,360,90000],['환경','재활용품',60,480,60000],['중공업','산업기계',360,1440,100000],['중공업','대형 중장비',720,2880,150000],['이사','가구',120,480,70000],['식품','냉동식품',120,600,90000]]
 function newOffer(l,t){
  const [field,name,min,max,rate]=catalog[Math.floor(Math.random()*catalog.length)]
- const minutes=min+Math.floor(Math.random()*((max-min)/10+1))*10
+ const rarity=Math.random()
+ const minutes=rarity<0.001?randomMinutes(31*144,90*144)*10:rarity<0.02?randomMinutes(8*144,30*144)*10:rarity<0.10?randomMinutes(3*144,7*144)*10:min+Math.floor(Math.random()*((max-min)/10+1))*10
  const total=Math.round(minutes*rate/60/100)*100
  return {id:++l.seq,field,name,minutes,total,profit:Math.round(total/5),expires:t+randomMinutes(60,360)*MINUTE}
 }
@@ -35,9 +46,10 @@ function logisticsTick(){
  let changed=false
  if(!w.logistics){w.logistics={balance:0,offers:[],active:[],seq:0,nextOffer:t};changed=true}
  const l=w.logistics
- if(!Number.isFinite(l.lifetimeProfit)){l.lifetimeProfit=Math.max(0,l.balance);changed=true}
+ if(!Number.isInteger(l.level)){l.level=1;changed=true}
+ if(!Number.isFinite(l.transportMinutes)){l.transportMinutes=0;changed=true}
  const done=l.active.filter(m=>m.end<=t)
- if(done.length){const earned=done.reduce((sum,m)=>sum+m.profit,0);l.balance+=earned;l.lifetimeProfit+=earned;l.active=l.active.filter(m=>m.end>t);changed=true}
+ if(done.length){if(l.level<20)l.balance+=done.reduce((sum,m)=>sum+m.profit,0);l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>t);changed=true}
  for(const m of l.offers){if(!Number.isFinite(m.expires)){m.expires=t+randomMinutes(60,360)*MINUTE;changed=true}}
  const valid=l.offers.filter(m=>m.expires>t)
  if(valid.length!==l.offers.length){l.offers=valid;changed=true}
@@ -47,7 +59,7 @@ function logisticsTick(){
 }
 function confirmAccept(m){
  if(active.value.length>=missionLimit.value)return
- if(confirm(m.name+' 운송\n운송시간: '+duration(m.minutes*MINUTE)+'\n위탁 수익: '+money(m.profit)+'\n수락하시겠습니까?'))accept(m.id)
+ if(confirm(m.name+' 운송\n운송시간: '+duration(m.minutes*MINUTE)+(companyLevel.value<20?'\n보상: '+money(m.profit):'')+'\n수락하시겠습니까?'))accept(m.id)
 }
 function accept(id){
  now.value=Date.now();logisticsTick()
@@ -128,31 +140,31 @@ onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
 <div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div v-if="worldClock.rate > 1" class="clock-row world-row"><span>세계시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong><span class="clock-rate">×{{worldClock.rate}}</span></div><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(now).replaceAll("-", ".")}}</strong></div></div></header><main>
-  <div class="funds-row"><span>자금</span><strong>{{balance.toLocaleString('ko-KR')}}원</strong></div>
-  <div class="company-level"><span>회사 레벨 <strong>Lv.{{companyLevel}}</strong></span><span v-if="companyLevel<20">다음 레벨까지 {{money(companyLevel*1000000-lifetimeProfit)}}</span><span v-else>최고 레벨</span></div>
-  <div class="logistics-tabs" role="group" aria-label="물류 메뉴">
-    <button v-for="tab in tabs" :key="tab.id" type="button" :class="{selected:selected===tab.id}" :aria-pressed="selected===tab.id" @click="selected=tab.id">{{tab.label}}</button>
-  </div>
-  <div v-if="selected==='new'||selected==='active'" class="mission-toolbar">
-    <div class="sort-buttons" role="group" aria-label="임무 정렬">
-      <button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button>
-    </div>
-    <span class="mission-count">진행 {{active.length}} / {{missionLimit}}</span>
-  </div>
-  <section class="logistics-content" :aria-label="tabs.find(tab=>tab.id===selected).label">
-    <template v-if="selected==='new'||selected==='active'">
-      <article v-for="m in sortedMissions" :key="m.id" class="mission" :class="{'mission-active':selected==='active'}">
-        <div v-if="selected==='new'" class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span v-if="selected==='new'" class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(m.profit)}}</strong></div></div><button v-if="selected==='new'" class="accept" :disabled="active.length>=missionLimit" @click="confirmAccept(m)">수락</button></div>
-        <template v-if="selected==='active'">
-          <div class="active-heading"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="active-status">위탁 운송 중</span></div>
-          <div class="active-details"><span>남은 시간 <strong>{{duration(m.end-gameTime)}}</strong></span><strong class="profit">{{money(m.profit)}}</strong></div>
-          <div class="active-progress"><progress :value="progress(m)" max="100" aria-label="운송 진행률"></progress><span>{{Math.floor(progress(m))}}%</span></div>
-          <div class="active-footer"><span>총 {{duration(m.minutes*MINUTE)}}</span><span>완료 {{fmt(m.end).replaceAll('-', '.')}}</span></div>
-        </template>
-      </article>
-      <p v-if="!(selected==='new'?offers:active).length">{{tabs.find(tab=>tab.id===selected).empty}}</p>
+  <div class="idle-header">
+    <div class="funds-row"><span>{{companyLevel<20?'보유 자금':'누적 운송시간'}}</span><strong>{{companyLevel<20?money(balance):hours(transportMinutes)}}</strong></div>
+    <div class="company-level"><strong>회사 Lv.{{companyLevel}}</strong><span v-if="companyLevel<20">정산 예정 +{{money(pendingReward)}}</span><span v-else>최고 레벨</span></div>
+    <template v-if="companyLevel<20">
+      <div class="upgrade-line"><span>누적 운송시간</span><span>{{hours(transportMinutes)}} / {{hours(requiredMinutes)}}</span></div>
+      <progress :value="Math.min(transportMinutes,requiredMinutes)" :max="requiredMinutes" aria-label="운송시간 조건"></progress>
+      <div class="upgrade-line"><span>승급 자금</span><span>{{money(balance)}} / {{money(upgradeCost)}}</span></div>
+      <progress :value="Math.min(balance,upgradeCost)" :max="upgradeCost" aria-label="승급 자금 조건"></progress>
+      <button class="upgrade-button" :disabled="!canUpgrade" @click="upgrade">회사 승급 · 임무 한도 +5</button>
     </template>
-    <p v-else>{{tabs.find(tab=>tab.id===selected).empty}}</p>
+  </div>
+  <section class="logistics-content" aria-label="임무 목록">
+    <div class="mission-toolbar"><strong>진행 중 임무</strong><span class="mission-count">{{active.length}} / {{missionLimit}}</span></div>
+    <article v-for="m in [...active].sort((a,b)=>a.end-b.end)" :key="m.id" class="mission mission-active">
+      <div class="active-heading"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span v-if="companyLevel<20" class="profit active-status">{{money(m.profit)}}</span></div>
+      <div class="active-progress"><progress :value="progress(m)" max="100" aria-label="운송 진행률"></progress><span>{{Math.floor(progress(m))}}%</span></div>
+      <div class="active-footer"><span>{{duration(m.end-gameTime)}} 남음</span><span>완료 {{fmt(m.end).replaceAll('-', '.')}}</span></div>
+    </article>
+    <p v-if="!active.length" class="idle-empty">진행 중인 임무 없음</p>
+    <div class="mission-toolbar"><strong>신규 임무</strong><span class="mission-count">수락 가능 {{Math.max(0,missionLimit-active.length)}}건</span></div>
+    <div class="sort-buttons" role="group" aria-label="신규 임무 정렬"><button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button></div>
+    <article v-for="m in sortedMissions" :key="m.id" class="mission">
+      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(m.profit)}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit" @click="confirmAccept(m)">수락</button></div>
+    </article>
+    <p v-if="!offers.length" class="idle-empty">신규 임무 없음</p>
   </section>
 </main><footer><button class="reset" @click="reset">전체 초기화</button></footer></div>
 </template>
@@ -253,4 +265,15 @@ onUnmounted(()=>clearInterval(timer))
 .active-progress progress::-moz-progress-bar{background:#83c9a2;border-radius:5px}
 .active-progress>span{width:34px;text-align:right;font-size:11px;color:#83c9a2}
 .active-footer{font-size:10px}
+
+.board .idle-header{display:flex;flex-direction:column;gap:5px;flex:0 0 auto;min-width:0}
+.board .idle-header .funds-row{padding:0 0 5px}
+.board .upgrade-line{display:flex;justify-content:space-between;gap:4px;font-size:11px;color:#aab8ca;font-variant-numeric:tabular-nums}
+.board .idle-header progress{width:100%;height:5px;accent-color:#d9bd83}
+.board .upgrade-button{background:#d9bd83;color:#18202b;border:0;border-radius:4px;padding:6px;font-size:12px;cursor:pointer}
+.board .upgrade-button:disabled{background:#293345;color:#aab8ca;cursor:default}
+.board .logistics-content>.mission-toolbar{padding:6px 0;flex-shrink:0}
+.board .logistics-content>.sort-buttons{flex-shrink:0}
+.board .logistics-content>p.idle-empty{padding:12px 0}
+.board .active-status.profit{color:#83c9a2}
 </style>
