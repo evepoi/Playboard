@@ -85,7 +85,7 @@ onMounted(()=>{try{const s=JSON.parse(localStorage.getItem(KEY)||'null');world.v
 onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
-<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><small>{{ fmt(now).slice(0,10).replaceAll('-','.') }}</small><strong>{{ fmt(now).slice(-5) }}</strong></div></header><main><div v-if="worldClock.rate > 1" class="world-clock-display"><small>세계 시간 <span class="speed-tag">×{{worldClock.rate}}</span></small><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div>
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row world-row"><span>세계시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong><span class="clock-rate">×{{worldClock.rate}}</span></div><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(now).replaceAll("-", ".")}}</strong></div></div></header><main>
 <div class="mode-tabs"><button :class="{selected:view==='estate'}" @click="view='estate'">부동산</button><button :class="{selected:view==='project'}" @click="view='project'">프로젝트</button></div>
 <div v-show="view==='estate'" v-if="worldId"><RealEstate :world-id="worldId" :time="gameTime" /></div>
 <template v-if="view==='project'">
@@ -168,4 +168,14 @@ details[open] .chevron{transform:rotate(180deg)}
 .board details:not([open]) .active-task-summary{display:grid!important;grid-template-columns:minmax(0,1fr);gap:5px;margin:4px 0 0;padding-top:8px;border-top:1px solid #36465a;color:#dbe5f0}.active-task-title{display:flex;justify-content:space-between;gap:8px;align-items:center}.active-task-title span{overflow-wrap:anywhere}.active-task-title small{margin:0;color:#79a9ad}.board .active-task-summary progress::-webkit-progress-value{background:#79a9ad}.board .active-task-summary progress::-moz-progress-bar{background:#79a9ad}
 .board .live-meter{display:block;position:relative;width:100%;height:7px;min-height:7px;background:#303d50;border-radius:4px;overflow:hidden;box-sizing:border-box}.board .live-meter>span{display:block;height:100%;background:#e8cf9b;border-radius:4px;transition:width 1s linear}.board .task-meter .live-meter{flex:1;min-width:0;width:auto}.board .task-meter .live-meter>span,.board .active-task-summary .live-meter>span{background:#79a9ad}
 .mode-tabs{display:flex;gap:8px}.mode-tabs button{flex:1;font-weight:600}.mode-tabs button.selected{background:#d9bd83;color:#18202b;border-color:#d9bd83}
+
+.board header.game-head{padding:calc(7px + env(safe-area-inset-top)) 12px 7px;gap:8px}
+.board .game-clock{display:grid;gap:3px;line-height:1.35;text-align:left;flex:none}
+.board .clock-row{display:grid;grid-template-columns:auto auto 30px;align-items:baseline;column-gap:5px;white-space:nowrap;font-size:12px}
+.board .clock-row strong{font-size:13px;font-weight:600;color:inherit}
+.board .world-row{color:#f2e3c2}
+.board .standard-row{color:#aab8ca}
+.board .clock-rate{font-size:11px;text-align:right;color:#e8cf9b}
+@media(max-width:400px){.board .game-brand{gap:3px}.board .game-brand strong{font-size:12px;letter-spacing:0}.board .game-logo{width:22px;height:22px}.board .game-logo svg{width:21px;height:21px}.board header.game-head{padding-left:8px;padding-right:8px;gap:4px}.board .clock-row{column-gap:3px;font-size:11px;grid-template-columns:auto auto 25px}.board .clock-row strong{font-size:12px}}
+@media(max-width:340px){.board .game-brand strong{display:none}}
 </style>
