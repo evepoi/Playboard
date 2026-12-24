@@ -1,6 +1,7 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted} from 'vue'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
+const MAX_EARNED=5505013000000
 const now=ref(Date.now()),world=ref(null)
 const balance=computed(()=>world.value?.logistics?.balance??0)
 const offers=computed(()=>world.value?.logistics?.offers??[])
@@ -10,16 +11,26 @@ const sortOptions=computed(()=>[{id:'time',label:'시간'},{id:'field',label:'�
 function changeSort(key){if(sortKey.value===key)sortAsc.value=!sortAsc.value;else{sortKey.value=key;sortAsc.value=key!=='profit'}}
 const sortedMissions=computed(()=>{
  return [...offers.value].sort((a,b)=>{
-  const diff=sortKey.value==='field'?a.field.localeCompare(b.field,'ko'):sortKey.value==='profit'?a.profit-b.profit:a.minutes-b.minutes
+  const diff=sortKey.value==='field'?a.field.localeCompare(b.field,'ko'):sortKey.value==='profit'?reward(a)-reward(b):a.minutes-b.minutes
   return diff*(sortAsc.value?1:-1)||a.id-b.id
  })
 })
 const companyLevel=computed(()=>world.value?.logistics?.level??1)
-const transportMinutes=computed(()=>world.value?.logistics?.transportMinutes??0)
+const transportMinutes=computed(()=>(world.value?.logistics?.transportMinutes??0)+active.value.reduce((sum,m)=>sum+Math.max(0,Math.min(m.end,gameTime.value)-m.start)/MINUTE,0))
+const rewardRate=computed(()=>world.value?.logistics?.rewardRate??20)
+const earned=computed(()=>world.value?.logistics?.earned??0)
+const rewardCost=computed(()=>100000*2**Math.floor((rewardRate.value-20)/10))
+function reward(m){return Math.round(m.total*rewardRate.value/100)}
+function upgradeReward(){
+ now.value=Date.now();logisticsTick()
+ const l=world.value?.logistics
+ if(!l||l.level>=20||l.rewardRate>=200||l.balance<rewardCost.value)return
+ l.balance-=rewardCost.value;l.rewardRate++;persist(world.value)
+}
 const requiredMinutes=computed(()=>500*companyLevel.value**2*60)
 const upgradeCost=computed(()=>10000000*2**(companyLevel.value-1))
-const pendingReward=computed(()=>active.value.reduce((sum,m)=>sum+m.profit,0))
-const canUpgrade=computed(()=>companyLevel.value<20&&balance.value>=upgradeCost.value&&transportMinutes.value>=requiredMinutes.value)
+const pendingReward=computed(()=>Math.min(Math.max(0,MAX_EARNED-earned.value),active.value.reduce((sum,m)=>sum+reward(m),0)))
+const canUpgrade=computed(()=>companyLevel.value<20&&balance.value>=upgradeCost.value&&transportMinutes.value>=requiredMinutes.value&&(companyLevel.value!==19||rewardRate.value===200))
 function upgrade(){
  now.value=Date.now();logisticsTick()
  if(!canUpgrade.value)return
@@ -28,7 +39,7 @@ function upgrade(){
  if(l.level===20){l.balance=0;sortKey.value='time';sortAsc.value=true}
  persist(world.value)
 }
-function hours(m){return (m/60).toLocaleString('ko-KR',{maximumFractionDigits:1})+'시간'}
+function hours(m){const s=Math.floor(m*60);return Math.floor(s/3600).toLocaleString('ko-KR')+'시간 '+String(Math.floor(s%3600/60)).padStart(2,'0')+'분 '+String(s%60).padStart(2,'0')+'초'}
 const missionLimit=computed(()=>companyLevel.value*5)
 function randomMinutes(min,max){return min+Math.floor(Math.random()*(max-min+1))}
 const catalog=[
@@ -48,8 +59,10 @@ function logisticsTick(){
  const l=w.logistics
  if(!Number.isInteger(l.level)){l.level=1;changed=true}
  if(!Number.isFinite(l.transportMinutes)){l.transportMinutes=0;changed=true}
+ if(!Number.isInteger(l.rewardRate)){l.rewardRate=l.level===20?200:20;changed=true}
+ if(!Number.isFinite(l.earned)){l.earned=l.level===20?MAX_EARNED:Math.min(MAX_EARNED,Math.max(0,l.balance)+10000000*(2**(l.level-1)-1));changed=true}
  const done=l.active.filter(m=>m.end<=t)
- if(done.length){if(l.level<20)l.balance+=done.reduce((sum,m)=>sum+m.profit,0);l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>t);changed=true}
+ if(done.length){if(l.level<20){const paid=Math.min(Math.max(0,MAX_EARNED-l.earned),done.reduce((sum,m)=>sum+reward(m),0));l.balance+=paid;l.earned+=paid;}l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>t);changed=true}
  for(const m of l.offers){if(!Number.isFinite(m.expires)){m.expires=t+randomMinutes(60,360)*MINUTE;changed=true}}
  const valid=l.offers.filter(m=>m.expires>t)
  if(valid.length!==l.offers.length){l.offers=valid;changed=true}
@@ -59,7 +72,7 @@ function logisticsTick(){
 }
 function confirmAccept(m){
  if(active.value.length>=missionLimit.value)return
- if(confirm(m.name+' 운송\n운송시간: '+duration(m.minutes*MINUTE)+(companyLevel.value<20?'\n보상: '+money(m.profit):'')+'\n수락하시겠습니까?'))accept(m.id)
+ if(confirm(m.name+' 운송\n운송시간: '+duration(m.minutes*MINUTE)+(companyLevel.value<20?'\n보상: '+money(reward(m)):'')+'\n수락하시겠습니까?'))accept(m.id)
 }
 function accept(id){
  now.value=Date.now();logisticsTick()
@@ -149,12 +162,18 @@ onUnmounted(()=>clearInterval(timer))
       <div class="upgrade-line"><span>승급 자금</span><span>{{money(balance)}} / {{money(upgradeCost)}}</span></div>
       <progress :value="Math.min(balance,upgradeCost)" :max="upgradeCost" aria-label="승급 자금 조건"></progress>
       <button class="upgrade-button" :disabled="!canUpgrade" @click="upgrade">회사 승급 · 임무 한도 +5</button>
+      <div v-if="companyLevel===19&&rewardRate<200" class="upgrade-line">최종 승급 조건: 수익 강화 200%</div>
+      <div class="upgrade-line"><span>누적 수익</span><span>{{money(earned)}} / {{money(MAX_EARNED)}}</span></div>
+      <progress :value="earned" :max="MAX_EARNED" aria-label="누적 수익 한도"></progress>
+      <div class="upgrade-line"><span>기본 수익률 {{Math.min(rewardRate,100)}}%</span><span v-if="rewardRate>=100">추가 보상 {{rewardRate-100}}%</span></div>
+      <button v-if="rewardRate<200" class="upgrade-button" :disabled="balance<rewardCost" @click="upgradeReward">{{rewardRate<100?'기본 수익':'추가 보상'}} +1% · {{money(rewardCost)}}</button>
+      <div v-else class="upgrade-line">수익 강화 완료 · 총 200%</div>
     </template>
   </div>
   <section class="logistics-content" aria-label="임무 목록">
     <div class="mission-toolbar"><strong>진행 중 임무</strong><span class="mission-count">{{active.length}} / {{missionLimit}}</span></div>
     <article v-for="m in [...active].sort((a,b)=>a.end-b.end)" :key="m.id" class="mission mission-active">
-      <div class="active-heading"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span v-if="companyLevel<20" class="profit active-status">{{money(m.profit)}}</span></div>
+      <div class="active-heading"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span v-if="companyLevel<20" class="profit active-status">{{money(reward(m))}}</span></div>
       <div class="active-progress"><progress :value="progress(m)" max="100" aria-label="운송 진행률"></progress><span>{{Math.floor(progress(m))}}%</span></div>
       <div class="active-footer"><span>{{duration(m.end-gameTime)}} 남음</span><span>완료 {{fmt(m.end).replaceAll('-', '.')}}</span></div>
     </article>
@@ -162,7 +181,7 @@ onUnmounted(()=>clearInterval(timer))
     <div class="mission-toolbar"><strong>신규 임무</strong><span class="mission-count">수락 가능 {{Math.max(0,missionLimit-active.length)}}건</span></div>
     <div class="sort-buttons" role="group" aria-label="신규 임무 정렬"><button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button></div>
     <article v-for="m in sortedMissions" :key="m.id" class="mission">
-      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(m.profit)}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit" @click="confirmAccept(m)">수락</button></div>
+      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(reward(m))}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit" @click="confirmAccept(m)">수락</button></div>
     </article>
     <p v-if="!offers.length" class="idle-empty">신규 임무 없음</p>
   </section>
