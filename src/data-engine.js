@@ -356,3 +356,13 @@ export function mutateRecord(scope,engine,key,mutator){
   })
  })
 }
+
+// Remove retired gameplay records without touching personal or system data.
+export function purgeRetiredContent(){
+ return transaction('readwrite',store=>{
+  for(const engine of ['realEstate','project']){
+   const prefix='play:'+engine+':'
+   store.delete(IDBKeyRange.bound(prefix,prefix.slice(0,-1)+';',false,true))
+  }
+ })
+}
