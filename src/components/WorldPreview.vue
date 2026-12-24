@@ -4,7 +4,43 @@ const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
 const now=ref(Date.now()),world=ref(null)
 const tabs=[{id:'new',label:'신규임무',empty:'신규 임무 없음'},{id:'active',label:'진행중임무',empty:'진행 중인 임무 없음'},{id:'fleet',label:'보유차량',empty:'보유 차량 없음'},{id:'shop',label:'차량구입',empty:'판매 차량 없음'}]
 const selected=ref('new')
-const balance=ref(0)
+const balance=computed(()=>world.value?.logistics?.balance??0)
+const offers=computed(()=>world.value?.logistics?.offers??[])
+const active=computed(()=>world.value?.logistics?.active??[])
+const catalog=[
+ ['농업','농산물',120,480,60000],['축산','사료',120,480,65000],['수산','냉동수산물',120,600,90000],['식품','식자재',30,180,50000],['유통','생활용품',60,300,50000],['택배','소화물',60,360,50000],['건설','철근',120,480,80000],['제조','산업 원자재',180,720,80000],['자동차','완성차',240,720,90000],['전자','전자부품',60,480,75000],['에너지','연료',180,720,100000],['의료','의약품',60,360,90000],['환경','재활용품',60,480,60000],['중공업','산업기계',360,1440,100000],['중공업','대형 중장비',720,2880,150000],['이사','가구',120,480,70000],['식품','냉동식품',120,600,90000]]
+function newOffer(l){
+ const [field,name,min,max,rate]=catalog[Math.floor(Math.random()*catalog.length)]
+ const minutes=min+Math.floor(Math.random()*((max-min)/10+1))*10
+ const total=Math.round(minutes*rate/60/100)*100
+ return {id:++l.seq,field,name,minutes,total,profit:Math.round(total/5)}
+}
+function logisticsTick(){
+ if(!world.value)return
+ const w=world.value,t=gameTime.value
+ let changed=false
+ if(!w.logistics){w.logistics={balance:0,offers:[],active:[],seq:0,nextOffer:t};changed=true}
+ const l=w.logistics
+ const done=l.active.filter(m=>m.end<=t)
+ if(done.length){l.balance+=done.reduce((sum,m)=>sum+m.profit,0);l.active=l.active.filter(m=>m.end>t);changed=true}
+ if(!l.offers.length){for(let i=0;i<10;i++)l.offers.push(newOffer(l));l.nextOffer=t+10*MINUTE;changed=true}
+ if(t>=l.nextOffer){const count=Math.min(20-l.offers.length,Math.floor((t-l.nextOffer)/(10*MINUTE))+1);for(let i=0;i<count;i++)l.offers.push(newOffer(l));l.nextOffer=t+10*MINUTE;changed=true}
+ if(changed)persist(w)
+}
+function accept(id){
+ now.value=Date.now();logisticsTick()
+ const l=world.value?.logistics
+ if(!l||l.active.length>=100)return
+ const i=l.offers.findIndex(m=>m.id===id)
+ if(i<0)return
+ const [m]=l.offers.splice(i,1),start=gameTime.value
+ l.active.push({...m,start,end:start+m.minutes*MINUTE})
+ persist(world.value)
+}
+function duration(ms){const m=Math.max(0,Math.ceil(ms/MINUTE));return (Math.floor(m/60)?Math.floor(m/60)+'시간 ':'')+(m%60)+'분'}
+function money(n){return n.toLocaleString('ko-KR')+'원'}
+function progress(m){return Math.max(0,Math.min(100,(gameTime.value-m.start)/(m.end-m.start)*100))}
+
 const KST_OFFSET=9*60*MINUTE
 function yearsAgo(t, years=10){
  const z=new Date(t+KST_OFFSET), month=z.getUTCMonth(), day=z.getUTCDate(), year=z.getUTCFullYear()-years
@@ -54,7 +90,7 @@ const worldClock=computed(()=>{
 const gameTime=computed(()=>worldClock.value.time)
 function fresh(){const t=Date.now();return {startedAt:yearsAgo(t,30),realStart:t,clockAnchor:{real:t,game:yearsAgo(t,30)}}}
 function persist(w){localStorage.setItem(KEY,JSON.stringify(w))}
-function reset(){if(!confirm('새 세계를 시작할까요?'))return;const w=fresh();persist(w);world.value=w}
+function reset(){if(!confirm('새 세계를 시작할까요?'))return;const w=fresh();persist(w);world.value=w;now.value=Date.now();logisticsTick()}
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
 let timer
 onMounted(()=>{try{
@@ -65,7 +101,7 @@ onMounted(()=>{try{
  localStorage.removeItem(oldKey)
  localStorage.removeItem(oldKey+'-sample-20261223')
 }catch(e){console.error(e);if(!world.value)world.value=fresh()}
-timer=setInterval(()=>now.value=Date.now(),1000)})
+logisticsTick();timer=setInterval(()=>{now.value=Date.now();logisticsTick()},1000)})
 onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
@@ -75,7 +111,23 @@ onUnmounted(()=>clearInterval(timer))
     <button v-for="tab in tabs" :key="tab.id" type="button" :class="{selected:selected===tab.id}" :aria-pressed="selected===tab.id" @click="selected=tab.id">{{tab.label}}</button>
   </div>
   <section class="logistics-content" :aria-label="tabs.find(tab=>tab.id===selected).label">
-    <p>{{tabs.find(tab=>tab.id===selected).empty}}</p>
+    <template v-if="selected==='new'||selected==='active'">
+      <div class="mission-count">진행 {{active.length}} / 100</div>
+      <article v-for="m in (selected==='new'?offers:active)" :key="m.id" class="mission">
+        <small>{{m.field}}</small><strong>{{m.name}} 운송</strong>
+        <div class="mission-line"><span>운송시간</span><span>{{duration(m.minutes*MINUTE)}}</span></div>
+        <div class="mission-line"><span>운송대금</span><span>{{money(m.total)}}</span></div>
+        <div class="mission-line"><span>위탁 수익 (20%)</span><strong class="profit">{{money(m.profit)}}</strong></div>
+        <button v-if="selected==='new'" class="accept" :disabled="active.length>=100" @click="accept(m.id)">수락</button>
+        <template v-else>
+          <div class="mission-line"><span>위탁 운송 중</span><span>{{duration(m.end-gameTime)}} 남음 · {{Math.floor(progress(m))}}%</span></div>
+          <progress :value="progress(m)" max="100"></progress>
+          <small>완료 예정 {{fmt(m.end).replaceAll('-', '.')}}</small>
+        </template>
+      </article>
+      <p v-if="!(selected==='new'?offers:active).length">{{tabs.find(tab=>tab.id===selected).empty}}</p>
+    </template>
+    <p v-else>{{tabs.find(tab=>tab.id===selected).empty}}</p>
   </section>
 </main><footer><button class="reset" @click="reset">전체 초기화</button></footer></div>
 </template>
@@ -106,4 +158,14 @@ onUnmounted(()=>clearInterval(timer))
 .logistics-tabs button.selected{background:#d9bd83;color:#18202b}
 .logistics-content{display:grid;place-items:center;min-height:250px;color:#aab8ca}
 .logistics-content p{margin:0;font-size:13px}
+.logistics-content{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px}
+.logistics-content>p{text-align:center;padding:60px 0}
+.mission-count{text-align:right;font-size:12px}
+.mission{display:flex;flex-direction:column;gap:6px;background:#192332;padding:12px;border-radius:6px;color:#e8edf5}
+.mission small,.mission-line span:first-child{color:#aab8ca}
+.mission-line{display:flex;justify-content:space-between;gap:8px}
+.profit{color:#83c9a2}
+.accept{align-self:flex-end;background:#d9bd83;color:#18202b;border:0;border-radius:4px;padding:8px 22px;cursor:pointer}
+.accept:disabled{opacity:.4;cursor:default}
+.mission progress{width:100%;accent-color:#83c9a2;height:8px}
 </style>
