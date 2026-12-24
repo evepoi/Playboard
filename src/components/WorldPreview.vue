@@ -7,6 +7,16 @@ const selected=ref('new')
 const balance=computed(()=>world.value?.logistics?.balance??0)
 const offers=computed(()=>world.value?.logistics?.offers??[])
 const active=computed(()=>world.value?.logistics?.active??[])
+const sortKey=ref('time'),sortAsc=ref(true)
+const sortOptions=[{id:'time',label:'시간'},{id:'field',label:'분야'},{id:'profit',label:'수익'}]
+function changeSort(key){if(sortKey.value===key)sortAsc.value=!sortAsc.value;else{sortKey.value=key;sortAsc.value=key!=='profit'}}
+const sortedMissions=computed(()=>{
+ const running=selected.value==='active'
+ return [...(running?active.value:offers.value)].sort((a,b)=>{
+  const diff=sortKey.value==='field'?a.field.localeCompare(b.field,'ko'):sortKey.value==='profit'?a.profit-b.profit:running?a.end-b.end:a.minutes-b.minutes
+  return diff*(sortAsc.value?1:-1)||a.id-b.id
+ })
+})
 const catalog=[
  ['농업','농산물',120,480,60000],['축산','사료',120,480,65000],['수산','냉동수산물',120,600,90000],['식품','식자재',30,180,50000],['유통','생활용품',60,300,50000],['택배','소화물',60,360,50000],['건설','철근',120,480,80000],['제조','산업 원자재',180,720,80000],['자동차','완성차',240,720,90000],['전자','전자부품',60,480,75000],['에너지','연료',180,720,100000],['의료','의약품',60,360,90000],['환경','재활용품',60,480,60000],['중공업','산업기계',360,1440,100000],['중공업','대형 중장비',720,2880,150000],['이사','가구',120,480,70000],['식품','냉동식품',120,600,90000]]
 function newOffer(l){
@@ -114,10 +124,15 @@ onUnmounted(()=>clearInterval(timer))
   <div class="logistics-tabs" role="group" aria-label="물류 메뉴">
     <button v-for="tab in tabs" :key="tab.id" type="button" :class="{selected:selected===tab.id}" :aria-pressed="selected===tab.id" @click="selected=tab.id">{{tab.label}}</button>
   </div>
+  <div v-if="selected==='new'||selected==='active'" class="mission-toolbar">
+    <div class="sort-buttons" role="group" aria-label="임무 정렬">
+      <button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button>
+    </div>
+    <span class="mission-count">진행 {{active.length}} / 100</span>
+  </div>
   <section class="logistics-content" :aria-label="tabs.find(tab=>tab.id===selected).label">
     <template v-if="selected==='new'||selected==='active'">
-      <div class="mission-count">진행 {{active.length}} / 100</div>
-      <article v-for="m in (selected==='new'?offers:active)" :key="m.id" class="mission">
+      <article v-for="m in sortedMissions" :key="m.id" class="mission">
         <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(m.profit)}}</strong></div></div><button v-if="selected==='new'" class="accept" :disabled="active.length>=100" @click="confirmAccept(m)">수락</button></div>
         <template v-if="selected==='active'">
           <div class="mission-line"><span>위탁 운송 중</span><span>{{duration(m.end-gameTime)}} 남음 · {{Math.floor(progress(m))}}%</span></div>
@@ -204,4 +219,10 @@ onUnmounted(()=>clearInterval(timer))
 .board .logistics-content>article.mission,.board .logistics-content>.mission-count,.board .logistics-content>p{flex:0 0 auto!important}
 .board .logistics-content>article.mission{min-height:58px!important}
 .board footer{flex-shrink:0}
+
+.board .mission-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 auto;margin:0;padding:0}
+.board .sort-buttons{display:flex;align-items:center;gap:4px}
+.board .sort-buttons button{border:1px solid #36465a;border-radius:4px;background:transparent;color:#aab8ca;padding:5px 10px;min-height:30px;font:12px system-ui;cursor:pointer;white-space:nowrap}
+.board .sort-buttons button.chosen{border-color:#d9bd83;color:#f2e3c2;background:#293345}
+.board .mission-toolbar .mission-count{white-space:nowrap;color:#aab8ca}
 </style>
