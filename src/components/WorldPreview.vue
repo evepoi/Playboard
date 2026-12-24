@@ -114,7 +114,7 @@ onUnmounted(()=>clearInterval(timer))
     <template v-if="selected==='new'||selected==='active'">
       <div class="mission-count">진행 {{active.length}} / 100</div>
       <article v-for="m in (selected==='new'?offers:active)" :key="m.id" class="mission">
-        <div class="mission-summary"><div class="mission-info"><div class="mission-title"><strong>{{m.name}} 운송</strong><small>{{m.field}}</small></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(m.profit)}}</strong></div></div><button v-if="selected==='new'" class="accept" :disabled="active.length>=100" @click="accept(m.id)">수락</button></div>
+        <div class="mission-summary"><div class="mission-info"><div class="mission-title"><strong>{{m.name}} 운송</strong><span class="field-tag" :data-field="m.field">{{m.field}}</span></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(m.profit)}}</strong></div></div><button v-if="selected==='new'" class="accept" :disabled="active.length>=100" @click="accept(m.id)">수락</button></div>
         <template v-if="selected==='active'">
           <div class="mission-line"><span>위탁 운송 중</span><span>{{duration(m.end-gameTime)}} 남음 · {{Math.floor(progress(m))}}%</span></div>
           <progress :value="progress(m)" max="100"></progress>
@@ -174,4 +174,18 @@ onUnmounted(()=>clearInterval(timer))
 .mission-summary .accept{align-self:center;flex:none;padding:7px 14px;min-height:34px}
 .logistics-content{gap:5px}
 .mission-line{font-size:12px}
+
+.board .logistics-content{display:flex!important;align-items:stretch!important;justify-content:flex-start!important;padding:0!important;margin:0!important;border:0!important;background:transparent!important;box-shadow:none!important}
+.board article.mission{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:center!important;box-sizing:border-box;width:100%;min-height:0!important;height:auto!important;margin:0!important;padding:8px 10px!important;border:0!important;box-shadow:none!important;background:#192332!important}
+.board .mission-summary{display:grid!important;grid-template-columns:minmax(0,1fr) auto;align-items:center!important;gap:10px;margin:0!important;padding:0!important}
+.board .mission-info{display:grid!important;grid-template-rows:auto auto;align-content:center!important;gap:4px;margin:0!important;padding:0!important;min-height:0!important}
+.board .mission-title,.board .mission-meta{display:flex!important;align-items:center!important;flex-wrap:nowrap;gap:8px;line-height:1.25;margin:0!important;padding:0!important;min-height:0!important}
+.board .mission-title>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0!important;line-height:1.3}
+.board .mission-meta>span,.board .mission-meta>strong{margin:0!important;line-height:1.3}
+.board .mission-summary .accept{align-self:center!important;justify-self:end;margin:0!important;min-height:34px!important;height:auto!important;line-height:1.2}
+.field-tag{flex:none;display:inline-flex;align-items:center;border-radius:4px;padding:2px 6px;font-size:10px;font-weight:600;line-height:1.2;background:#344358;color:#c5d5e9;white-space:nowrap}
+.field-tag[data-field="농업"],.field-tag[data-field="축산"],.field-tag[data-field="식품"]{background:#25453b;color:#a7dfb7}
+.field-tag[data-field="건설"],.field-tag[data-field="중공업"],.field-tag[data-field="에너지"]{background:#493c28;color:#efd19a}
+.field-tag[data-field="전자"],.field-tag[data-field="의료"],.field-tag[data-field="제조"]{background:#393653;color:#cfc5f4}
+.field-tag[data-field="수산"],.field-tag[data-field="유통"],.field-tag[data-field="택배"]{background:#253e55;color:#acd8f5}
 </style>
