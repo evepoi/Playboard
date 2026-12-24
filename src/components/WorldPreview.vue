@@ -27,6 +27,10 @@ function logisticsTick(){
  if(t>=l.nextOffer){const count=Math.min(20-l.offers.length,Math.floor((t-l.nextOffer)/(10*MINUTE))+1);for(let i=0;i<count;i++)l.offers.push(newOffer(l));l.nextOffer=t+10*MINUTE;changed=true}
  if(changed)persist(w)
 }
+function confirmAccept(m){
+ if(active.value.length>=100)return
+ if(confirm(m.name+' 운송\n운송시간: '+duration(m.minutes*MINUTE)+'\n위탁 수익: '+money(m.profit)+'\n수락하시겠습니까?'))accept(m.id)
+}
 function accept(id){
  now.value=Date.now();logisticsTick()
  const l=world.value?.logistics
@@ -114,7 +118,7 @@ onUnmounted(()=>clearInterval(timer))
     <template v-if="selected==='new'||selected==='active'">
       <div class="mission-count">진행 {{active.length}} / 100</div>
       <article v-for="m in (selected==='new'?offers:active)" :key="m.id" class="mission">
-        <div class="mission-summary"><div class="mission-info"><div class="mission-title"><strong>{{m.name}} 운송</strong><span class="field-tag" :data-field="m.field">{{m.field}}</span></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(m.profit)}}</strong></div></div><button v-if="selected==='new'" class="accept" :disabled="active.length>=100" @click="accept(m.id)">수락</button></div>
+        <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(m.profit)}}</strong></div></div><button v-if="selected==='new'" class="accept" :disabled="active.length>=100" @click="confirmAccept(m)">수락</button></div>
         <template v-if="selected==='active'">
           <div class="mission-line"><span>위탁 운송 중</span><span>{{duration(m.end-gameTime)}} 남음 · {{Math.floor(progress(m))}}%</span></div>
           <progress :value="progress(m)" max="100"></progress>
@@ -188,4 +192,8 @@ onUnmounted(()=>clearInterval(timer))
 .field-tag[data-field="건설"],.field-tag[data-field="중공업"],.field-tag[data-field="에너지"]{background:#493c28;color:#efd19a}
 .field-tag[data-field="전자"],.field-tag[data-field="의료"],.field-tag[data-field="제조"]{background:#393653;color:#cfc5f4}
 .field-tag[data-field="수산"],.field-tag[data-field="유통"],.field-tag[data-field="택배"]{background:#253e55;color:#acd8f5}
+.board .field-tag{box-sizing:border-box;width:48px;justify-content:center;padding:3px 2px}
+.board .mission-meta{justify-content:space-between!important;font-variant-numeric:tabular-nums}
+.board .mission-summary .accept{width:60px;box-sizing:border-box}
+.board .mission-title{gap:8px}
 </style>
