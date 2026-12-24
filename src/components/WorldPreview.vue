@@ -141,12 +141,13 @@ onUnmounted(()=>clearInterval(timer))
   </div>
   <section class="logistics-content" :aria-label="tabs.find(tab=>tab.id===selected).label">
     <template v-if="selected==='new'||selected==='active'">
-      <article v-for="m in sortedMissions" :key="m.id" class="mission">
-        <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span v-if="selected==='new'" class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(m.profit)}}</strong></div></div><button v-if="selected==='new'" class="accept" :disabled="active.length>=missionLimit" @click="confirmAccept(m)">수락</button></div>
+      <article v-for="m in sortedMissions" :key="m.id" class="mission" :class="{'mission-active':selected==='active'}">
+        <div v-if="selected==='new'" class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span v-if="selected==='new'" class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(m.profit)}}</strong></div></div><button v-if="selected==='new'" class="accept" :disabled="active.length>=missionLimit" @click="confirmAccept(m)">수락</button></div>
         <template v-if="selected==='active'">
-          <div class="mission-line"><span>위탁 운송 중</span><span>{{duration(m.end-gameTime)}} 남음 · {{Math.floor(progress(m))}}%</span></div>
-          <progress :value="progress(m)" max="100"></progress>
-          <small>완료 예정 {{fmt(m.end).replaceAll('-', '.')}}</small>
+          <div class="active-heading"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="active-status">위탁 운송 중</span></div>
+          <div class="active-details"><span>남은 시간 <strong>{{duration(m.end-gameTime)}}</strong></span><strong class="profit">{{money(m.profit)}}</strong></div>
+          <div class="active-progress"><progress :value="progress(m)" max="100" aria-label="운송 진행률"></progress><span>{{Math.floor(progress(m))}}%</span></div>
+          <div class="active-footer"><span>총 {{duration(m.minutes*MINUTE)}}</span><span>완료 {{fmt(m.end).replaceAll('-', '.')}}</span></div>
         </template>
       </article>
       <p v-if="!(selected==='new'?offers:active).length">{{tabs.find(tab=>tab.id===selected).empty}}</p>
@@ -238,4 +239,18 @@ onUnmounted(()=>clearInterval(timer))
 .board .company-level{display:flex;justify-content:space-between;align-items:center;gap:8px;flex:0 0 auto;font-size:12px;color:#aab8ca}
 .board .company-level strong{color:#d9bd83}
 .board .offer-expiry{margin-left:auto;flex:none;font-size:10px;color:#aab8ca;white-space:nowrap}
+
+.board article.mission.mission-active{gap:6px;padding:10px 12px!important}
+.active-heading,.active-details,.active-footer,.active-progress{display:flex;align-items:center;gap:8px;min-width:0;font-variant-numeric:tabular-nums}
+.active-heading>strong{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.active-status{margin-left:auto;flex:none;color:#aab8ca;font-size:10px;white-space:nowrap}
+.active-details,.active-footer{justify-content:space-between;font-size:11px;color:#aab8ca}
+.active-details strong{font-size:13px;color:#e8edf5}
+.active-details .profit{color:#83c9a2;white-space:nowrap}
+.active-progress progress{flex:1;min-width:0;height:5px;appearance:none;border:0;border-radius:5px;background:#344358;overflow:hidden}
+.active-progress progress::-webkit-progress-bar{background:#344358;border-radius:5px}
+.active-progress progress::-webkit-progress-value{background:#83c9a2;border-radius:5px}
+.active-progress progress::-moz-progress-bar{background:#83c9a2;border-radius:5px}
+.active-progress>span{width:34px;text-align:right;font-size:11px;color:#83c9a2}
+.active-footer{font-size:10px}
 </style>
