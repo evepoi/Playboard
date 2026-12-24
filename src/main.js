@@ -2,8 +2,9 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import './style.css'
 import { watchUpdates } from './updates.js'
-import { pendingWrites } from './data-engine.js'
+import { pendingWrites, purgeRetiredContent } from './data-engine.js'
 
+purgeRetiredContent().catch(console.error)
 createApp(App).mount('#app')
 document.getElementById('app').addEventListener(
   'gesturestart',
