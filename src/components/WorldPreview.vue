@@ -2,6 +2,9 @@
 import {ref,computed,onMounted,onUnmounted} from 'vue'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
 const now=ref(Date.now()),world=ref(null)
+const tabs=[{id:'new',label:'신규임무',empty:'신규 임무 없음'},{id:'active',label:'진행중임무',empty:'진행 중인 임무 없음'},{id:'fleet',label:'보유차량',empty:'보유 차량 없음'},{id:'shop',label:'차량구입',empty:'판매 차량 없음'}]
+const selected=ref('new')
+const balance=ref(0)
 const KST_OFFSET=9*60*MINUTE
 function yearsAgo(t, years=10){
  const z=new Date(t+KST_OFFSET), month=z.getUTCMonth(), day=z.getUTCDate(), year=z.getUTCFullYear()-years
@@ -66,7 +69,15 @@ timer=setInterval(()=>now.value=Date.now(),1000)})
 onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
-<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div v-if="worldClock.rate > 1" class="clock-row world-row"><span>세계시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong><span class="clock-rate">×{{worldClock.rate}}</span></div><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(now).replaceAll("-", ".")}}</strong></div></div></header><main></main><footer><button class="reset" @click="reset">전체 초기화</button></footer></div>
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div v-if="worldClock.rate > 1" class="clock-row world-row"><span>세계시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong><span class="clock-rate">×{{worldClock.rate}}</span></div><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(now).replaceAll("-", ".")}}</strong></div></div></header><main>
+  <div class="funds-row"><span>자금</span><strong>{{balance.toLocaleString('ko-KR')}}원</strong></div>
+  <div class="logistics-tabs" role="group" aria-label="물류 메뉴">
+    <button v-for="tab in tabs" :key="tab.id" type="button" :class="{selected:selected===tab.id}" :aria-pressed="selected===tab.id" @click="selected=tab.id">{{tab.label}}</button>
+  </div>
+  <section class="logistics-content" :aria-label="tabs.find(tab=>tab.id===selected).label">
+    <p>{{tabs.find(tab=>tab.id===selected).empty}}</p>
+  </section>
+</main><footer><button class="reset" @click="reset">전체 초기화</button></footer></div>
 </template>
 <style scoped>
 .board{position:fixed;inset:0;background:#101722;color:#e8edf5;display:flex;flex-direction:column;font:14px/1.45 system-ui,sans-serif}
@@ -86,4 +97,13 @@ onUnmounted(()=>clearInterval(timer))
 .board .clock-rate{font-size:11px;text-align:right;color:#e8cf9b}
 @media(max-width:400px){.board .game-brand{gap:3px}.board .game-brand strong{font-size:12px;letter-spacing:0}.board .game-logo{width:22px;height:22px}.board .game-logo svg{width:21px;height:21px}.board header.game-head{padding-left:8px;padding-right:8px;gap:4px}.board .clock-row{column-gap:3px;font-size:11px;grid-template-columns:auto auto 25px}.board .clock-row strong{font-size:12px}}
 @media(max-width:340px){.board .game-brand strong{display:none}}
+
+.board main{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-start!important;padding:12px;gap:12px}
+.funds-row{display:flex;align-items:center;justify-content:space-between;padding:4px 0 12px;border-bottom:1px solid #36465a;color:#aab8ca}
+.funds-row strong{font-size:20px;color:#f2e3c2;font-variant-numeric:tabular-nums}
+.logistics-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.logistics-tabs button{width:100%;min-width:0;min-height:42px;padding:8px 2px;border:0;border-radius:5px;background:#192332;color:#aab8ca;font:600 clamp(11px,3.3vw,14px)/1.3 system-ui;white-space:nowrap;cursor:pointer}
+.logistics-tabs button.selected{background:#d9bd83;color:#18202b}
+.logistics-content{display:grid;place-items:center;min-height:250px;color:#aab8ca}
+.logistics-content p{margin:0;font-size:13px}
 </style>
