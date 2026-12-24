@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted} from 'vue'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
-const MAX_EARNED=5505013000000
+const BASE_MAX_EARNED=5505013000000, AUTO_COST=100000000, MAX_EARNED=BASE_MAX_EARNED+AUTO_COST
 const now=ref(Date.now()),world=ref(null)
 const balance=computed(()=>world.value?.logistics?.balance??0)
 const offers=computed(()=>world.value?.logistics?.offers??[])
@@ -17,6 +17,17 @@ const sortedMissions=computed(()=>{
 })
 const companyLevel=computed(()=>world.value?.logistics?.level??1)
 const transportMinutes=computed(()=>(world.value?.logistics?.transportMinutes??0)+active.value.reduce((sum,m)=>sum+Math.max(0,Math.min(m.end,gameTime.value)-m.start)/MINUTE,0))
+const autoUnlocked=computed(()=>world.value?.logistics?.autoUnlocked===true)
+const autoEnabled=computed(()=>world.value?.logistics?.autoEnabled===true)
+const autoPriority=computed(()=>world.value?.logistics?.autoPriority??'profit')
+function unlockAuto(){
+ const l=world.value?.logistics
+ if(!l||l.autoUnlocked||(l.level<20&&l.balance<AUTO_COST))return
+ if(l.level<20)l.balance-=AUTO_COST
+ l.autoUnlocked=true;l.autoEnabled=true;l.autoCursor=gameTime.value;logisticsTick();persist(world.value)
+}
+function toggleAuto(){const l=world.value?.logistics;if(!l?.autoUnlocked)return;l.autoEnabled=!l.autoEnabled;l.autoCursor=gameTime.value;logisticsTick();persist(world.value)}
+function setAutoPriority(value){const l=world.value?.logistics;if(!l)return;l.autoPriority=value;persist(world.value)}
 const rewardRate=computed(()=>world.value?.logistics?.rewardRate??20)
 const earned=computed(()=>world.value?.logistics?.earned??0)
 const rewardCost=computed(()=>100000*2**Math.floor((rewardRate.value-20)/10))
@@ -30,13 +41,13 @@ function upgradeReward(){
 const requiredMinutes=computed(()=>500*companyLevel.value**2*60)
 const upgradeCost=computed(()=>10000000*2**(companyLevel.value-1))
 const pendingReward=computed(()=>Math.min(Math.max(0,MAX_EARNED-earned.value),active.value.reduce((sum,m)=>sum+reward(m),0)))
-const canUpgrade=computed(()=>companyLevel.value<20&&balance.value>=upgradeCost.value&&transportMinutes.value>=requiredMinutes.value&&(companyLevel.value!==19||rewardRate.value===200))
+const canUpgrade=computed(()=>companyLevel.value<20&&balance.value>=upgradeCost.value&&transportMinutes.value>=requiredMinutes.value&&(companyLevel.value!==19||(rewardRate.value===200&&autoUnlocked.value)))
 function upgrade(){
  now.value=Date.now();logisticsTick()
  if(!canUpgrade.value)return
  const l=world.value.logistics
  l.balance-=upgradeCost.value;l.level++
- if(l.level===20){l.balance=0;sortKey.value='time';sortAsc.value=true}
+ if(l.level===20){l.balance=0;l.autoPriority='long';sortKey.value='time';sortAsc.value=true}
  persist(world.value)
 }
 function hours(m){const n=Math.floor(m);return Math.floor(n/60).toLocaleString('ko-KR')+'시간 '+String(n%60).padStart(2,'0')+'분'}
@@ -61,6 +72,40 @@ function logisticsTick(){
  if(!Number.isFinite(l.transportMinutes)){l.transportMinutes=0;changed=true}
  if(!Number.isInteger(l.rewardRate)){l.rewardRate=l.level===20?200:20;changed=true}
  if(!Number.isFinite(l.earned)){l.earned=l.level===20?MAX_EARNED:Math.min(MAX_EARNED,Math.max(0,l.balance)+10000000*(2**(l.level-1)-1));changed=true}
+ if(l.level===20&&!l.autoUnlocked){l.autoUnlocked=true;changed=true}
+ if(!l.autoPriority){l.autoPriority=l.level===20?'long':'profit';changed=true}
+ if(l.level===20&&l.autoPriority==='profit'){l.autoPriority='long';changed=true}
+ if(l.autoEnabled&&l.autoUnlocked){
+  let cursor=Number.isFinite(l.autoCursor)?Math.min(t,l.autoCursor):t
+  const limit=l.level*5
+  const settle=(at)=>{
+   const done=l.active.filter(m=>m.end<=at)
+   if(!done.length)return
+   if(l.level<20){const paid=Math.min(Math.max(0,MAX_EARNED-l.earned),done.reduce((sum,m)=>sum+reward(m),0));l.balance+=paid;l.earned+=paid}
+   l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>at);changed=true
+  }
+  const fill=(at)=>{
+   const valid=l.offers.filter(m=>!Number.isFinite(m.expires)||m.expires>at)
+   if(valid.length!==l.offers.length){l.offers=valid;changed=true}
+   if(l.seq===0){for(let i=0;i<10;i++)l.offers.push(newOffer(l,at));l.nextOffer=at+randomMinutes(10,30)*MINUTE;changed=true}
+   if(at>=l.nextOffer){if(l.offers.length<20)l.offers.push(newOffer(l,at));l.nextOffer=at+randomMinutes(10,30)*MINUTE;changed=true}
+   while(l.active.length<limit&&l.offers.length){
+    const p=l.autoPriority
+    const i=p==='random'?Math.floor(Math.random()*l.offers.length):l.offers.reduce((best,m,i,a)=>((p==='short'?m.minutes<a[best].minutes:p==='long'?m.minutes>a[best].minutes:reward(m)>reward(a[best]))?i:best),0)
+    const [m]=l.offers.splice(i,1);l.active.push({...m,start:at,end:at+m.minutes*MINUTE});changed=true
+   }
+  }
+  for(let n=0;n<10000;n++){
+   settle(cursor);fill(cursor)
+   if(cursor>=t)break
+   const next=Math.min(t,l.nextOffer>cursor?l.nextOffer:Infinity,...l.active.map(m=>m.end).filter(end=>end>cursor))
+   cursor=next
+  }
+  l.autoCursor=cursor
+  if(changed)persist(w)
+  return
+ }
+ l.autoCursor=t
  const done=l.active.filter(m=>m.end<=t)
  if(done.length){if(l.level<20){const paid=Math.min(Math.max(0,MAX_EARNED-l.earned),done.reduce((sum,m)=>sum+reward(m),0));l.balance+=paid;l.earned+=paid;}l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>t);changed=true}
  for(const m of l.offers){if(!Number.isFinite(m.expires)){m.expires=t+randomMinutes(60,360)*MINUTE;changed=true}}
@@ -163,7 +208,7 @@ onUnmounted(()=>{clearInterval(timer);cancelAnimationFrame(frame)})
       <div class="upgrade-line"><span>승급 자금</span><span>{{money(balance)}} / {{money(upgradeCost)}}</span></div>
       <div class="smooth-progress" role="progressbar" aria-label="승급 자금 조건" :aria-valuenow="Math.min(balance,upgradeCost)" :aria-valuemax="upgradeCost" aria-valuemin="0"><i :style="{transform:'scaleX('+Math.max(0,Math.min(1,(Math.min(balance,upgradeCost))/(upgradeCost)))+')'}"></i></div>
       <button class="upgrade-button" :disabled="!canUpgrade" @click="upgrade">회사 승급 · 임무 한도 +5</button>
-      <div v-if="companyLevel===19&&rewardRate<200" class="upgrade-line">최종 승급 조건: 수익 강화 200%</div>
+      <div v-if="companyLevel===19&&(rewardRate<200||!autoUnlocked)" class="upgrade-line">최종 승급 조건: 수익 강화 200% · 자동 수락 해금</div>
       <div class="upgrade-line"><span>누적 수익</span><span>{{money(earned)}} / {{money(MAX_EARNED)}}</span></div>
       <div class="smooth-progress" role="progressbar" aria-label="누적 수익 한도" :aria-valuenow="earned" :aria-valuemax="MAX_EARNED" aria-valuemin="0"><i :style="{transform:'scaleX('+Math.max(0,Math.min(1,(earned)/(MAX_EARNED)))+')'}"></i></div>
       <div class="upgrade-line"><span>기본 수익률 {{Math.min(rewardRate,100)}}%</span><span v-if="rewardRate>=100">추가 보상 {{rewardRate-100}}%</span></div>
@@ -172,6 +217,8 @@ onUnmounted(()=>{clearInterval(timer);cancelAnimationFrame(frame)})
     </template>
   </div>
   <section class="logistics-content" aria-label="임무 목록">
+    <div class="mission-toolbar"><strong>자동 임무 수락</strong><button v-if="!autoUnlocked" class="upgrade-button" :disabled="balance<100000000&&companyLevel<20" @click="unlockAuto">해금 · 1억 원</button><button v-else class="upgrade-button" @click="toggleAuto">{{autoEnabled?'ON':'OFF'}}</button></div>
+    <div v-if="autoUnlocked" class="sort-buttons"><button v-for="p in (companyLevel<20?['profit','short','long','random']:['short','long','random'])" :key="p" :class="{chosen:autoPriority===p}" @click="setAutoPriority(p)">{{({profit:'높은 보상',short:'짧은 임무',long:'긴 임무',random:'무작위'})[p]}}</button></div>
     <div class="mission-toolbar"><strong>신규 임무</strong><span class="mission-count">수락 가능 {{Math.max(0,missionLimit-active.length)}}건</span></div>
     <div class="sort-buttons" role="group" aria-label="신규 임무 정렬"><button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button></div>
     <article v-for="m in sortedMissions" :key="m.id" class="mission">
