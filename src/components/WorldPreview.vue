@@ -196,4 +196,12 @@ onUnmounted(()=>clearInterval(timer))
 .board .mission-meta{justify-content:space-between!important;font-variant-numeric:tabular-nums}
 .board .mission-summary .accept{width:60px;box-sizing:border-box}
 .board .mission-title{gap:8px}
+
+.board main{overflow:hidden!important}
+.board .funds-row,.board .logistics-tabs{flex:0 0 auto!important}
+.board .logistics-content{flex:1 1 0!important;min-height:0!important;max-height:100%;overflow-y:auto!important;overflow-x:hidden!important;scrollbar-width:none;-ms-overflow-style:none;overscroll-behavior-y:contain}
+.board .logistics-content::-webkit-scrollbar{display:none;width:0;height:0}
+.board .logistics-content>article.mission,.board .logistics-content>.mission-count,.board .logistics-content>p{flex:0 0 auto!important}
+.board .logistics-content>article.mission{min-height:58px!important}
+.board footer{flex-shrink:0}
 </style>
