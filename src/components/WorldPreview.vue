@@ -39,7 +39,7 @@ function upgrade(){
  if(l.level===20){l.balance=0;sortKey.value='time';sortAsc.value=true}
  persist(world.value)
 }
-function hours(m){const s=Math.floor(m*60+1e-7);return Math.floor(s/3600).toLocaleString('ko-KR')+'시간 '+String(Math.floor(s%3600/60)).padStart(2,'0')+'분 '+String(s%60).padStart(2,'0')+'초'}
+function hours(m){const n=Math.floor(m);return Math.floor(n/60).toLocaleString('ko-KR')+'시간 '+String(n%60).padStart(2,'0')+'분'}
 const missionLimit=computed(()=>companyLevel.value*5)
 function randomMinutes(min,max){return min+Math.floor(Math.random()*(max-min+1))}
 const catalog=[
@@ -159,13 +159,13 @@ onUnmounted(()=>{clearInterval(timer);cancelAnimationFrame(frame)})
     <div class="company-level"><strong>회사 Lv.{{companyLevel}}</strong><span v-if="companyLevel<20">정산 예정 +{{money(pendingReward)}}</span><span v-else>최고 레벨</span></div>
     <template v-if="companyLevel<20">
       <div class="upgrade-line"><span>누적 운송시간</span><span>{{hours(transportMinutes)}} / {{hours(requiredMinutes)}}</span></div>
-      <progress :value="Math.min(transportMinutes,requiredMinutes)" :max="requiredMinutes" aria-label="운송시간 조건"></progress>
+      <div class="smooth-progress" role="progressbar" aria-label="운송시간 조건" :aria-valuenow="Math.min(transportMinutes,requiredMinutes)" :aria-valuemax="requiredMinutes" aria-valuemin="0"><i :style="{transform:'scaleX('+Math.max(0,Math.min(1,(Math.min(transportMinutes,requiredMinutes))/(requiredMinutes)))+')'}"></i></div>
       <div class="upgrade-line"><span>승급 자금</span><span>{{money(balance)}} / {{money(upgradeCost)}}</span></div>
-      <progress :value="Math.min(balance,upgradeCost)" :max="upgradeCost" aria-label="승급 자금 조건"></progress>
+      <div class="smooth-progress" role="progressbar" aria-label="승급 자금 조건" :aria-valuenow="Math.min(balance,upgradeCost)" :aria-valuemax="upgradeCost" aria-valuemin="0"><i :style="{transform:'scaleX('+Math.max(0,Math.min(1,(Math.min(balance,upgradeCost))/(upgradeCost)))+')'}"></i></div>
       <button class="upgrade-button" :disabled="!canUpgrade" @click="upgrade">회사 승급 · 임무 한도 +5</button>
       <div v-if="companyLevel===19&&rewardRate<200" class="upgrade-line">최종 승급 조건: 수익 강화 200%</div>
       <div class="upgrade-line"><span>누적 수익</span><span>{{money(earned)}} / {{money(MAX_EARNED)}}</span></div>
-      <progress :value="earned" :max="MAX_EARNED" aria-label="누적 수익 한도"></progress>
+      <div class="smooth-progress" role="progressbar" aria-label="누적 수익 한도" :aria-valuenow="earned" :aria-valuemax="MAX_EARNED" aria-valuemin="0"><i :style="{transform:'scaleX('+Math.max(0,Math.min(1,(earned)/(MAX_EARNED)))+')'}"></i></div>
       <div class="upgrade-line"><span>기본 수익률 {{Math.min(rewardRate,100)}}%</span><span v-if="rewardRate>=100">추가 보상 {{rewardRate-100}}%</span></div>
       <button v-if="rewardRate<200" class="upgrade-button" :disabled="balance<rewardCost" @click="upgradeReward">{{rewardRate<100?'기본 수익':'추가 보상'}} +1% · {{money(rewardCost)}}</button>
       <div v-else class="upgrade-line">수익 강화 완료 · 총 200%</div>
@@ -175,7 +175,7 @@ onUnmounted(()=>{clearInterval(timer);cancelAnimationFrame(frame)})
     <div class="mission-toolbar"><strong>진행 중 임무</strong><span class="mission-count">{{active.length}} / {{missionLimit}}</span></div>
     <article v-for="m in [...active].sort((a,b)=>a.end-b.end)" :key="m.id" class="mission mission-active">
       <div class="active-heading"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span v-if="companyLevel<20" class="profit active-status">{{money(reward(m))}}</span></div>
-      <div class="active-progress"><progress :value="progress(m)" max="100" aria-label="운송 진행률"></progress><span>{{Math.floor(progress(m))}}%</span></div>
+      <div class="active-progress"><div class="smooth-progress" role="progressbar" aria-label="운송 진행률" :aria-valuenow="progress(m)" aria-valuemin="0" aria-valuemax="100"><i :style="{transform:'scaleX('+progress(m)/100+')'}"></i></div><span>{{Math.floor(progress(m))}}%</span></div>
       <div class="active-footer"><span>{{duration(m.end-gameTime)}} 남음</span><span>완료 {{fmt(m.end).replaceAll('-', '.')}}</span></div>
     </article>
     <p v-if="!active.length" class="idle-empty">진행 중인 임무 없음</p>
@@ -296,4 +296,9 @@ onUnmounted(()=>{clearInterval(timer);cancelAnimationFrame(frame)})
 .board .logistics-content>.sort-buttons{flex-shrink:0}
 .board .logistics-content>p.idle-empty{padding:12px 0}
 .board .active-status.profit{color:#83c9a2}
+.smooth-progress{width:100%;height:5px;min-width:0;overflow:hidden;border-radius:5px;background:#344358;flex-shrink:0}
+.smooth-progress>i{display:block;width:100%;height:100%;background:#d9bd83;transform-origin:left center;transition:transform 100ms linear;border-radius:5px}
+.active-progress .smooth-progress{flex:1;width:auto;flex-shrink:1}
+.active-progress .smooth-progress>i{background:#83c9a2}
+@media(prefers-reduced-motion:reduce){.smooth-progress>i{transition:none}}
 </style>
