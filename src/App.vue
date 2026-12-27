@@ -16,11 +16,11 @@ async function syncClock(){
  const data=await request('/api/time')
  anchor={time:data.serverTime+(performance.now()-start)/2,mono:performance.now()}
 }
-async function controlTick(){
+async function controlTick(takeover=false){
  if(!user.value||controlBusy||saving)return
  controlBusy=true
  try{
-  const lease=await request('/api/control',{method:'POST'})
+  const lease=await request('/api/control'+(takeover===true?'?takeover=1':''),{method:'POST'})
   if(!lease.writable||!writable.value){
    writable.value=false
    const data=await request('/api/save')
@@ -108,7 +108,7 @@ onMounted(async()=>{
     <template v-if="user"><span>{{ user.name }}</span><button type="button" @click="logout">로그아웃</button></template>
     <div v-else ref="button"></div>
     <span v-if="!user && !busy && !error">Google 계정</span>
-    <span v-if="accountMode">{{writable?'조작 가능':'읽기 전용'}}</span><span v-if="syncStatus&&writable">{{syncStatus}}</span><button v-if="conflict" @click="reloadCloud">다시 불러오기</button>
+    <span v-if="accountMode&&writable">조작 가능</span><button v-if="accountMode&&!writable" @click="controlTick(true)">조작권 가져오기</button><span v-if="syncStatus&&writable">{{syncStatus}}</span><button v-if="conflict" @click="reloadCloud">다시 불러오기</button>
     <span v-if="busy">인증 확인 중</span>
     <span v-if="error" role="alert">{{ error }}</span>
   </section>
