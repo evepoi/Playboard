@@ -6,6 +6,9 @@ const api='https://playboard-api.evepoi.workers.dev'
 const clientId='180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com'
 const user=ref(null), error=ref(''), button=ref(null), busy=ref(true)
 const ready=ref(false), initialSave=ref(null), accountMode=ref(false), syncStatus=ref(''), conflict=ref(false)
+const writable=ref(false), viewVersion=ref(0)
+const device=crypto.randomUUID()
+let controlBusy=false
 let revision=0, pending=null, saving=false, timer=null, anchor=null, clockTimer=null
 const serverClock=()=>anchor?anchor.time+Math.max(0,performance.now()-anchor.mono):Date.now()
 async function syncClock(){
@@ -13,29 +16,44 @@ async function syncClock(){
  const data=await request('/api/time')
  anchor={time:data.serverTime+(performance.now()-start)/2,mono:performance.now()}
 }
+async function controlTick(){
+ if(!user.value||controlBusy||saving)return
+ controlBusy=true
+ try{
+  const lease=await request('/api/control',{method:'POST'})
+  if(!lease.writable||!writable.value){
+   writable.value=false
+   const data=await request('/api/save')
+   if(data.revision!==revision||lease.writable){initialSave.value=data.save;revision=data.revision;viewVersion.value++}
+   if(lease.writable){pending=null;conflict.value=false}
+  }
+  writable.value=lease.writable
+ }catch{writable.value=false}finally{controlBusy=false}
+}
 async function loadAccount(){
  await syncClock()
  const data=await request('/api/save')
  revision=data.revision;initialSave.value=data.save
- accountMode.value=true;conflict.value=false;syncStatus.value='서버 연결'
+ accountMode.value=true;writable.value=false;await controlTick();conflict.value=false;syncStatus.value='서버 연결'
  ready.value=true
 }
 function queueSave(save){
- if(!accountMode.value||conflict.value)return
+ if(!accountMode.value||!writable.value||conflict.value)return
  pending=save;syncStatus.value='저장 대기'
  if(!timer)timer=setTimeout(()=>{timer=null;flushSave()},3000)
 }
 async function flushSave(){
- if(saving||!pending||conflict.value)return
+ if(saving||!pending||conflict.value||!writable.value)return
  saving=true;const snapshot=pending;pending=null
  try{
   const data=await request('/api/save',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,save:snapshot})})
   revision=data.revision;syncStatus.value='서버 저장 완료'
  }catch(e){
   pending=pending||snapshot
-  if(e.message==='409'){conflict.value=true;syncStatus.value='다른 기기에서 저장됨 · 다시 불러오기 필요'}
+  if(e.message==='423'){writable.value=false;syncStatus.value='읽기 전용'}
+  else if(e.message==='409'){conflict.value=true;syncStatus.value='다른 기기에서 저장됨 · 다시 불러오기 필요'}
   else{syncStatus.value='저장 실패 · 재시도 필요'}
- }finally{saving=false;if(pending&&!conflict.value&&!timer)timer=setTimeout(()=>{timer=null;flushSave()},10000)}
+ }finally{saving=false;if(pending&&writable.value&&!conflict.value&&!timer)timer=setTimeout(()=>{timer=null;flushSave()},10000)}
 }
 async function reloadCloud(){
  if(saving)return
@@ -45,7 +63,7 @@ async function reloadCloud(){
 }
 let token=sessionStorage.getItem('playboard.session') || ''
 async function request(path,options={}){
- const r=await fetch(api+path,{...options,headers:{...(options.headers||{}),...(token?{Authorization:'Bearer '+token}:{})}})
+ const r=await fetch(api+path,{...options,headers:{...(options.headers||{}),'X-Playboard-Device':device,...(token?{Authorization:'Bearer '+token}:{})}})
  if(!r.ok) throw new Error(String(r.status))
  return r.json()
 }
@@ -72,6 +90,7 @@ async function logout(){
 onMounted(async()=>{
  if(token){try{user.value=(await request('/api/auth/me')).user}catch(e){if(e.message==='401'){token='';sessionStorage.removeItem('playboard.session')}else{error.value='서버 연결을 확인해 주세요.'}}}
  try{await syncClock();if(user.value)await loadAccount();else if(!token)ready.value=true}catch{error.value='서버 연결 실패 · 새로고침해 주세요.';if(!token)ready.value=true}
+ setInterval(controlTick,10000)
  clockTimer=setInterval(()=>syncClock().catch(()=>{}),60000)
  window.addEventListener('beforeunload',e=>{if(pending||saving){e.preventDefault();e.returnValue=''}})
  busy.value=false
@@ -83,13 +102,13 @@ onMounted(async()=>{
 })
 </script>
 <template>
-  <WorldPreview v-if="ready" :key="accountMode ? user?.id : 'local'" :account-mode="accountMode" :initial-save="initialSave" :server-clock="serverClock" @save="queueSave">
+  <WorldPreview v-if="ready" :key="(accountMode ? user?.id : 'local')+'-'+viewVersion" :read-only="accountMode&&!writable" :account-mode="accountMode" :initial-save="initialSave" :server-clock="serverClock" @save="queueSave">
   <template #account>
   <section class="account-strip" aria-label="Google 계정">
     <template v-if="user"><span>{{ user.name }}</span><button type="button" @click="logout">로그아웃</button></template>
     <div v-else ref="button"></div>
     <span v-if="!user && !busy && !error">Google 계정</span>
-    <span v-if="syncStatus">{{syncStatus}}</span><button v-if="conflict" @click="reloadCloud">다시 불러오기</button>
+    <span v-if="accountMode">{{writable?'조작 가능':'읽기 전용'}}</span><span v-if="syncStatus&&writable">{{syncStatus}}</span><button v-if="conflict" @click="reloadCloud">다시 불러오기</button>
     <span v-if="busy">인증 확인 중</span>
     <span v-if="error" role="alert">{{ error }}</span>
   </section>
