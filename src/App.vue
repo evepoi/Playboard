@@ -108,7 +108,7 @@ onMounted(async()=>{
     <template v-if="user"><span>{{ user.name }}</span><button type="button" @click="logout">로그아웃</button></template>
     <div v-else ref="button"></div>
     <span v-if="!user && !busy && !error">Google 계정</span>
-    <span v-if="accountMode&&writable">조작 가능</span><button v-if="accountMode&&!writable" @click="controlTick(true)">조작권 가져오기</button><span v-if="syncStatus&&writable">{{syncStatus}}</span><button v-if="conflict" @click="reloadCloud">다시 불러오기</button>
+    <button v-if="accountMode&&!writable" @click="controlTick(true)">조작권 가져오기</button><span v-if="syncStatus.startsWith('저장 실패')" role="alert">저장 오류</span><span v-else-if="syncStatus.startsWith('조작권 연결')" role="status">연결 중</span><button v-if="conflict" @click="reloadCloud">다시 불러오기</button>
     <span v-if="busy">인증 확인 중</span>
     <span v-if="error" role="alert">{{ error }}</span>
   </section>
