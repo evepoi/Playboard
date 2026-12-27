@@ -37,7 +37,7 @@ async function verify(token) {
 export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname, method=request.method;
-  const headers={"Cache-Control":"no-store","Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Allow-Methods":"GET, POST, PUT, OPTIONS","Vary":"Origin"};
+  const headers={"Cache-Control":"no-store","Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Headers":"Content-Type, Authorization, X-Playboard-Device","Access-Control-Allow-Methods":"GET, POST, PUT, OPTIONS","Vary":"Origin"};
   const json=(body,status=200)=>Response.json(body,{status,headers});
   if(method==="OPTIONS") return new Response(null,{status:204,headers});
   if(method==="GET" && path==="/api/missions") return json({missions:missionBatch(),serverTime:Date.now()});
@@ -52,6 +52,17 @@ export default {
     }catch{return json({service:"playboard-api",database:"unavailable"},503);}
   }
   try{
+    if(path==="/api/control" && method==="POST"){
+      const token=request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9-]{72})$/)?.[1];
+      const device=request.headers.get("X-Playboard-Device");
+      if(!token||!device||!/^[a-f0-9-]{36}$/.test(device))return json({error:"unauthorized"},401);
+      const digest=await hash(token),holder=await hash(digest+device),now=Date.now();
+      const session=await env.DB.prepare("SELECT user_id FROM playboard_sessions WHERE token_hash=? AND expires_at>?").bind(digest,now).first();
+      if(!session)return json({error:"unauthorized"},401);
+      await env.DB.prepare("INSERT INTO playboard_control(user_id,holder,expires_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET holder=excluded.holder,expires_at=excluded.expires_at WHERE playboard_control.expires_at<=? OR playboard_control.holder=excluded.holder").bind(session.user_id,holder,now+45000,now).run();
+      const row=await env.DB.prepare("SELECT holder,expires_at FROM playboard_control WHERE user_id=?").bind(session.user_id).first();
+      return json({writable:row.holder===holder,expiresAt:row.expires_at});
+    }
     if(path==="/api/save" && (method==="GET" || method==="PUT")){
       const token=request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9-]{72})$/)?.[1];
       if(!token) return json({error:"unauthorized"},401);
@@ -62,6 +73,9 @@ export default {
         const row=await env.DB.prepare("SELECT payload,revision,updated_at FROM playboard_saves WHERE user_id=?").bind(id).first();
         return json(row?{save:JSON.parse(row.payload),revision:row.revision,updatedAt:row.updated_at}:{save:null,revision:0});
       }
+      const device=request.headers.get("X-Playboard-Device");
+      if(!device||!/^[a-f0-9-]{36}$/.test(device))return json({error:"read_only"},423);
+      const holder=await hash(await hash(token)+device);
       if(Number(request.headers.get("Content-Length"))>262144) return json({error:"too_large"},413);
       const raw=await request.text();
       if(new TextEncoder().encode(raw).length>262144) return json({error:"too_large"},413);
@@ -69,9 +83,9 @@ export default {
       if(!body || !Number.isSafeInteger(body.revision) || body.revision<0 || !body.save || typeof body.save!=="object" || Array.isArray(body.save)) return json({error:"invalid_save"},400);
       const now=Date.now(), payload=JSON.stringify(body.save);
       const result=body.revision===0
-        ?await env.DB.prepare("INSERT INTO playboard_saves(user_id,payload,revision,updated_at) VALUES(?,?,1,?) ON CONFLICT(user_id) DO NOTHING").bind(id,payload,now).run()
-        :await env.DB.prepare("UPDATE playboard_saves SET payload=?,revision=revision+1,updated_at=? WHERE user_id=? AND revision=?").bind(payload,now,id,body.revision).run();
-      if(result.meta.changes!==1) return json({error:"save_conflict"},409);
+        ?await env.DB.prepare("INSERT INTO playboard_saves(user_id,payload,revision,updated_at) SELECT ?,?,1,? WHERE EXISTS(SELECT 1 FROM playboard_control WHERE user_id=? AND holder=? AND expires_at>?) ON CONFLICT(user_id) DO NOTHING").bind(id,payload,now,id,holder,now).run()
+        :await env.DB.prepare("UPDATE playboard_saves SET payload=?,revision=revision+1,updated_at=? WHERE user_id=? AND revision=? AND EXISTS(SELECT 1 FROM playboard_control WHERE user_id=? AND holder=? AND expires_at>?)").bind(payload,now,id,body.revision,id,holder,now).run();
+      if(result.meta.changes!==1){const lease=await env.DB.prepare("SELECT holder FROM playboard_control WHERE user_id=? AND expires_at>?").bind(id,Date.now()).first();return lease?.holder===holder?json({error:"save_conflict"},409):json({error:"read_only"},423);}
       return json({revision:body.revision+1,updatedAt:now});
     }
     if(method==="POST" && path==="/api/auth/google"){
