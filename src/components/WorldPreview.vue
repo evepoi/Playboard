@@ -55,15 +55,34 @@ function upgrade(){
 }
 function hours(m){const n=Math.floor(m);return Math.floor(n/60).toLocaleString('ko-KR')+'시간 '+String(n%60).padStart(2,'0')+'분'}
 const missionLimit=computed(()=>companyLevel.value*5)
-function randomMinutes(min,max){return min+Math.floor(Math.random()*(max-min+1))}
-const catalog=[
- ['농업','농산물',120,480,60000],['축산','사료',120,480,65000],['수산','냉동수산물',120,600,90000],['식품','식자재',30,180,50000],['유통','생활용품',60,300,50000],['택배','소화물',60,360,50000],['건설','철근',120,480,80000],['제조','산업 원자재',180,720,80000],['자동차','완성차',240,720,90000],['전자','전자부품',60,480,75000],['에너지','연료',180,720,100000],['의료','의약품',60,360,90000],['환경','재활용품',60,480,60000],['중공업','산업기계',360,1440,100000],['중공업','대형 중장비',720,2880,150000],['이사','가구',120,480,70000],['식품','냉동식품',120,600,90000]]
+const missionPool=[]
+let fetchingMissions=false
+const missionStatus=ref('서버 임무 연결 중')
+async function refillMissions(){
+ if(fetchingMissions||missionPool.length>=64)return
+ fetchingMissions=true
+ try{
+  const response=await fetch('https://playboard-api.evepoi.workers.dev/api/missions')
+  if(!response.ok)throw Error('mission server')
+  const data=await response.json()
+  if(!Array.isArray(data.missions)||!data.missions.length)throw Error('empty missions')
+  missionPool.push(...data.missions);missionStatus.value='서버 임무'
+ }catch{missionStatus.value='서버 임무 연결 대기'}
+ finally{fetchingMissions=false}
+}
 function newOffer(l,t){
- const [field,name,min,max,rate]=catalog[Math.floor(Math.random()*catalog.length)]
- const rarity=Math.random()
- const minutes=rarity<0.001?randomMinutes(31*144,90*144)*10:rarity<0.02?randomMinutes(8*144,30*144)*10:rarity<0.10?randomMinutes(3*144,7*144)*10:min+Math.floor(Math.random()*((max-min)/10+1))*10
- const total=Math.round(minutes*rate/60/100)*100
- return {id:++l.seq,field,name,minutes,total,profit:Math.round(total/5),expires:t+randomMinutes(60,360)*MINUTE}
+ const {lifetime,interval,...mission}=missionPool.shift()
+ l.nextOffer=t+interval*MINUTE
+ return {...mission,id:++l.seq,expires:t+lifetime*MINUTE}
+}
+function generateOffers(l,t){
+ if(l.seq===0){
+  if(missionPool.length<10)return false
+  for(let i=0;i<10;i++)l.offers.push(newOffer(l,t))
+  return true
+ }
+ if(t>=l.nextOffer&&l.offers.length<20&&missionPool.length){l.offers.push(newOffer(l,t));return true}
+ return false
 }
 function logisticsTick(){
  if(!world.value)return
@@ -90,8 +109,7 @@ function logisticsTick(){
   const fill=(at)=>{
    const valid=l.offers.filter(m=>!Number.isFinite(m.expires)||m.expires>at)
    if(valid.length!==l.offers.length){l.offers=valid;changed=true}
-   if(l.seq===0){for(let i=0;i<10;i++)l.offers.push(newOffer(l,at));l.nextOffer=at+randomMinutes(10,30)*MINUTE;changed=true}
-   if(at>=l.nextOffer){if(l.offers.length<20)l.offers.push(newOffer(l,at));l.nextOffer=at+randomMinutes(10,30)*MINUTE;changed=true}
+   if(generateOffers(l,at))changed=true
    while(l.active.length<limit&&l.offers.length){
     const p=l.autoPriority
     const i=p==='random'?Math.floor(Math.random()*l.offers.length):l.offers.reduce((best,m,i,a)=>((p==='short'?m.minutes<a[best].minutes:p==='long'?m.minutes>a[best].minutes:reward(m)>reward(a[best]))?i:best),0)
@@ -100,6 +118,7 @@ function logisticsTick(){
   }
   for(let n=0;n<10000;n++){
    settle(cursor);fill(cursor)
+   if(!missionPool.length && cursor>=l.nextOffer && l.offers.length<20)break
    if(cursor>=t)break
    const next=Math.min(t,l.nextOffer>cursor?l.nextOffer:Infinity,...l.active.map(m=>m.end).filter(end=>end>cursor))
    cursor=next
@@ -111,11 +130,10 @@ function logisticsTick(){
  l.autoCursor=t
  const done=l.active.filter(m=>m.end<=t)
  if(done.length){if(l.level<20){const paid=Math.min(Math.max(0,MAX_EARNED-l.earned),done.reduce((sum,m)=>sum+reward(m),0));l.balance+=paid;l.earned+=paid;}l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>t);changed=true}
- for(const m of l.offers){if(!Number.isFinite(m.expires)){m.expires=t+randomMinutes(60,360)*MINUTE;changed=true}}
+ for(const m of l.offers){if(!Number.isFinite(m.expires)){m.expires=t+60*MINUTE;changed=true}}
  const valid=l.offers.filter(m=>m.expires>t)
  if(valid.length!==l.offers.length){l.offers=valid;changed=true}
- if(l.seq===0){for(let i=0;i<10;i++)l.offers.push(newOffer(l,t));l.nextOffer=t+randomMinutes(10,30)*MINUTE;changed=true}
- if(t>=l.nextOffer&&l.offers.length<20){l.offers.push(newOffer(l,t));l.nextOffer=t+randomMinutes(10,30)*MINUTE;changed=true}
+ if(generateOffers(l,t))changed=true
  if(changed)persist(w)
 }
 function confirmAccept(m){
@@ -187,7 +205,7 @@ function fresh(){const t=clockNow();return {startedAt:yearsAgo(t,30),realStart:t
 function persist(w){if(props.accountMode)emit('save',JSON.parse(JSON.stringify(w)));else localStorage.setItem(KEY,JSON.stringify(w))}
 function reset(){if(!confirm('새 세계를 시작할까요?'))return;const w=fresh();persist(w);world.value=w;now.value=clockNow();logisticsTick()}
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
-let timer,frame
+let timer,frame,missionTimer
 function animateClock(){now.value=clockNow();frame=requestAnimationFrame(animateClock)}
 onMounted(()=>{try{
  if(props.accountMode){world.value=props.initialSave?JSON.parse(JSON.stringify(props.initialSave)):fresh()}else{
@@ -199,8 +217,8 @@ onMounted(()=>{try{
  localStorage.removeItem(oldKey+'-sample-20261223')
  }
 }catch(e){console.error(e);if(!world.value)world.value=fresh()}
-logisticsTick();frame=requestAnimationFrame(animateClock);timer=setInterval(()=>{now.value=clockNow();logisticsTick()},1000)})
-onUnmounted(()=>{clearInterval(timer);cancelAnimationFrame(frame)})
+refillMissions();missionTimer=setInterval(refillMissions,15000);logisticsTick();frame=requestAnimationFrame(animateClock);timer=setInterval(()=>{now.value=clockNow();logisticsTick()},1000)})
+onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimationFrame(frame)})
 </script>
 <template>
 <div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div v-if="worldClock.rate > 1" class="clock-row world-row"><span>세계시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong><span class="clock-rate">×{{worldClock.rate}}</span></div><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(now).replaceAll("-", ".")}}</strong></div></div></header><slot name="account" /><main>
@@ -224,7 +242,7 @@ onUnmounted(()=>{clearInterval(timer);cancelAnimationFrame(frame)})
   <section class="logistics-content" aria-label="임무 목록">
     <div class="mission-toolbar"><strong>자동 임무 수락</strong><button v-if="!autoUnlocked" class="upgrade-button" :disabled="balance<100000000&&companyLevel<20" @click="unlockAuto">해금 · 1억 원</button><button v-else class="upgrade-button" @click="toggleAuto">{{autoEnabled?'ON':'OFF'}}</button></div>
     <div v-if="autoUnlocked" class="sort-buttons"><button v-for="p in (companyLevel<20?['profit','short','long','random']:['short','long','random'])" :key="p" :class="{chosen:autoPriority===p}" @click="setAutoPriority(p)">{{({profit:'높은 보상',short:'짧은 임무',long:'긴 임무',random:'무작위'})[p]}}</button></div>
-    <div class="mission-toolbar"><strong>신규 임무</strong><span class="mission-count">수락 가능 {{Math.max(0,missionLimit-active.length)}}건</span></div>
+    <div class="mission-toolbar"><strong>신규 임무 · {{missionStatus}}</strong><span class="mission-count">수락 가능 {{Math.max(0,missionLimit-active.length)}}건</span></div>
     <div class="sort-buttons" role="group" aria-label="신규 임무 정렬"><button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button></div>
     <article v-for="m in sortedMissions" :key="m.id" class="mission">
       <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(reward(m))}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit" @click="confirmAccept(m)">수락</button></div>
