@@ -1,5 +1,5 @@
 <script setup>
-import {ref,computed,onMounted,onUnmounted} from 'vue'
+import {ref,computed,onMounted,onUnmounted,watch} from 'vue'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
 const BASE_MAX_EARNED=5505013000000, AUTO_COST=100000000, MAX_EARNED=BASE_MAX_EARNED+AUTO_COST
 const props=defineProps({readOnly:Boolean,accountMode:Boolean,initialSave:Object,serverClock:Function})
@@ -201,6 +201,7 @@ const worldClock=computed(()=>{
  return {time,rate:time>=t?1:elapsed<p.fastMs?48:24}
 })
 const gameTime=computed(()=>worldClock.value.time)
+watch(()=>props.initialSave,(save)=>{if(props.accountMode&&save){world.value=JSON.parse(JSON.stringify(save));now.value=clockNow()}},{flush:'sync'})
 function fresh(){const t=clockNow();return {startedAt:yearsAgo(t,30),realStart:t,clockAnchor:{real:t,game:yearsAgo(t,30)}}}
 function persist(w){if(props.readOnly)return;if(props.accountMode)emit('save',JSON.parse(JSON.stringify(w)));else localStorage.setItem(KEY,JSON.stringify(w))}
 function reset(){if(props.readOnly)return;if(!confirm('새 세계를 시작할까요?'))return;const w=fresh();persist(w);world.value=w;now.value=clockNow();logisticsTick()}
