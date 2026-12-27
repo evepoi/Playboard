@@ -57,9 +57,10 @@ export default {
       const device=request.headers.get("X-Playboard-Device");
       if(!token||!device||!/^[a-f0-9-]{36}$/.test(device))return json({error:"unauthorized"},401);
       const digest=await hash(token),holder=await hash(digest+device),now=Date.now();
+      const takeover=new URL(request.url).searchParams.get("takeover")==="1";
       const session=await env.DB.prepare("SELECT user_id FROM playboard_sessions WHERE token_hash=? AND expires_at>?").bind(digest,now).first();
       if(!session)return json({error:"unauthorized"},401);
-      await env.DB.prepare("INSERT INTO playboard_control(user_id,holder,expires_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET holder=excluded.holder,expires_at=excluded.expires_at WHERE playboard_control.expires_at<=? OR playboard_control.holder=excluded.holder").bind(session.user_id,holder,now+45000,now).run();
+      await env.DB.prepare("INSERT INTO playboard_control(user_id,holder,expires_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET holder=excluded.holder,expires_at=excluded.expires_at WHERE playboard_control.expires_at<=? OR playboard_control.holder=excluded.holder OR ?=1").bind(session.user_id,holder,now+45000,now,takeover?1:0).run();
       const row=await env.DB.prepare("SELECT holder,expires_at FROM playboard_control WHERE user_id=?").bind(session.user_id).first();
       return json({writable:row.holder===holder,expiresAt:row.expires_at});
     }
