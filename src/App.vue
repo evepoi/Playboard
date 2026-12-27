@@ -1,9 +1,48 @@
 <script setup>
 import { ref, onMounted, nextTick } from 'vue'
 import WorldPreview from './components/WorldPreview.vue'
+const locationReload=()=>window.location.reload()
 const api='https://playboard-api.evepoi.workers.dev'
 const clientId='180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com'
 const user=ref(null), error=ref(''), button=ref(null), busy=ref(true)
+const ready=ref(false), initialSave=ref(null), accountMode=ref(false), syncStatus=ref(''), conflict=ref(false)
+let revision=0, pending=null, saving=false, timer=null, anchor=null, clockTimer=null
+const serverClock=()=>anchor?anchor.time+Math.max(0,performance.now()-anchor.mono):Date.now()
+async function syncClock(){
+ const start=performance.now()
+ const data=await request('/api/time')
+ anchor={time:data.serverTime+(performance.now()-start)/2,mono:performance.now()}
+}
+async function loadAccount(){
+ await syncClock()
+ const data=await request('/api/save')
+ revision=data.revision;initialSave.value=data.save
+ accountMode.value=true;conflict.value=false;syncStatus.value='서버 연결'
+ ready.value=true
+}
+function queueSave(save){
+ if(!accountMode.value||conflict.value)return
+ pending=save;syncStatus.value='저장 대기'
+ if(!timer)timer=setTimeout(()=>{timer=null;flushSave()},3000)
+}
+async function flushSave(){
+ if(saving||!pending||conflict.value)return
+ saving=true;const snapshot=pending;pending=null
+ try{
+  const data=await request('/api/save',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,save:snapshot})})
+  revision=data.revision;syncStatus.value='서버 저장 완료'
+ }catch(e){
+  pending=pending||snapshot
+  if(e.message==='409'){conflict.value=true;syncStatus.value='다른 기기에서 저장됨 · 다시 불러오기 필요'}
+  else{syncStatus.value='저장 실패 · 재시도 필요'}
+ }finally{saving=false;if(pending&&!conflict.value&&!timer)timer=setTimeout(()=>{timer=null;flushSave()},10000)}
+}
+async function reloadCloud(){
+ if(saving)return
+ if(!confirm('서버 저장을 다시 불러올까요? 현재 미저장 변경은 사라집니다.'))return
+ ready.value=false;clearTimeout(timer);timer=null;pending=null
+ try{await loadAccount()}catch{error.value='서버 저장을 불러오지 못했습니다.'}
+}
 let token=sessionStorage.getItem('playboard.session') || ''
 async function request(path,options={}){
  const r=await fetch(api+path,{...options,headers:{...(options.headers||{}),...(token?{Authorization:'Bearer '+token}:{})}})
@@ -14,7 +53,7 @@ async function signIn(response){
  busy.value=true; error.value=''
  try{
   const data=await request('/api/auth/google',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({credential:response.credential})})
-  token=data.token; sessionStorage.setItem('playboard.session',token); user.value=data.user
+  token=data.token; sessionStorage.setItem('playboard.session',token); user.value=data.user;ready.value=false;await loadAccount()
  }catch{error.value='로그인에 실패했습니다. 다시 시도해 주세요.'}
  finally{busy.value=false}
 }
@@ -23,13 +62,18 @@ async function renderButton(){
  if(button.value && window.google?.accounts?.id) window.google.accounts.id.renderButton(button.value,{theme:'outline',size:'medium',text:'signin_with'})
 }
 async function logout(){
+ if(saving||pending){await flushSave();if(saving||pending){error.value='저장이 완료된 후 로그아웃해 주세요.';return}}
+
  try{await request('/api/auth/logout',{method:'POST'})}catch{error.value='서버 로그아웃에 실패했습니다. 다시 시도해 주세요.';return}
- token=''; sessionStorage.removeItem('playboard.session'); user.value=null
+ token=''; sessionStorage.removeItem('playboard.session'); user.value=null;accountMode.value=false;initialSave.value=null;ready.value=true;syncStatus.value='';conflict.value=false
  window.google?.accounts?.id?.disableAutoSelect()
  await renderButton()
 }
 onMounted(async()=>{
  if(token){try{user.value=(await request('/api/auth/me')).user}catch(e){if(e.message==='401'){token='';sessionStorage.removeItem('playboard.session')}else{error.value='서버 연결을 확인해 주세요.'}}}
+ try{await syncClock();if(user.value)await loadAccount();else if(!token)ready.value=true}catch{error.value='서버 연결 실패 · 새로고침해 주세요.';if(!token)ready.value=true}
+ clockTimer=setInterval(()=>syncClock().catch(()=>{}),60000)
+ window.addEventListener('beforeunload',e=>{if(pending||saving){e.preventDefault();e.returnValue=''}})
  busy.value=false
  const script=document.createElement('script')
  script.src='https://accounts.google.com/gsi/client';script.async=true
@@ -39,17 +83,19 @@ onMounted(async()=>{
 })
 </script>
 <template>
-  <WorldPreview>
+  <WorldPreview v-if="ready" :key="accountMode ? user?.id : 'local'" :account-mode="accountMode" :initial-save="initialSave" :server-clock="serverClock" @save="queueSave">
   <template #account>
   <section class="account-strip" aria-label="Google 계정">
     <template v-if="user"><span>{{ user.name }}</span><button type="button" @click="logout">로그아웃</button></template>
     <div v-else ref="button"></div>
     <span v-if="!user && !busy && !error">Google 계정</span>
+    <span v-if="syncStatus">{{syncStatus}}</span><button v-if="conflict" @click="reloadCloud">다시 불러오기</button>
     <span v-if="busy">인증 확인 중</span>
     <span v-if="error" role="alert">{{ error }}</span>
   </section>
   </template>
   </WorldPreview>
+  <section v-else class="account-strip" role="status">{{error || "서버 저장 불러오는 중"}} <button @click="()=>locationReload()">다시 시도</button></section>
 </template>
 <style scoped>
 .account-strip{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:6px 12px;font-size:12px;flex-shrink:0;background:#192332;min-height:44px}
