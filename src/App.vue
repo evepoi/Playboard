@@ -6,7 +6,7 @@ const api='https://playboard-api.evepoi.workers.dev'
 const clientId='180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com'
 const user=ref(null), error=ref(''), button=ref(null), busy=ref(true)
 const ready=ref(false), initialSave=ref(null), accountMode=ref(false), syncStatus=ref(''), conflict=ref(false)
-const writable=ref(false), viewVersion=ref(0)
+const writable=ref(false)
 const device=crypto.randomUUID()
 let controlBusy=false
 let revision=0, pending=null, saving=false, timer=null, anchor=null, clockTimer=null
@@ -24,11 +24,11 @@ async function controlTick(takeover=false){
   if(!lease.writable||!writable.value){
    writable.value=false
    const data=await request('/api/save')
-   if(data.revision!==revision||lease.writable){initialSave.value=data.save;revision=data.revision;viewVersion.value++}
+   if(data.revision!==revision||lease.writable){initialSave.value=data.save;revision=data.revision}
    if(lease.writable){pending=null;conflict.value=false}
   }
   writable.value=lease.writable
- }catch{writable.value=false}finally{controlBusy=false}
+ }catch{writable.value=false;syncStatus.value='조작권 연결 재시도 중'}finally{controlBusy=false}
 }
 async function loadAccount(){
  await syncClock()
@@ -58,7 +58,7 @@ async function flushSave(){
 async function reloadCloud(){
  if(saving)return
  if(!confirm('서버 저장을 다시 불러올까요? 현재 미저장 변경은 사라집니다.'))return
- ready.value=false;clearTimeout(timer);timer=null;pending=null
+ clearTimeout(timer);timer=null;pending=null
  try{await loadAccount()}catch{error.value='서버 저장을 불러오지 못했습니다.'}
 }
 let token=sessionStorage.getItem('playboard.session') || ''
@@ -102,7 +102,7 @@ onMounted(async()=>{
 })
 </script>
 <template>
-  <WorldPreview v-if="ready" :key="(accountMode ? user?.id : 'local')+'-'+viewVersion" :read-only="accountMode&&!writable" :account-mode="accountMode" :initial-save="initialSave" :server-clock="serverClock" @save="queueSave">
+  <WorldPreview v-if="ready" :key="accountMode ? user?.id : 'local'" :read-only="accountMode&&!writable" :account-mode="accountMode" :initial-save="initialSave" :server-clock="serverClock" @save="queueSave">
   <template #account>
   <section class="account-strip" aria-label="Google 계정">
     <template v-if="user"><span>{{ user.name }}</span><button type="button" @click="logout">로그아웃</button></template>
