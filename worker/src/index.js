@@ -24,7 +24,7 @@ async function verify(token) {
 export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname, method=request.method;
-  const headers={"Cache-Control":"no-store","Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Vary":"Origin"};
+  const headers={"Cache-Control":"no-store","Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Allow-Methods":"GET, POST, PUT, OPTIONS","Vary":"Origin"};
   const json=(body,status=200)=>Response.json(body,{status,headers});
   if(method==="OPTIONS") return new Response(null,{status:204,headers});
   if(method==="GET" && path==="/api/time") return json({serverTime:Date.now()});
@@ -33,10 +33,33 @@ export default {
       await env.DB.prepare("SELECT 1 AS ok").first();
       await env.DB.prepare("SELECT id FROM playboard_users LIMIT 1").first();
       await env.DB.prepare("SELECT token_hash FROM playboard_sessions LIMIT 1").first();
-      return json({service:"playboard-api",version:"0.1.0",authVersion:1,database:"ok",serverTime:Date.now()});
+      await env.DB.prepare("SELECT user_id FROM playboard_saves LIMIT 1").first();
+      return json({service:"playboard-api",saveVersion:1,version:"0.1.0",authVersion:1,database:"ok",serverTime:Date.now()});
     }catch{return json({service:"playboard-api",database:"unavailable"},503);}
   }
   try{
+    if(path==="/api/save" && (method==="GET" || method==="PUT")){
+      const token=request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9-]{72})$/)?.[1];
+      if(!token) return json({error:"unauthorized"},401);
+      const session=await env.DB.prepare("SELECT user_id FROM playboard_sessions WHERE token_hash=? AND expires_at>?").bind(await hash(token),Date.now()).first();
+      if(!session) return json({error:"unauthorized"},401);
+      const id=session.user_id;
+      if(method==="GET"){
+        const row=await env.DB.prepare("SELECT payload,revision,updated_at FROM playboard_saves WHERE user_id=?").bind(id).first();
+        return json(row?{save:JSON.parse(row.payload),revision:row.revision,updatedAt:row.updated_at}:{save:null,revision:0});
+      }
+      if(Number(request.headers.get("Content-Length"))>262144) return json({error:"too_large"},413);
+      const raw=await request.text();
+      if(new TextEncoder().encode(raw).length>262144) return json({error:"too_large"},413);
+      let body;try{body=JSON.parse(raw)}catch{return json({error:"invalid_json"},400)}
+      if(!body || !Number.isSafeInteger(body.revision) || body.revision<0 || !body.save || typeof body.save!=="object" || Array.isArray(body.save)) return json({error:"invalid_save"},400);
+      const now=Date.now(), payload=JSON.stringify(body.save);
+      const result=body.revision===0
+        ?await env.DB.prepare("INSERT INTO playboard_saves(user_id,payload,revision,updated_at) VALUES(?,?,1,?) ON CONFLICT(user_id) DO NOTHING").bind(id,payload,now).run()
+        :await env.DB.prepare("UPDATE playboard_saves SET payload=?,revision=revision+1,updated_at=? WHERE user_id=? AND revision=?").bind(payload,now,id,body.revision).run();
+      if(result.meta.changes!==1) return json({error:"save_conflict"},409);
+      return json({revision:body.revision+1,updatedAt:now});
+    }
     if(method==="POST" && path==="/api/auth/google"){
       let user;
       try{user=await verify((await request.json()).credential);}catch{return json({error:"invalid_google_credential"},401);}
