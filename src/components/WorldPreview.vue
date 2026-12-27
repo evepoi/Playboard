@@ -2,7 +2,10 @@
 import {ref,computed,onMounted,onUnmounted} from 'vue'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
 const BASE_MAX_EARNED=5505013000000, AUTO_COST=100000000, MAX_EARNED=BASE_MAX_EARNED+AUTO_COST
-const now=ref(Date.now()),world=ref(null)
+const props=defineProps({accountMode:Boolean,initialSave:Object,serverClock:Function})
+const emit=defineEmits(['save'])
+const clockNow=()=>props.serverClock?props.serverClock():Date.now()
+const now=ref(clockNow()),world=ref(null)
 const balance=computed(()=>world.value?.logistics?.balance??0)
 const offers=computed(()=>world.value?.logistics?.offers??[])
 const active=computed(()=>world.value?.logistics?.active??[])
@@ -33,7 +36,7 @@ const earned=computed(()=>world.value?.logistics?.earned??0)
 const rewardCost=computed(()=>100000*2**Math.floor((rewardRate.value-20)/10))
 function reward(m){return Math.round(m.total*rewardRate.value/100)}
 function upgradeReward(){
- now.value=Date.now();logisticsTick()
+ now.value=clockNow();logisticsTick()
  const l=world.value?.logistics
  if(!l||l.level>=20||l.rewardRate>=200||l.balance<rewardCost.value)return
  l.balance-=rewardCost.value;l.rewardRate++;persist(world.value)
@@ -43,7 +46,7 @@ const upgradeCost=computed(()=>10000000*2**(companyLevel.value-1))
 const pendingReward=computed(()=>Math.min(Math.max(0,MAX_EARNED-earned.value),active.value.reduce((sum,m)=>sum+reward(m),0)))
 const canUpgrade=computed(()=>companyLevel.value<20&&balance.value>=upgradeCost.value&&transportMinutes.value>=requiredMinutes.value&&(companyLevel.value!==19||(rewardRate.value===200&&autoUnlocked.value)))
 function upgrade(){
- now.value=Date.now();logisticsTick()
+ now.value=clockNow();logisticsTick()
  if(!canUpgrade.value)return
  const l=world.value.logistics
  l.balance-=upgradeCost.value;l.level++
@@ -120,7 +123,7 @@ function confirmAccept(m){
  if(confirm(m.name+' 운송\n운송시간: '+duration(m.minutes*MINUTE)+(companyLevel.value<20?'\n보상: '+money(reward(m)):'')+'\n수락하시겠습니까?'))accept(m.id)
 }
 function accept(id){
- now.value=Date.now();logisticsTick()
+ now.value=clockNow();logisticsTick()
  const l=world.value?.logistics
  if(!l||l.active.length>=missionLimit.value)return
  const i=l.offers.findIndex(m=>m.id===id)
@@ -180,21 +183,23 @@ const worldClock=computed(()=>{
  return {time,rate:time>=t?1:elapsed<p.fastMs?48:24}
 })
 const gameTime=computed(()=>worldClock.value.time)
-function fresh(){const t=Date.now();return {startedAt:yearsAgo(t,30),realStart:t,clockAnchor:{real:t,game:yearsAgo(t,30)}}}
-function persist(w){localStorage.setItem(KEY,JSON.stringify(w))}
-function reset(){if(!confirm('새 세계를 시작할까요?'))return;const w=fresh();persist(w);world.value=w;now.value=Date.now();logisticsTick()}
+function fresh(){const t=clockNow();return {startedAt:yearsAgo(t,30),realStart:t,clockAnchor:{real:t,game:yearsAgo(t,30)}}}
+function persist(w){if(props.accountMode)emit('save',JSON.parse(JSON.stringify(w)));else localStorage.setItem(KEY,JSON.stringify(w))}
+function reset(){if(!confirm('새 세계를 시작할까요?'))return;const w=fresh();persist(w);world.value=w;now.value=clockNow();logisticsTick()}
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
 let timer,frame
-function animateClock(){now.value=Date.now();frame=requestAnimationFrame(animateClock)}
+function animateClock(){now.value=clockNow();frame=requestAnimationFrame(animateClock)}
 onMounted(()=>{try{
+ if(props.accountMode){world.value=props.initialSave?JSON.parse(JSON.stringify(props.initialSave)):fresh()}else{
  const oldKey='playboard-projects-v1'
  const old=JSON.parse(localStorage.getItem(oldKey)||'null')
  world.value=JSON.parse(localStorage.getItem(KEY)||'null')||old?.world||fresh()
  persist(world.value)
  localStorage.removeItem(oldKey)
  localStorage.removeItem(oldKey+'-sample-20261223')
+ }
 }catch(e){console.error(e);if(!world.value)world.value=fresh()}
-logisticsTick();frame=requestAnimationFrame(animateClock);timer=setInterval(()=>{now.value=Date.now();logisticsTick()},1000)})
+logisticsTick();frame=requestAnimationFrame(animateClock);timer=setInterval(()=>{now.value=clockNow();logisticsTick()},1000)})
 onUnmounted(()=>{clearInterval(timer);cancelAnimationFrame(frame)})
 </script>
 <template>
