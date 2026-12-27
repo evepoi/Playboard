@@ -1,3 +1,4 @@
+import {TIME_MODEL,CUTOVER,normalizeSave} from './time-model.mjs';
 const catalog=[
  ['농업','농산물',120,480,60000],['축산','사료',120,480,65000],['수산','냉동수산물',120,600,90000],['식품','식자재',30,180,50000],['유통','생활용품',60,300,50000],['택배','소화물',60,360,50000],['건설','철근',120,480,80000],['제조','산업 원자재',180,720,80000],['자동차','완성차',240,720,90000],['전자','전자부품',60,480,75000],['에너지','연료',180,720,100000],['의료','의약품',60,360,90000],['환경','재활용품',60,480,60000],['중공업','산업기계',360,1440,100000],['중공업','대형 중장비',720,2880,150000],['이사','가구',120,480,70000],['식품','냉동식품',120,600,90000]]
 
@@ -48,7 +49,7 @@ export default {
       await env.DB.prepare("SELECT id FROM playboard_users LIMIT 1").first();
       await env.DB.prepare("SELECT token_hash FROM playboard_sessions LIMIT 1").first();
       await env.DB.prepare("SELECT user_id FROM playboard_saves LIMIT 1").first();
-      return json({service:"playboard-api",saveVersion:1,version:"0.1.0",authVersion:1,database:"ok",serverTime:Date.now()});
+      return json({service:"playboard-api",saveVersion:1,version:"0.1.0",authVersion:1,timeModel:TIME_MODEL,database:"ok",serverTime:Date.now()});
     }catch{return json({service:"playboard-api",database:"unavailable"},503);}
   }
   try{
@@ -72,7 +73,7 @@ export default {
       const id=session.user_id;
       if(method==="GET"){
         const row=await env.DB.prepare("SELECT payload,revision,updated_at FROM playboard_saves WHERE user_id=?").bind(id).first();
-        return json(row?{save:JSON.parse(row.payload),revision:row.revision,updatedAt:row.updated_at}:{save:null,revision:0});
+        return json(row?{save:normalizeSave(JSON.parse(row.payload),Math.max(CUTOVER,row.updated_at)),revision:row.revision,updatedAt:row.updated_at}:{save:null,revision:0});
       }
       const device=request.headers.get("X-Playboard-Device");
       if(!device||!/^[a-f0-9-]{36}$/.test(device))return json({error:"read_only"},423);
@@ -82,7 +83,8 @@ export default {
       if(new TextEncoder().encode(raw).length>262144) return json({error:"too_large"},413);
       let body;try{body=JSON.parse(raw)}catch{return json({error:"invalid_json"},400)}
       if(!body || !Number.isSafeInteger(body.revision) || body.revision<0 || !body.save || typeof body.save!=="object" || Array.isArray(body.save)) return json({error:"invalid_save"},400);
-      const now=Date.now(), payload=JSON.stringify(body.save);
+      if(body.save.timeModel!==TIME_MODEL)return json({error:'time_model_upgrade_required'},409);
+      const now=Date.now(), payload=JSON.stringify(normalizeSave(body.save,now));
       const result=body.revision===0
         ?await env.DB.prepare("INSERT INTO playboard_saves(user_id,payload,revision,updated_at) SELECT ?,?,1,? WHERE EXISTS(SELECT 1 FROM playboard_control WHERE user_id=? AND holder=? AND expires_at>?) ON CONFLICT(user_id) DO NOTHING").bind(id,payload,now,id,holder,now).run()
         :await env.DB.prepare("UPDATE playboard_saves SET payload=?,revision=revision+1,updated_at=? WHERE user_id=? AND revision=? AND EXISTS(SELECT 1 FROM playboard_control WHERE user_id=? AND holder=? AND expires_at>?)").bind(payload,now,id,body.revision,id,holder,now).run();

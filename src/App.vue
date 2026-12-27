@@ -10,10 +10,11 @@ const writable=ref(false)
 const device=crypto.randomUUID()
 let controlBusy=false
 let revision=0, pending=null, saving=false, timer=null, anchor=null, clockTimer=null
-const serverClock=()=>anchor?anchor.time+Math.max(0,performance.now()-anchor.mono):Date.now()
+const serverClock=()=>anchor.time+Math.max(0,performance.now()-anchor.mono)
 async function syncClock(){
  const start=performance.now()
  const data=await request('/api/time')
+ if(!Number.isFinite(data.serverTime))throw Error('invalid_server_time')
  anchor={time:data.serverTime+(performance.now()-start)/2,mono:performance.now()}
 }
 async function controlTick(takeover=false){
@@ -51,7 +52,7 @@ async function flushSave(){
  }catch(e){
   pending=pending||snapshot
   if(e.message==='423'){writable.value=false;syncStatus.value='읽기 전용'}
-  else if(e.message==='409'){conflict.value=true;syncStatus.value='다른 기기에서 저장됨 · 다시 불러오기 필요'}
+  else if(e.message==='409'){conflict.value=true;syncStatus.value='저장 버전이 변경됨 · 다시 불러오기 필요'}
   else{syncStatus.value='저장 실패 · 재시도 필요'}
  }finally{saving=false;if(pending&&writable.value&&!conflict.value&&!timer)timer=setTimeout(()=>{timer=null;flushSave()},10000)}
 }
@@ -89,9 +90,10 @@ async function logout(){
 }
 onMounted(async()=>{
  if(token){try{user.value=(await request('/api/auth/me')).user}catch(e){if(e.message==='401'){token='';sessionStorage.removeItem('playboard.session')}else{error.value='서버 연결을 확인해 주세요.'}}}
- try{await syncClock();if(user.value)await loadAccount();else if(!token)ready.value=true}catch{error.value='서버 연결 실패 · 새로고침해 주세요.';if(!token)ready.value=true}
+ try{await syncClock();if(user.value)await loadAccount();else if(!token)ready.value=true}catch{error.value='서버 표준시간 연결 실패 · 새로고침해 주세요.';ready.value=false}
  setInterval(controlTick,10000)
  clockTimer=setInterval(()=>syncClock().catch(()=>{}),60000)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncClock().catch(()=>{})})
  window.addEventListener('beforeunload',e=>{if(pending||saving){e.preventDefault();e.returnValue=''}})
  busy.value=false
  const script=document.createElement('script')

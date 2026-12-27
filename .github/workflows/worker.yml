@@ -26,11 +26,12 @@ jobs:
         with:
           node-version: '22'
       - run: node --input-type=module --check < src/index.js
+      - run: node --test src/time-model.test.mjs
       - run: npx --yes wrangler@4 d1 migrations apply playboard-db --remote
       - run: npx --yes wrangler@4 deploy
       - name: Verify deployed API
         run: |
-          curl --fail --silent --show-error --retry 5 --retry-all-errors https://playboard-api.evepoi.workers.dev/api/health | jq -e '.service == "playboard-api" and .database == "ok" and .version == "0.1.0" and .authVersion == 1 and .saveVersion == 1'
+          curl --fail --silent --show-error --retry 5 --retry-all-errors https://playboard-api.evepoi.workers.dev/api/health | jq -e '.service == "playboard-api" and .database == "ok" and .version == "0.1.0" and .authVersion == 1 and .saveVersion == 1 and .timeModel == "server-standard-v1"'
           curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/time | jq -e '.serverTime | type == "number"'
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' https://playboard-api.evepoi.workers.dev/api/auth/me)" = 401
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"credential":"invalid"}' https://playboard-api.evepoi.workers.dev/api/auth/google)" = 401

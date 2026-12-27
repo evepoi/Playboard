@@ -1,10 +1,11 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted,watch} from 'vue'
+import {normalizeSave,TIME_MODEL} from '../../worker/src/time-model.mjs'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
 const BASE_MAX_EARNED=5505013000000, AUTO_COST=100000000, MAX_EARNED=BASE_MAX_EARNED+AUTO_COST
 const props=defineProps({readOnly:Boolean,accountMode:Boolean,initialSave:Object,serverClock:Function})
 const emit=defineEmits(['save'])
-const clockNow=()=>props.serverClock?props.serverClock():Date.now()
+const clockNow=()=>props.serverClock()
 const now=ref(clockNow()),world=ref(null)
 const balance=computed(()=>world.value?.logistics?.balance??0)
 const offers=computed(()=>world.value?.logistics?.offers??[])
@@ -154,72 +155,23 @@ function duration(ms){const m=Math.max(0,Math.ceil(ms/MINUTE)),d=Math.floor(m/14
 function money(n){return n.toLocaleString('ko-KR')+'원'}
 function progress(m){return Math.max(0,Math.min(100,(gameTime.value-m.start)/(m.end-m.start)*100))}
 
-const KST_OFFSET=9*60*MINUTE
-function yearsAgo(t, years=10){
- const z=new Date(t+KST_OFFSET), month=z.getUTCMonth(), day=z.getUTCDate(), year=z.getUTCFullYear()-years
- z.setUTCDate(1)
- z.setUTCFullYear(year)
- const end=new Date(0)
- end.setUTCFullYear(year,month+1,0)
- z.setUTCDate(Math.min(day,end.getUTCDate()))
- return z.getTime()-KST_OFFSET
-}
-function firstNormalTick(real,game){
- if(game>=yearsAgo(real))return 0
- const dayMs=DAY_MINUTES*MINUTE, gap=real-game
- // Local calendar anniversaries can shift the cutoff at midnight.
- // The possible crossing is within a short window, split at those midnights.
- const first=Math.max(0,Math.ceil((gap-3654*dayMs)/47))
- const last=Math.ceil((gap-3650*dayMs)/47)
- for(let elapsed=first;elapsed<=last;){
-  const t=real+elapsed
-  const nextDay=(Math.floor((t+KST_OFFSET)/dayMs)+1)*dayMs-KST_OFFSET
-  const next=elapsed+Math.max(0,Math.ceil((yearsAgo(t)-(game+elapsed*48))/47))
-  if(next<nextDay-real)return next
-  elapsed=nextDay-real
- }
- return last
-}
-function legacyGameTime(w,t){
- return w.startedAt===w.realStart?t:Math.min(t,w.startedAt+Math.max(0,t-w.realStart)*24)
-}
-const clockPlan=computed(()=>{
- const a=world.value?.clockAnchor
- if(!a||!Number.isFinite(a.real)||!Number.isFinite(a.game))return null
- return {...a,fastMs:firstNormalTick(a.real,a.game)}
-})
-const worldClock=computed(()=>{
- const t=now.value,w=world.value,p=clockPlan.value
- if(!w)return {time:t,rate:1}
- if(!p){
-  const time=legacyGameTime(w,t)
-  return {time,rate:time>=t?1:24}
- }
- const elapsed=Math.max(0,t-p.real)
- const fast=Math.min(elapsed,p.fastMs)
- const time=Math.min(t,p.game+fast*48+(elapsed-fast)*24)
- return {time,rate:time>=t?1:elapsed<p.fastMs?48:24}
-})
-const gameTime=computed(()=>worldClock.value.time)
-watch(()=>props.initialSave,(save)=>{if(props.accountMode&&save){world.value=JSON.parse(JSON.stringify(save));now.value=clockNow()}},{flush:'sync'})
-function fresh(){const t=clockNow();return {startedAt:yearsAgo(t,30),realStart:t,clockAnchor:{real:t,game:yearsAgo(t,30)}}}
-function persist(w){if(props.readOnly)return;if(props.accountMode)emit('save',JSON.parse(JSON.stringify(w)));else localStorage.setItem(KEY,JSON.stringify(w))}
+const gameTime=computed(()=>now.value)
+watch(()=>props.initialSave,(save)=>{if(props.accountMode&&save){now.value=clockNow();world.value=normalizeSave(JSON.parse(JSON.stringify(save)),now.value)}},{flush:'sync'})
+function fresh(){return {timeModel:TIME_MODEL}}
+function persist(w){if(props.readOnly)return;const save=normalizeSave(JSON.parse(JSON.stringify(w)),clockNow());if(props.accountMode)emit('save',save);else localStorage.setItem(KEY,JSON.stringify(save))}
 function reset(){
  if(props.readOnly||!world.value)return
- if(!confirm('세계시간은 유지하고 게임 진행 데이터만 초기화할까요?'))return
- const previous=world.value
- const w={startedAt:previous.startedAt,realStart:previous.realStart}
- if(previous.clockAnchor)w.clockAnchor={...previous.clockAnchor}
- world.value=w;now.value=clockNow();logisticsTick();persist(world.value)
+ if(!confirm('서버 표준시간은 유지하고 게임 진행 데이터만 초기화할까요?'))return
+ world.value=fresh();now.value=clockNow();logisticsTick();persist(world.value)
 }
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
 let timer,frame,missionTimer
 function animateClock(){now.value=clockNow();frame=requestAnimationFrame(animateClock)}
 onMounted(()=>{try{
- if(props.accountMode){world.value=props.initialSave?JSON.parse(JSON.stringify(props.initialSave)):fresh()}else{
+ if(props.accountMode){world.value=props.initialSave?normalizeSave(JSON.parse(JSON.stringify(props.initialSave)),clockNow()):fresh()}else{
  const oldKey='playboard-projects-v1'
  const old=JSON.parse(localStorage.getItem(oldKey)||'null')
- world.value=JSON.parse(localStorage.getItem(KEY)||'null')||old?.world||fresh()
+ world.value=normalizeSave(JSON.parse(localStorage.getItem(KEY)||'null')||old?.world||fresh(),clockNow())
  persist(world.value)
  localStorage.removeItem(oldKey)
  localStorage.removeItem(oldKey+'-sample-20261223')
@@ -229,7 +181,7 @@ refillMissions();missionTimer=setInterval(refillMissions,15000);logisticsTick();
 onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimationFrame(frame)})
 </script>
 <template>
-<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div v-if="worldClock.rate > 1" class="clock-row world-row"><span>세계시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong><span class="clock-rate">×{{worldClock.rate}}</span></div><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(now).replaceAll("-", ".")}}</strong></div></div></header><slot name="account" /><main :class="{'read-only':readOnly}">
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div></div></header><slot name="account" /><main :class="{'read-only':readOnly}">
   <div class="idle-header">
     <div class="funds-row"><span>{{companyLevel<20?'보유 자금':'누적 운송시간'}}</span><strong>{{companyLevel<20?money(balance):hours(transportMinutes)}}</strong></div>
     <div class="company-level"><strong>회사 Lv.{{companyLevel}}</strong><span v-if="companyLevel<20">정산 예정 +{{money(pendingReward)}}</span><span v-else>최고 레벨</span></div>
