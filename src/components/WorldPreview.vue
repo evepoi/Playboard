@@ -204,7 +204,14 @@ const gameTime=computed(()=>worldClock.value.time)
 watch(()=>props.initialSave,(save)=>{if(props.accountMode&&save){world.value=JSON.parse(JSON.stringify(save));now.value=clockNow()}},{flush:'sync'})
 function fresh(){const t=clockNow();return {startedAt:yearsAgo(t,30),realStart:t,clockAnchor:{real:t,game:yearsAgo(t,30)}}}
 function persist(w){if(props.readOnly)return;if(props.accountMode)emit('save',JSON.parse(JSON.stringify(w)));else localStorage.setItem(KEY,JSON.stringify(w))}
-function reset(){if(props.readOnly)return;if(!confirm('새 세계를 시작할까요?'))return;const w=fresh();persist(w);world.value=w;now.value=clockNow();logisticsTick()}
+function reset(){
+ if(props.readOnly||!world.value)return
+ if(!confirm('세계시간은 유지하고 게임 진행 데이터만 초기화할까요?'))return
+ const previous=world.value
+ const w={startedAt:previous.startedAt,realStart:previous.realStart}
+ if(previous.clockAnchor)w.clockAnchor={...previous.clockAnchor}
+ world.value=w;now.value=clockNow();logisticsTick();persist(world.value)
+}
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
 let timer,frame,missionTimer
 function animateClock(){now.value=clockNow();frame=requestAnimationFrame(animateClock)}
@@ -257,7 +264,7 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
     </article>
     <p v-if="!active.length" class="idle-empty">진행 중인 임무 없음</p>
   </section>
-</main><footer><button :disabled="readOnly" class="reset" @click="reset">전체 초기화</button></footer></div>
+</main><footer><button :disabled="readOnly" class="reset" @click="reset">게임 초기화</button></footer></div>
 </template>
 <style scoped>
 .board{position:fixed;inset:0;background:#101722;color:#e8edf5;display:flex;flex-direction:column;font:14px/1.45 system-ui,sans-serif}
