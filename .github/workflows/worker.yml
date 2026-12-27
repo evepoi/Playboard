@@ -36,3 +36,4 @@ jobs:
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"credential":"invalid"}' https://playboard-api.evepoi.workers.dev/api/auth/google)" = 401
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' https://playboard-api.evepoi.workers.dev/api/save)" = 401
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{}' https://playboard-api.evepoi.workers.dev/api/save)" = 401
+          curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/missions | jq -e '(.missions | length == 256) and all(.missions[]; .minutes > 0 and .total > 0 and .interval >= 10 and .interval <= 30 and .lifetime >= 60 and .lifetime <= 360)'
