@@ -2,7 +2,7 @@
 import {ref,computed,onMounted,onUnmounted} from 'vue'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
 const BASE_MAX_EARNED=5505013000000, AUTO_COST=100000000, MAX_EARNED=BASE_MAX_EARNED+AUTO_COST
-const props=defineProps({accountMode:Boolean,initialSave:Object,serverClock:Function})
+const props=defineProps({readOnly:Boolean,accountMode:Boolean,initialSave:Object,serverClock:Function})
 const emit=defineEmits(['save'])
 const clockNow=()=>props.serverClock?props.serverClock():Date.now()
 const now=ref(clockNow()),world=ref(null)
@@ -23,19 +23,19 @@ const transportMinutes=computed(()=>(world.value?.logistics?.transportMinutes??0
 const autoUnlocked=computed(()=>world.value?.logistics?.autoUnlocked===true)
 const autoEnabled=computed(()=>world.value?.logistics?.autoEnabled===true)
 const autoPriority=computed(()=>world.value?.logistics?.autoPriority??'profit')
-function unlockAuto(){
+function unlockAuto(){if(props.readOnly)return;
  const l=world.value?.logistics
  if(!l||l.autoUnlocked||(l.level<20&&l.balance<AUTO_COST))return
  if(l.level<20)l.balance-=AUTO_COST
  l.autoUnlocked=true;l.autoEnabled=true;l.autoCursor=gameTime.value;logisticsTick();persist(world.value)
 }
-function toggleAuto(){const l=world.value?.logistics;if(!l?.autoUnlocked)return;l.autoEnabled=!l.autoEnabled;l.autoCursor=gameTime.value;logisticsTick();persist(world.value)}
-function setAutoPriority(value){const l=world.value?.logistics;if(!l)return;l.autoPriority=value;persist(world.value)}
+function toggleAuto(){if(props.readOnly)return;const l=world.value?.logistics;if(!l?.autoUnlocked)return;l.autoEnabled=!l.autoEnabled;l.autoCursor=gameTime.value;logisticsTick();persist(world.value)}
+function setAutoPriority(value){if(props.readOnly)return;const l=world.value?.logistics;if(!l)return;l.autoPriority=value;persist(world.value)}
 const rewardRate=computed(()=>world.value?.logistics?.rewardRate??20)
 const earned=computed(()=>world.value?.logistics?.earned??0)
 const rewardCost=computed(()=>100000*2**Math.floor((rewardRate.value-20)/10))
 function reward(m){return Math.round(m.total*rewardRate.value/100)}
-function upgradeReward(){
+function upgradeReward(){if(props.readOnly)return;
  now.value=clockNow();logisticsTick()
  const l=world.value?.logistics
  if(!l||l.level>=20||l.rewardRate>=200||l.balance<rewardCost.value)return
@@ -45,7 +45,7 @@ const requiredMinutes=computed(()=>500*companyLevel.value**2*60)
 const upgradeCost=computed(()=>10000000*2**(companyLevel.value-1))
 const pendingReward=computed(()=>Math.min(Math.max(0,MAX_EARNED-earned.value),active.value.reduce((sum,m)=>sum+reward(m),0)))
 const canUpgrade=computed(()=>companyLevel.value<20&&balance.value>=upgradeCost.value&&transportMinutes.value>=requiredMinutes.value&&(companyLevel.value!==19||(rewardRate.value===200&&autoUnlocked.value)))
-function upgrade(){
+function upgrade(){if(props.readOnly)return;
  now.value=clockNow();logisticsTick()
  if(!canUpgrade.value)return
  const l=world.value.logistics
@@ -59,7 +59,7 @@ const missionPool=[]
 let fetchingMissions=false
 const missionStatus=ref('서버 임무 연결 중')
 async function refillMissions(){
- if(fetchingMissions||missionPool.length>=64)return
+ if(props.readOnly||fetchingMissions||missionPool.length>=64)return
  fetchingMissions=true
  try{
   const response=await fetch('https://playboard-api.evepoi.workers.dev/api/missions')
@@ -85,7 +85,7 @@ function generateOffers(l,t){
  return false
 }
 function logisticsTick(){
- if(!world.value)return
+ if(props.readOnly||!world.value)return
  const w=world.value,t=gameTime.value
  let changed=false
  if(!w.logistics){w.logistics={balance:0,offers:[],active:[],seq:0,nextOffer:t};changed=true}
@@ -136,11 +136,11 @@ function logisticsTick(){
  if(generateOffers(l,t))changed=true
  if(changed)persist(w)
 }
-function confirmAccept(m){
+function confirmAccept(m){if(props.readOnly)return;
  if(active.value.length>=missionLimit.value)return
  if(confirm(m.name+' 운송\n운송시간: '+duration(m.minutes*MINUTE)+(companyLevel.value<20?'\n보상: '+money(reward(m)):'')+'\n수락하시겠습니까?'))accept(m.id)
 }
-function accept(id){
+function accept(id){if(props.readOnly)return;
  now.value=clockNow();logisticsTick()
  const l=world.value?.logistics
  if(!l||l.active.length>=missionLimit.value)return
@@ -202,8 +202,8 @@ const worldClock=computed(()=>{
 })
 const gameTime=computed(()=>worldClock.value.time)
 function fresh(){const t=clockNow();return {startedAt:yearsAgo(t,30),realStart:t,clockAnchor:{real:t,game:yearsAgo(t,30)}}}
-function persist(w){if(props.accountMode)emit('save',JSON.parse(JSON.stringify(w)));else localStorage.setItem(KEY,JSON.stringify(w))}
-function reset(){if(!confirm('새 세계를 시작할까요?'))return;const w=fresh();persist(w);world.value=w;now.value=clockNow();logisticsTick()}
+function persist(w){if(props.readOnly)return;if(props.accountMode)emit('save',JSON.parse(JSON.stringify(w)));else localStorage.setItem(KEY,JSON.stringify(w))}
+function reset(){if(props.readOnly)return;if(!confirm('새 세계를 시작할까요?'))return;const w=fresh();persist(w);world.value=w;now.value=clockNow();logisticsTick()}
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
 let timer,frame,missionTimer
 function animateClock(){now.value=clockNow();frame=requestAnimationFrame(animateClock)}
@@ -221,7 +221,7 @@ refillMissions();missionTimer=setInterval(refillMissions,15000);logisticsTick();
 onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimationFrame(frame)})
 </script>
 <template>
-<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div v-if="worldClock.rate > 1" class="clock-row world-row"><span>세계시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong><span class="clock-rate">×{{worldClock.rate}}</span></div><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(now).replaceAll("-", ".")}}</strong></div></div></header><slot name="account" /><main>
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div v-if="worldClock.rate > 1" class="clock-row world-row"><span>세계시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong><span class="clock-rate">×{{worldClock.rate}}</span></div><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(now).replaceAll("-", ".")}}</strong></div></div></header><slot name="account" /><main :class="{'read-only':readOnly}">
   <div class="idle-header">
     <div class="funds-row"><span>{{companyLevel<20?'보유 자금':'누적 운송시간'}}</span><strong>{{companyLevel<20?money(balance):hours(transportMinutes)}}</strong></div>
     <div class="company-level"><strong>회사 Lv.{{companyLevel}}</strong><span v-if="companyLevel<20">정산 예정 +{{money(pendingReward)}}</span><span v-else>최고 레벨</span></div>
@@ -256,7 +256,7 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
     </article>
     <p v-if="!active.length" class="idle-empty">진행 중인 임무 없음</p>
   </section>
-</main><footer><button class="reset" @click="reset">전체 초기화</button></footer></div>
+</main><footer><button :disabled="readOnly" class="reset" @click="reset">전체 초기화</button></footer></div>
 </template>
 <style scoped>
 .board{position:fixed;inset:0;background:#101722;color:#e8edf5;display:flex;flex-direction:column;font:14px/1.45 system-ui,sans-serif}
@@ -371,4 +371,5 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
 .active-progress .smooth-progress{flex:1;width:auto;flex-shrink:1}
 .active-progress .smooth-progress>i{background:#83c9a2}
 @media(prefers-reduced-motion:reduce){.smooth-progress>i{transition:none}}
+.read-only .upgrade-button,.read-only .accept,.read-only .sort-buttons button{pointer-events:none;opacity:.5}
 </style>
