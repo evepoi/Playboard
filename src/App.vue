@@ -39,15 +39,19 @@ onMounted(async()=>{
 })
 </script>
 <template>
+  <WorldPreview>
+  <template #account>
   <section class="account-strip" aria-label="Google 계정">
     <template v-if="user"><span>{{ user.name }}</span><button type="button" @click="logout">로그아웃</button></template>
     <div v-else ref="button"></div>
+    <span v-if="!user && !busy && !error">Google 계정</span>
     <span v-if="busy">인증 확인 중</span>
     <span v-if="error" role="alert">{{ error }}</span>
   </section>
-  <WorldPreview />
+  </template>
+  </WorldPreview>
 </template>
 <style scoped>
-.account-strip{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:6px 12px;font-size:12px}
-.account-strip button{font:inherit;cursor:pointer}
+.account-strip{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:6px 12px;font-size:12px;flex-shrink:0;background:#192332;min-height:44px}
+.account-strip button{font:inherit;cursor:pointer;min-height:32px;padding:5px 10px}
 </style>
