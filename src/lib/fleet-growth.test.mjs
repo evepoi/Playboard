@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initializeGrowth,vehicleCountFor,personalLevelFor,vehicleCostFor,buyVehicle,freeVehicles,settleCompleted,availableVehicles,dispatchVehicle,vehiclesFor,couplingCost,couplingLevel,canCouple,addCar} from './fleet-growth.mjs';
+import {initializeGrowth,vehicleCountFor,personalLevelFor,vehicleCostFor,buyVehicle,freeVehicles,settleCompleted,availableVehicles,dispatchVehicle,vehiclesFor,couplingCost,couplingLevel,canCouple,addCar,instantGross,completeInstant,refillInstantOffers} from './fleet-growth.mjs';
 test('new and legacy games initialize to one vehicle, retaining old money and dispatched missions',()=>{
  const legacy={balance:35000,level:15,active:[{id:1},{id:2}],rewardRate:40};
  assert.ok(initializeGrowth(legacy));assert.equal(legacy.vehicleCount,1);assert.equal(legacy.completedTons,0);
@@ -68,4 +68,28 @@ test('larger model couples like a train, cannot extend an active formation',()=>
  assert.equal(canCouple(l,2),false);assert.equal(addCar(l,2),false);
  assert.equal(freeVehicles(l),1);assert.equal(l.offers[0].remainingTons,80);
  const restored=JSON.parse(JSON.stringify(l));initializeGrowth(restored);assert.equal(vehiclesFor(restored)[1].cars,2);assert.equal(restored.active[0].vehicleCapacityTons,40);
+});
+
+test('manual dispatch immediately settles and frees formation, preserving remaining offer and actual load',()=>{
+ const l={balance:0,earned:0,transportMinutes:0,completedTons:0,vehicleCount:1,active:[],seq:1,offers:[{id:1,name:'화물',quantityTons:25,remainingTons:25,minutes:30,total:10000}]};
+ initializeGrowth(l);
+ const reward=m=>m.total*m.loadTons/10;
+ const a=completeInstant(l,0,100,1,reward,m=>instantGross(m,100),100000);
+ assert.equal(a.trip.loadTons,10);assert.equal(a.paid,10000);assert.equal(l.active.length,0);assert.equal(freeVehicles(l),1);assert.equal(l.completedTons,10);
+ completeInstant(l,0,100,1,reward,m=>instantGross(m,100),100000);
+ const last=completeInstant(l,0,100,1,reward,m=>instantGross(m,100),100000);
+ assert.equal(last.trip.loadTons,5);assert.equal(last.paid,5000);assert.equal(l.balance,25000);assert.equal(l.completedTons,25);
+ assert.equal(l.offers.length,0);assert.equal(settleCompleted(l,100,reward,100000),false);
+});
+test('manual long special jobs remove waiting premium, legacy dispatched trip remains unchanged',()=>{
+ const l={balance:0,earned:0,transportMinutes:0,completedTons:0,vehicleCount:2,fleet:[{id:1,modelId:'platform10',cars:1},{id:2,modelId:'platform10',cars:1}],active:[{id:1,vehicleId:2,loadTons:10,minutes:30,end:200,total:10000}],seq:2,offers:[{id:2,quantityTons:100,remainingTons:100,minutes:4350,total:435000}]};
+ const a=completeInstant(l,0,100,1,m=>m.total,m=>instantGross(m,100),100000);
+ assert.equal(a.paid,3000);assert.equal(l.active.length,1);assert.equal(l.active[0].end,200);assert.equal(l.active[0].total,10000);
+ assert.equal(settleCompleted(l,200,m=>m.total,100000),true);assert.equal(l.balance,13000);
+});
+test('instant mission list replenishes only from available server offers',()=>{
+ const l={offers:[{id:1}]};let supply=2;
+ assert.equal(refillInstantOffers(l,()=>({id:--supply+2}),()=>supply>0),true);
+ assert.equal(l.offers.length,3);
+ assert.equal(refillInstantOffers(l,()=>{throw Error('no supply')},()=>false),false);
 });

@@ -1,4 +1,4 @@
-import {claimLoad,MAX_FORMATION_CARS} from '../../worker/src/transport-quantity.mjs';
+import {claimLoad,MAX_FORMATION_CARS,tripGross} from '../../worker/src/transport-quantity.mjs';
 // Prototype: start with one outsourcing vehicle, each dispatch uses one vehicle.
 export const MAX_FLEET=100;
 export const FIRST_LOAD_TONS=10;
@@ -91,4 +91,29 @@ export function settleCompleted(l,at,reward,maximumEarned){
  l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);
  l.active=l.active.filter(m=>m.end>at);
  return true;
+}
+
+// Manual play is instantaneous; the paid auto-transport still runs on real time.
+// Remove the long waiting-time premium only for instant trips, not existing trips.
+export function instantGross(m,at,capacity){
+ const gross=tripGross(m,at,capacity);
+ if(!Number.isFinite(m.minutes)||m.minutes<1440)return gross;
+ const ordinaryMinutes=m.minutes%1440||60;
+ return gross*ordinaryMinutes/m.minutes;
+}
+export function completeInstant(l,index,at,id,reward,instantReward,maximumEarned){
+ const trip=dispatchVehicle(l,index,at,id);
+ if(!trip)return null;
+ trip.end=at;
+ const before=l.balance;
+ settleCompleted(l,at,m=>m===trip?instantReward(m):reward(m),maximumEarned);
+ return {trip,paid:l.balance-before};
+}
+export function refillInstantOffers(l,makeOffer,hasSupply,minimum=10){
+ let changed=false;
+ while(l.offers.length<minimum&&hasSupply()){
+  l.offers.push(makeOffer());
+  changed=true;
+ }
+ return changed;
 }
