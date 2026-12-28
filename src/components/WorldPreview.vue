@@ -76,7 +76,7 @@ function newOffer(l,t){
  const {lifetime,interval,...mission}=missionPool.shift()
  l.nextOffer=t+interval*MINUTE
  const quantityTons=offerTons(mission)
- const offer={...mission,quantityTons,remainingTons:quantityTons,id:++l.seq,expires:t+lifetime*MINUTE}
+ const offer={...mission,quantityTons,remainingTons:quantityTons,id:++l.seq}
  initializeNpc(offer,t)
  return offer
 }
@@ -95,7 +95,10 @@ function logisticsTick(){
  let changed=false
  if(!w.logistics){w.logistics={balance:0,offers:[],active:[],seq:0,nextOffer:t};changed=true}
  const l=w.logistics
- for(const m of l.offers)if(initializeNpc(m,t))changed=true
+ for(const m of l.offers){
+  if('expires' in m){delete m.expires;changed=true}
+  if(initializeNpc(m,t))changed=true
+ }
  if(!Number.isInteger(l.level)){l.level=1;changed=true}
  if(!Number.isFinite(l.transportMinutes)){l.transportMinutes=0;changed=true}
  if(!Number.isInteger(l.rewardRate)){l.rewardRate=l.level===20?200:20;changed=true}
@@ -113,7 +116,7 @@ function logisticsTick(){
    l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>at);changed=true
   }
   const fill=(at)=>{
-   const valid=l.offers.filter(m=>(!Number.isFinite(m.expires)||m.expires>at)&&availableTons(m,at)>0)
+   const valid=l.offers.filter(m=>availableTons(m,at)>0)
    if(valid.length!==l.offers.length){l.offers=valid;changed=true}
    if(generateOffers(l,at))changed=true
    while(l.active.length<limit&&l.offers.length){
@@ -136,8 +139,7 @@ function logisticsTick(){
  l.autoCursor=t
  const done=l.active.filter(m=>m.end<=t)
  if(done.length){if(l.level<20){const paid=Math.min(Math.max(0,MAX_EARNED-l.earned),done.reduce((sum,m)=>sum+reward(m),0));l.balance+=paid;l.earned+=paid;}l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>t);changed=true}
- for(const m of l.offers){if(!Number.isFinite(m.expires)){m.expires=t+60*MINUTE;changed=true}}
- const valid=l.offers.filter(m=>m.expires>t&&availableTons(m,t)>0)
+ const valid=l.offers.filter(m=>availableTons(m,t)>0)
  if(valid.length!==l.offers.length){l.offers=valid;changed=true}
  if(generateOffers(l,t))changed=true
  if(changed)persist(w)
@@ -217,7 +219,7 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
     <div class="upgrade-line"><span>외주 차량 · 1회 최대 {{MAX_LOAD_TONS}}톤</span></div>
     <div class="sort-buttons" role="group" aria-label="신규 임무 정렬"><button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button></div>
     <article v-for="m in sortedMissions" :key="m.id" class="mission">
-      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="quantity-line">남은 {{availableTons(m,gameTime).toLocaleString('ko-KR')}} / {{offerTons(m).toLocaleString('ko-KR')}}톤 <span class="npc-taken" v-if="recentNpcPickup(m,gameTime)>0">NPC 수령 {{recentNpcPickup(m,gameTime)}}톤</span></div><div class="mission-meta"><span>{{nextLoadTons(m,gameTime)}}톤 · {{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(reward(m))}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit||availableTons(m,gameTime)<=0" @click="confirmAccept(m)">수락</button></div>
+      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong></div><div class="quantity-line">남은 {{availableTons(m,gameTime).toLocaleString('ko-KR')}} / {{offerTons(m).toLocaleString('ko-KR')}}톤 <span class="npc-taken" v-if="recentNpcPickup(m,gameTime)>0">NPC 수령 {{recentNpcPickup(m,gameTime)}}톤</span></div><div class="mission-meta"><span>{{nextLoadTons(m,gameTime)}}톤 · {{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(reward(m))}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit||availableTons(m,gameTime)<=0" @click="confirmAccept(m)">수락</button></div>
     </article>
     <p v-if="!offers.length" class="idle-empty">신규 임무 없음</p>
     <div class="mission-toolbar"><strong>진행 중 임무</strong><span class="mission-count">{{active.length}} / {{missionLimit}}</span></div>
@@ -312,7 +314,6 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
 
 .board .company-level{display:flex;justify-content:space-between;align-items:center;gap:8px;flex:0 0 auto;font-size:12px;color:#aab8ca}
 .board .company-level strong{color:#d9bd83}
-.board .offer-expiry{margin-left:auto;flex:none;font-size:10px;color:#aab8ca;white-space:nowrap}
 
 .board article.mission.mission-active{gap:6px;padding:10px 12px!important}
 .active-heading,.active-details,.active-footer,.active-progress{display:flex;align-items:center;gap:8px;min-width:0;font-variant-numeric:tabular-nums}

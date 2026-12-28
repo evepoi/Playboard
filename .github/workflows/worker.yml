@@ -39,7 +39,7 @@ jobs:
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{}' https://playboard-api.evepoi.workers.dev/api/save)" = 401
           for attempt in $(seq 1 12); do
             missions=$(curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/missions) || missions=''
-            if echo "$missions" | jq -e '.maxLoadTons == 10 and (.missions | length == 256) and all(.missions[]; (.quantityTons | type == "number") and .quantityTons >= 100 and .quantityTons <= 1000 and .quantityTons == (.quantityTons | floor) and .npcIntervalSeconds >= 30 and .npcIntervalSeconds <= 90 and .npcLoadTons >= 5 and .npcLoadTons <= 20 and .minutes > 0 and .total > 0 and .interval >= 10 and .interval <= 30 and .lifetime >= 60 and .lifetime <= 360)' >/dev/null; then
+            if echo "$missions" | jq -e '.maxLoadTons == 10 and (.missions | length == 256) and all(.missions[]; (.quantityTons | type == "number") and .quantityTons >= 100 and .quantityTons <= 1000 and .quantityTons == (.quantityTons | floor) and .npcIntervalSeconds >= 30 and .npcIntervalSeconds <= 90 and .npcLoadTons >= 5 and .npcLoadTons <= 20 and .minutes > 0 and .total > 0 and .interval >= 10 and .interval <= 30 and (has("lifetime") | not))' >/dev/null; then
               echo "Mission quantity API verified"
               exit 0
             fi

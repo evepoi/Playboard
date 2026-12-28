@@ -29,7 +29,7 @@ export function initializeNpc(offer,now){
 }
 export function npcTakenTons(offer,now){
  if(!Number.isFinite(now)||!Number.isFinite(offer.npcStartAt)||!Number.isFinite(offer.npcIntervalSeconds)||offer.npcIntervalSeconds<=0||!Number.isFinite(offer.npcLoadTons)||offer.npcLoadTons<=0)return 0;
- const until=Number.isFinite(offer.expires)?Math.min(now,offer.expires):now;
+ const until=now;
  const count=Math.max(0,Math.floor((until-offer.npcStartAt)/(offer.npcIntervalSeconds*1000)));
  return Math.min(remainingTons(offer),count*offer.npcLoadTons);
 }
@@ -44,7 +44,7 @@ export function claimLoad(logistics,index,start){
  if(!offer)return null;
  const left=remainingTons(offer),load=nextLoadTons(offer,start);
  if(load<=0){logistics.offers.splice(index,1);return null}
- const {remainingTons:unused,npcStartAt,npcIntervalSeconds,npcLoadTons,...trip}=offer;
+ const {remainingTons:unused,expires,npcStartAt,npcIntervalSeconds,npcLoadTons,...trip}=offer;
  // Every dispatch has a unique ID, while the offer retains its own ID.
  const dispatched={...trip,id:++logistics.seq,offerId:offer.id,quantityTons:offerTons(offer),loadTons:load,start,end:start+offer.minutes*MINUTE};
  offer.quantityTons=offerTons(offer);

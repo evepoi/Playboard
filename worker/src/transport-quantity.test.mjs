@@ -65,10 +65,10 @@ test('NPC cannot consume more than remaining nor retroactively take legacy offer
  assert.equal(trip.loadTons,5);assert.equal(tripGross(trip),50000);
  assert.equal(l.offers.length,0);assert.equal(l.active.length,1);
 });
-test('NPC stops at expiry and never changes player balance',()=>{
+test('old deadline is ignored; only zero remaining ends an offer',()=>{
  const l=create(250),m=l.offers[0];l.balance=1234;
  m.npcIntervalSeconds=30;m.npcLoadTons=20;m.expires=NPC_CUTOVER+60000;
  initializeNpc(m,NPC_CUTOVER);
- assert.equal(npcTakenTons(m,NPC_CUTOVER+600000),40);
- assert.equal(availableTons(m,NPC_CUTOVER+600000),210);assert.equal(l.balance,1234);assert.equal(l.active.length,0);
+ assert.equal(npcTakenTons(m,NPC_CUTOVER+600000),250);
+ assert.equal(availableTons(m,NPC_CUTOVER+120000),170);assert.equal(availableTons(m,NPC_CUTOVER+600000),0);assert.equal(l.balance,1234);assert.equal(l.active.length,0);
 });

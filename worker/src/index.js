@@ -10,7 +10,7 @@ function missionBatch(){
  const rarity=Math.random();
  const minutes=rarity<0.001?randomMinutes(31*144,90*144)*10:rarity<0.02?randomMinutes(8*144,30*144)*10:rarity<0.10?randomMinutes(3*144,7*144)*10:min+Math.floor(Math.random()*((max-min)/10+1))*10;
  const total=Math.round(minutes*rate/60/100)*100;
- return {field,name,minutes,total,quantityTons:randomOfferTons(),...randomNpcSchedule(),profit:Math.round(total/5),lifetime:randomMinutes(60,360),interval:randomMinutes(10,30)};
+ return {field,name,minutes,total,quantityTons:randomOfferTons(),...randomNpcSchedule(),profit:Math.round(total/5),interval:randomMinutes(10,30)};
  });
 }
 const CLIENT_ID = "180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com";
