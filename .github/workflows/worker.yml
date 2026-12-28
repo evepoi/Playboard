@@ -37,13 +37,22 @@ jobs:
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"credential":"invalid"}' https://playboard-api.evepoi.workers.dev/api/auth/google)" = 401
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' https://playboard-api.evepoi.workers.dev/api/save)" = 401
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{}' https://playboard-api.evepoi.workers.dev/api/save)" = 401
+          mission_verified=false
           for attempt in $(seq 1 12); do
             missions=$(curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/missions) || missions=''
             if echo "$missions" | jq -e '.maxLoadTons == 10 and (.missions | length == 256) and all(.missions[]; (.quantityTons | type == "number") and .quantityTons >= 100 and .quantityTons <= 1000 and .quantityTons == (.quantityTons | floor) and .npcIntervalSeconds >= 30 and .npcIntervalSeconds <= 90 and .npcLoadTons >= 5 and .npcLoadTons <= 20 and (.origin | type == "string") and (.destination | type == "string") and .origin != .destination and .distanceKm > 0 and (.routeType == "단거리" or .routeType == "중거리" or .routeType == "장거리") and .minutes > 0 and .total > 0 and .interval >= 10 and .interval <= 30 and (has("lifetime") | not))' >/dev/null; then
               echo "Mission quantity API verified"
+              mission_verified=true
+              break
+            fi
+            sleep 5
+          done
+          test "$mission_verified" = true
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/properties | jq -e '(.serverTime|type == "number") and (.cycle|type == "number") and (.nextAt > .serverTime) and (.listings|length >= 3) and all(.listings[]; .asking > 0 and .appraisal > 0 and .npcAt > 0)' >/dev/null; then
+              echo "Property market API verified"
               exit 0
             fi
             sleep 5
           done
-          echo "Mission quantity API did not reflect new deployment" >&2
           exit 1

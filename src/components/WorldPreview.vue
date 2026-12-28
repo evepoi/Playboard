@@ -1,5 +1,7 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted,watch} from 'vue'
+import PropertyBoard from './PropertyBoard.vue'
+import {freshEstate,settleEstate,buyProperty,renovate,toggleRent,sellProperty} from '../../worker/src/property-market.mjs'
 import {normalizeSave,TIME_MODEL} from '../../worker/src/time-model.mjs'
 import {MAX_FLEET,levelThreshold,personalLevelFor,vehicleCountFor,initializeGrowth,VEHICLE_MODELS,vehicleCostFor,requiredVehicleLevel,canBuyVehicle,buyVehicle,vehiclesFor,availableVehicles,dispatchVehicle,settleCompleted,MAX_FORMATION_CARS,couplingCost,couplingLevel,canCouple,addCar} from '../lib/fleet-growth.mjs'
 import {MAX_LOAD_TONS,offerTons,availableTons,npcTakenTons,initializeNpc,nextLoadTons,tripGross} from '../../worker/src/transport-quantity.mjs'
@@ -9,6 +11,30 @@ const props=defineProps({readOnly:Boolean,accountMode:Boolean,initialSave:Object
 const emit=defineEmits(['save'])
 const clockNow=()=>props.serverClock()
 const now=ref(clockNow()),world=ref(null)
+const mode=ref('transport'),propertyMessage=ref('')
+function changeMode(value){
+ mode.value=value;propertyMessage.value=''
+ if(value==='property'&&!props.readOnly&&world.value){
+  if(!world.value.propertyGame){world.value.propertyGame=freshEstate();persist(world.value)}
+  estateTick()
+ }
+}
+function estateTick(){
+ if(props.readOnly||!world.value?.propertyGame)return
+ if(settleEstate(world.value.propertyGame,clockNow()))persist(world.value)
+}
+function propertyAction(action,id){
+ if(props.readOnly||!world.value)return
+ if(!world.value.propertyGame)world.value.propertyGame=freshEstate()
+ const state=world.value.propertyGame,at=clockNow()
+ const settled=settleEstate(state,at)
+ const handler={buy:buyProperty,renovate,rent:toggleRent,sell:sellProperty}[action]
+ if(!handler)return
+ const success=handler(state,id,at)
+ if(success||settled)persist(world.value)
+ propertyMessage.value=success?({buy:'매입 완료',renovate:'리모델링 시작 · 접속하지 않아도 진행됩니다',rent:'임대 상태 변경 완료',sell:'매각 및 정산 완료'}[action]):'거래 조건이 변경되었습니다.'
+}
+
 const balance=computed(()=>world.value?.logistics?.balance??0)
 const offers=computed(()=>world.value?.logistics?.offers??[])
 const active=computed(()=>world.value?.logistics?.active??[])
@@ -190,8 +216,10 @@ function fresh(){return {timeModel:TIME_MODEL}}
 function persist(w){if(props.readOnly)return;const save=normalizeSave(JSON.parse(JSON.stringify(w)),clockNow());if(props.accountMode)emit('save',save);else localStorage.setItem(KEY,JSON.stringify(save))}
 function reset(){
  if(props.readOnly||!world.value)return
- if(!confirm('서버 표준시간은 유지하고 게임 진행 데이터만 초기화할까요?'))return
- world.value=fresh();now.value=clockNow();logisticsTick();persist(world.value)
+ if(!confirm((mode.value==='property'?'부동산':'운송')+' 진행 데이터만 초기화할까요? 서버 시간과 다른 콘텐츠는 유지됩니다.'))return
+ if(mode.value==='property'){world.value.propertyGame=freshEstate();propertyMessage.value='부동산 초기화 완료'}
+ else{delete world.value.logistics;now.value=clockNow();logisticsTick()}
+ persist(world.value)
 }
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
 let timer,frame,missionTimer
@@ -206,11 +234,11 @@ onMounted(()=>{try{
  localStorage.removeItem(oldKey+'-sample-20261223')
  }
 }catch(e){console.error(e);if(!world.value)world.value=fresh()}
-refillMissions();missionTimer=setInterval(refillMissions,15000);logisticsTick();frame=requestAnimationFrame(animateClock);timer=setInterval(()=>{now.value=clockNow();logisticsTick()},1000)})
+refillMissions();missionTimer=setInterval(refillMissions,15000);logisticsTick();frame=requestAnimationFrame(animateClock);estateTick();timer=setInterval(()=>{now.value=clockNow();logisticsTick();estateTick()},1000)})
 onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimationFrame(frame)})
 </script>
 <template>
-<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div></div></header><slot name="account" /><main :class="{'read-only':readOnly}">
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div></div></header><slot name="account" /><nav class="content-mode" aria-label="플레이 분야"><button :class="{chosen:mode==='transport'}" @click="changeMode('transport')">운송</button><button :class="{chosen:mode==='property'}" @click="changeMode('property')">부동산</button></nav><main v-if="mode==='transport'" :class="{'read-only':readOnly}">
   <div class="idle-header">
     <div class="funds-row"><span>보유 자금</span><strong>{{money(balance)}}</strong></div>
     <div class="company-level"><strong>개인 운송 Lv.{{personalLevel}}</strong><span>정산 예정 +{{money(pendingReward)}}</span></div>
@@ -246,7 +274,7 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
     </article>
     <p v-if="!active.length" class="idle-empty">진행 중인 임무 없음</p>
   </section>
-</main><footer><button :disabled="readOnly" class="reset" @click="reset">게임 초기화</button></footer></div>
+</main><main v-else><PropertyBoard :state="world?.propertyGame" :now="gameTime" :read-only="readOnly" :message="propertyMessage" @action="propertyAction"/></main><footer><button :disabled="readOnly" class="reset" @click="reset">{{mode==='property'?'부동산':'운송'}} 초기화</button></footer></div>
 </template>
 <style scoped>
 .board{position:fixed;inset:0;background:#101722;color:#e8edf5;display:flex;flex-direction:column;font:14px/1.45 system-ui,sans-serif}
@@ -363,4 +391,5 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
 .read-only .upgrade-button,.read-only .accept,.read-only .sort-buttons button{pointer-events:none;opacity:.5}
 .npc-taken{color:#83c9a2;margin-left:6px;white-space:nowrap}.quantity-line{font-size:11px;color:#aab8ca;line-height:1.3;font-variant-numeric:tabular-nums}
 .purchase-row{display:flex;align-items:center;gap:6px;font-size:11px;color:#aab8ca}.purchase-row select{min-width:0;flex:1;border:1px solid #36465a;border-radius:5px;padding:5px;background:#293345;color:#e8edf5;font-size:12px;min-height:30px}.purchase-row .upgrade-button{flex:1;white-space:nowrap;min-height:30px}.route-line{font-size:11px;color:#c5d5e9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.route-type{font-size:10px;color:#aab8ca;white-space:nowrap;margin-left:auto}.fleet-summary>span:last-child{overflow-wrap:anywhere;text-align:right}
+.content-mode{display:flex;gap:5px;padding:5px 12px;flex-shrink:0}.content-mode button{flex:1;padding:7px;border:1px solid #36465a;border-radius:4px;background:#192332;color:#aab8ca;font-size:12px;cursor:pointer}.content-mode button.chosen{background:#d9bd83;color:#18202b}
 </style>

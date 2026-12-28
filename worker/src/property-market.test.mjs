@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {propertyMarket,marketCycle,MARKET_MS,RENT_MS,freshEstate,buyProperty,purchaseCost,visibleListings,settleEstate,renovate,toggleRent,sellProperty,sellAmount,rentPerPeriod} from './property-market.mjs';
+const t=MARKET_MS*100000;
+test('market is stable on server time; NPC removes individual listings and next cycle rotates',()=>{
+ const a=propertyMarket(t),b=propertyMarket(t+1000);
+ assert.deepEqual(a.listings,b.listings);assert.equal(a.listings.length,12);
+ assert.ok(propertyMarket(t+14*60000).listings.length<12);
+ assert.notEqual(propertyMarket(t+MARKET_MS).listings[0].id,a.listings[0].id);
+ assert.equal(marketCycle(t+MARKET_MS),a.cycle+1);
+});
+test('buy and sell are instant with fees, same listing cannot be bought twice',()=>{
+ const s=freshEstate(),m=propertyMarket(t),p=m.listings[0],before=s.cash;
+ assert.equal(buyProperty(s,p.id,t),true);
+ assert.equal(s.cash,before-purchaseCost(p));assert.equal(s.owned.length,1);
+ assert.equal(sellProperty(s,p.id,t),true);assert.equal(s.cash,before-purchaseCost(p)+sellAmount(p));
+ assert.equal(buyProperty(s,p.id,t),false);
+ assert.ok(!visibleListings(s,m,t).some(x=>x.id===p.id));
+});
+test('reject expired listing and insufficient funds',()=>{
+ const m=propertyMarket(t),s=freshEstate(),p=m.listings[3];
+ assert.equal(buyProperty(s,p.id,p.npcAt),false);
+ s.cash=0;assert.equal(buyProperty(s,m.listings[0].id,t),false);
+});
+test('renovation expenses deducted once, value changes after elapsed server time',()=>{
+ const s=freshEstate(),p=propertyMarket(t).listings.find(x=>x.renovationCost>0);
+ s.cash=100000000;assert.ok(buyProperty(s,p.id,t));
+ const before=s.cash;assert.ok(renovate(s,p.id,t));assert.equal(s.cash,before-p.renovationCost);
+ assert.equal(renovate(s,p.id,t),false);assert.equal(sellProperty(s,p.id,t),false);assert.equal(toggleRent(s,p.id,t),false);
+ const saved=JSON.parse(JSON.stringify(s));assert.equal(settleEstate(saved,t+60000),false);
+ assert.ok(settleEstate(saved,t+p.renovationMinutes*60000));assert.equal(saved.owned[0].appraisal,p.improvedValue);
+ assert.equal(settleEstate(saved,t+p.renovationMinutes*60000),false);
+});
+test('offline rent accrues each full period and never pays twice',()=>{
+ const s=freshEstate(),p=propertyMarket(t).listings[0];assert.ok(buyProperty(s,p.id,t));assert.ok(toggleRent(s,p.id,t));
+ const amount=rentPerPeriod(s.owned[0]),before=s.cash,saved=JSON.parse(JSON.stringify(s));
+ assert.ok(settleEstate(saved,t+RENT_MS*3+100));assert.equal(saved.cash,before+amount*3);
+ assert.equal(settleEstate(saved,t+RENT_MS*3+100),false);assert.ok(toggleRent(saved,p.id,t+RENT_MS*4));
+ assert.equal(saved.rentTotal,amount*4);assert.equal(settleEstate(saved,t+RENT_MS*9),false);
+});

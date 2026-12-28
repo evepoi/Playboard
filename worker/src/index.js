@@ -1,6 +1,7 @@
 import {TIME_MODEL,CUTOVER,normalizeSave} from './time-model.mjs';
 import {MAX_LOAD_TONS} from './transport-quantity.mjs';
 import {missionBatch} from './mission-catalog.mjs';
+import {propertyMarket} from './property-market.mjs';
 const CLIENT_ID = "180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com";
 const ORIGIN = "https://evepoi.github.io";
 const decode = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")), c=>c.charCodeAt(0));
@@ -31,6 +32,7 @@ export default {
   const json=(body,status=200)=>Response.json(body,{status,headers});
   if(method==="OPTIONS") return new Response(null,{status:204,headers});
   if(method==="GET" && path==="/api/missions") return json({missions:missionBatch(),maxLoadTons:MAX_LOAD_TONS,serverTime:Date.now()});
+  if(method==="GET" && path==="/api/properties") return json(propertyMarket(Date.now()));
   if(method==="GET" && path==="/api/time") return json({serverTime:Date.now()});
   if(method==="GET" && (path==="/" || path==="/api/health")){
     try{
