@@ -1,5 +1,5 @@
 import {TIME_MODEL,CUTOVER,normalizeSave} from './time-model.mjs';
-import {randomOfferTons,MAX_LOAD_TONS} from './transport-quantity.mjs';
+import {randomOfferTons,MAX_LOAD_TONS,randomNpcSchedule} from './transport-quantity.mjs';
 const catalog=[
  ['농업','농산물',120,480,60000],['축산','사료',120,480,65000],['수산','냉동수산물',120,600,90000],['식품','식자재',30,180,50000],['유통','생활용품',60,300,50000],['택배','소화물',60,360,50000],['건설','철근',120,480,80000],['제조','산업 원자재',180,720,80000],['자동차','완성차',240,720,90000],['전자','전자부품',60,480,75000],['에너지','연료',180,720,100000],['의료','의약품',60,360,90000],['환경','재활용품',60,480,60000],['중공업','산업기계',360,1440,100000],['중공업','대형 중장비',720,2880,150000],['이사','가구',120,480,70000],['식품','냉동식품',120,600,90000]]
 
@@ -10,7 +10,7 @@ function missionBatch(){
  const rarity=Math.random();
  const minutes=rarity<0.001?randomMinutes(31*144,90*144)*10:rarity<0.02?randomMinutes(8*144,30*144)*10:rarity<0.10?randomMinutes(3*144,7*144)*10:min+Math.floor(Math.random()*((max-min)/10+1))*10;
  const total=Math.round(minutes*rate/60/100)*100;
- return {field,name,minutes,total,quantityTons:randomOfferTons(),profit:Math.round(total/5),lifetime:randomMinutes(60,360),interval:randomMinutes(10,30)};
+ return {field,name,minutes,total,quantityTons:randomOfferTons(),...randomNpcSchedule(),profit:Math.round(total/5),lifetime:randomMinutes(60,360),interval:randomMinutes(10,30)};
  });
 }
 const CLIENT_ID = "180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com";

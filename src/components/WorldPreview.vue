@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted,watch} from 'vue'
 import {normalizeSave,TIME_MODEL} from '../../worker/src/time-model.mjs'
-import {MAX_LOAD_TONS,offerTons,remainingTons,nextLoadTons,tripGross,claimLoad} from '../../worker/src/transport-quantity.mjs'
+import {MAX_LOAD_TONS,offerTons,availableTons,npcTakenTons,initializeNpc,nextLoadTons,tripGross,claimLoad} from '../../worker/src/transport-quantity.mjs'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
 const BASE_MAX_EARNED=5505013000000, AUTO_COST=100000000, MAX_EARNED=BASE_MAX_EARNED+AUTO_COST
 const props=defineProps({readOnly:Boolean,accountMode:Boolean,initialSave:Object,serverClock:Function})
@@ -36,7 +36,7 @@ function setAutoPriority(value){if(props.readOnly)return;const l=world.value?.lo
 const rewardRate=computed(()=>world.value?.logistics?.rewardRate??20)
 const earned=computed(()=>world.value?.logistics?.earned??0)
 const rewardCost=computed(()=>100000*2**Math.floor((rewardRate.value-20)/10))
-function reward(m){return Math.round(tripGross(m)*rewardRate.value/100)}
+function reward(m,t=gameTime.value){return Math.round(tripGross(m,t)*rewardRate.value/100)}
 function upgradeReward(){if(props.readOnly)return;
  now.value=clockNow();logisticsTick()
  const l=world.value?.logistics
@@ -76,7 +76,9 @@ function newOffer(l,t){
  const {lifetime,interval,...mission}=missionPool.shift()
  l.nextOffer=t+interval*MINUTE
  const quantityTons=offerTons(mission)
- return {...mission,quantityTons,remainingTons:quantityTons,id:++l.seq,expires:t+lifetime*MINUTE}
+ const offer={...mission,quantityTons,remainingTons:quantityTons,id:++l.seq,expires:t+lifetime*MINUTE}
+ initializeNpc(offer,t)
+ return offer
 }
 function generateOffers(l,t){
  if(l.seq===0){
@@ -93,6 +95,7 @@ function logisticsTick(){
  let changed=false
  if(!w.logistics){w.logistics={balance:0,offers:[],active:[],seq:0,nextOffer:t};changed=true}
  const l=w.logistics
+ for(const m of l.offers)if(initializeNpc(m,t))changed=true
  if(!Number.isInteger(l.level)){l.level=1;changed=true}
  if(!Number.isFinite(l.transportMinutes)){l.transportMinutes=0;changed=true}
  if(!Number.isInteger(l.rewardRate)){l.rewardRate=l.level===20?200:20;changed=true}
@@ -110,12 +113,12 @@ function logisticsTick(){
    l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>at);changed=true
   }
   const fill=(at)=>{
-   const valid=l.offers.filter(m=>(!Number.isFinite(m.expires)||m.expires>at)&&remainingTons(m)>0)
+   const valid=l.offers.filter(m=>(!Number.isFinite(m.expires)||m.expires>at)&&availableTons(m,at)>0)
    if(valid.length!==l.offers.length){l.offers=valid;changed=true}
    if(generateOffers(l,at))changed=true
    while(l.active.length<limit&&l.offers.length){
     const p=l.autoPriority
-    const i=p==='random'?Math.floor(Math.random()*l.offers.length):l.offers.reduce((best,m,i,a)=>((p==='short'?m.minutes<a[best].minutes:p==='long'?m.minutes>a[best].minutes:reward(m)>reward(a[best]))?i:best),0)
+    const i=p==='random'?Math.floor(Math.random()*l.offers.length):l.offers.reduce((best,m,i,a)=>((p==='short'?m.minutes<a[best].minutes:p==='long'?m.minutes>a[best].minutes:reward(m,at)>reward(a[best],at))?i:best),0)
     claimLoad(l,i,at);changed=true
    }
   }
@@ -134,14 +137,14 @@ function logisticsTick(){
  const done=l.active.filter(m=>m.end<=t)
  if(done.length){if(l.level<20){const paid=Math.min(Math.max(0,MAX_EARNED-l.earned),done.reduce((sum,m)=>sum+reward(m),0));l.balance+=paid;l.earned+=paid;}l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>t);changed=true}
  for(const m of l.offers){if(!Number.isFinite(m.expires)){m.expires=t+60*MINUTE;changed=true}}
- const valid=l.offers.filter(m=>m.expires>t&&remainingTons(m)>0)
+ const valid=l.offers.filter(m=>m.expires>t&&availableTons(m,t)>0)
  if(valid.length!==l.offers.length){l.offers=valid;changed=true}
  if(generateOffers(l,t))changed=true
  if(changed)persist(w)
 }
 function confirmAccept(m){if(props.readOnly)return;
  if(active.value.length>=missionLimit.value)return
- if(confirm(m.name+' 운송\n적재량: '+nextLoadTons(m)+'톤\n운송시간: '+duration(m.minutes*MINUTE)+(companyLevel.value<20?'\n보상: '+money(reward(m)):'')+'\n수락하시겠습니까?'))accept(m.id)
+ if(confirm(m.name+' 운송\n적재량: '+nextLoadTons(m,gameTime.value)+'톤\n운송시간: '+duration(m.minutes*MINUTE)+(companyLevel.value<20?'\n보상: '+money(reward(m)):'')+'\n수락하시겠습니까?'))accept(m.id)
 }
 function accept(id){if(props.readOnly)return;
  now.value=clockNow();logisticsTick()
@@ -207,7 +210,7 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
     <div class="upgrade-line"><span>외주 차량 · 1회 최대 {{MAX_LOAD_TONS}}톤</span></div>
     <div class="sort-buttons" role="group" aria-label="신규 임무 정렬"><button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button></div>
     <article v-for="m in sortedMissions" :key="m.id" class="mission">
-      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="quantity-line">남은 {{remainingTons(m).toLocaleString('ko-KR')}} / {{offerTons(m).toLocaleString('ko-KR')}}톤</div><div class="mission-meta"><span>{{nextLoadTons(m)}}톤 · {{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(reward(m))}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit||remainingTons(m)<=0" @click="confirmAccept(m)">수락</button></div>
+      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="quantity-line">남은 {{availableTons(m,gameTime).toLocaleString('ko-KR')}} / {{offerTons(m).toLocaleString('ko-KR')}}톤 <span class="npc-taken" v-if="npcTakenTons(m,gameTime)>0">NPC 수령 {{npcTakenTons(m,gameTime)}}톤</span></div><div class="mission-meta"><span>{{nextLoadTons(m,gameTime)}}톤 · {{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(reward(m))}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit||availableTons(m,gameTime)<=0" @click="confirmAccept(m)">수락</button></div>
     </article>
     <p v-if="!offers.length" class="idle-empty">신규 임무 없음</p>
     <div class="mission-toolbar"><strong>진행 중 임무</strong><span class="mission-count">{{active.length}} / {{missionLimit}}</span></div>
@@ -334,5 +337,5 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
 .active-progress .smooth-progress>i{background:#83c9a2}
 @media(prefers-reduced-motion:reduce){.smooth-progress>i{transition:none}}
 .read-only .upgrade-button,.read-only .accept,.read-only .sort-buttons button{pointer-events:none;opacity:.5}
-.quantity-line{font-size:11px;color:#aab8ca;line-height:1.3;font-variant-numeric:tabular-nums}
+.npc-taken{color:#83c9a2;margin-left:6px;white-space:nowrap}.quantity-line{font-size:11px;color:#aab8ca;line-height:1.3;font-variant-numeric:tabular-nums}
 </style>

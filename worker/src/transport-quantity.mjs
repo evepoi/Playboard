@@ -3,6 +3,8 @@ export const MAX_LOAD_TONS=10;
 export const MIN_OFFER_TONS=100;
 export const MAX_OFFER_TONS=1000;
 const MINUTE=60000;
+export const NPC_CUTOVER=Date.parse('2026-12-28T00:21:00Z');
+export const NPC_MIN_SECONDS=30,NPC_MAX_SECONDS=90,NPC_MIN_TONS=5,NPC_MAX_TONS=20;
 export function randomOfferTons(random=Math.random){
  return MIN_OFFER_TONS+Math.floor(random()*(MAX_OFFER_TONS-MIN_OFFER_TONS+1));
 }
@@ -14,22 +16,40 @@ export function remainingTons(offer){
  const total=offerTons(offer);
  return Number.isSafeInteger(offer.remainingTons)?Math.max(0,Math.min(total,offer.remainingTons)):total;
 }
-export function nextLoadTons(offer){return Math.min(MAX_LOAD_TONS,remainingTons(offer))}
-export function tripGross(mission){
- const load=Number.isSafeInteger(mission.loadTons)?Math.max(0,Math.min(MAX_LOAD_TONS,mission.loadTons)):nextLoadTons(mission);
+export function randomNpcSchedule(random=Math.random){
+ const sample=(min,max)=>min+Math.floor(random()*(max-min+1));
+ return {npcIntervalSeconds:sample(NPC_MIN_SECONDS,NPC_MAX_SECONDS),npcLoadTons:sample(NPC_MIN_TONS,NPC_MAX_TONS)};
+}
+export function initializeNpc(offer,now){
+ if(Number.isFinite(offer.npcStartAt))return false;
+ if(!Number.isInteger(offer.npcIntervalSeconds)||offer.npcIntervalSeconds<NPC_MIN_SECONDS||offer.npcIntervalSeconds>NPC_MAX_SECONDS)offer.npcIntervalSeconds=60;
+ if(!Number.isInteger(offer.npcLoadTons)||offer.npcLoadTons<NPC_MIN_TONS||offer.npcLoadTons>NPC_MAX_TONS)offer.npcLoadTons=10;
+ offer.npcStartAt=Math.max(NPC_CUTOVER,now);
+ return true;
+}
+export function npcTakenTons(offer,now){
+ if(!Number.isFinite(now)||!Number.isFinite(offer.npcStartAt)||!Number.isFinite(offer.npcIntervalSeconds)||offer.npcIntervalSeconds<=0||!Number.isFinite(offer.npcLoadTons)||offer.npcLoadTons<=0)return 0;
+ const until=Number.isFinite(offer.expires)?Math.min(now,offer.expires):now;
+ const count=Math.max(0,Math.floor((until-offer.npcStartAt)/(offer.npcIntervalSeconds*1000)));
+ return Math.min(remainingTons(offer),count*offer.npcLoadTons);
+}
+export function availableTons(offer,now){return remainingTons(offer)-npcTakenTons(offer,now)}
+export function nextLoadTons(offer,now){return Math.min(MAX_LOAD_TONS,availableTons(offer,now))}
+export function tripGross(mission,now){
+ const load=Number.isSafeInteger(mission.loadTons)?Math.max(0,Math.min(MAX_LOAD_TONS,mission.loadTons)):nextLoadTons(mission,now);
  return mission.total*load/MAX_LOAD_TONS;
 }
 export function claimLoad(logistics,index,start){
  const offer=logistics.offers[index];
  if(!offer)return null;
- const left=remainingTons(offer),load=nextLoadTons(offer);
+ const left=remainingTons(offer),load=nextLoadTons(offer,start);
  if(load<=0){logistics.offers.splice(index,1);return null}
- const {remainingTons:unused, ...trip}=offer;
+ const {remainingTons:unused,npcStartAt,npcIntervalSeconds,npcLoadTons,...trip}=offer;
  // Every dispatch has a unique ID, while the offer retains its own ID.
  const dispatched={...trip,id:++logistics.seq,offerId:offer.id,quantityTons:offerTons(offer),loadTons:load,start,end:start+offer.minutes*MINUTE};
  offer.quantityTons=offerTons(offer);
  offer.remainingTons=left-load;
- if(offer.remainingTons===0)logistics.offers.splice(index,1);
+ if(availableTons(offer,start)===0)logistics.offers.splice(index,1);
  logistics.active.push(dispatched);
  return dispatched;
 }
