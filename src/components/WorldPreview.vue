@@ -159,6 +159,13 @@ function duration(ms){const m=Math.max(0,Math.ceil(ms/MINUTE)),d=Math.floor(m/14
 function money(n){return n.toLocaleString('ko-KR')+'원'}
 function progress(m){return Math.max(0,Math.min(100,(gameTime.value-m.start)/(m.end-m.start)*100))}
 
+function recentNpcPickup(m,t){
+ const interval=m.npcIntervalSeconds*1000
+ if(!Number.isFinite(interval)||interval<=0||!Number.isFinite(m.npcStartAt)||t<m.npcStartAt+interval)return 0
+ const last=m.npcStartAt+Math.floor((t-m.npcStartAt)/interval)*interval
+ if(t-last>=2000)return 0
+ return Math.max(0,npcTakenTons(m,last)-npcTakenTons(m,last-1))
+}
 const gameTime=computed(()=>now.value)
 watch(()=>props.initialSave,(save)=>{if(props.accountMode&&save){now.value=clockNow();world.value=normalizeSave(JSON.parse(JSON.stringify(save)),now.value)}},{flush:'sync'})
 function fresh(){return {timeModel:TIME_MODEL}}
@@ -210,7 +217,7 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
     <div class="upgrade-line"><span>외주 차량 · 1회 최대 {{MAX_LOAD_TONS}}톤</span></div>
     <div class="sort-buttons" role="group" aria-label="신규 임무 정렬"><button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button></div>
     <article v-for="m in sortedMissions" :key="m.id" class="mission">
-      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="quantity-line">남은 {{availableTons(m,gameTime).toLocaleString('ko-KR')}} / {{offerTons(m).toLocaleString('ko-KR')}}톤 <span class="npc-taken" v-if="npcTakenTons(m,gameTime)>0">NPC 수령 {{npcTakenTons(m,gameTime)}}톤</span></div><div class="mission-meta"><span>{{nextLoadTons(m,gameTime)}}톤 · {{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(reward(m))}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit||availableTons(m,gameTime)<=0" @click="confirmAccept(m)">수락</button></div>
+      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="quantity-line">남은 {{availableTons(m,gameTime).toLocaleString('ko-KR')}} / {{offerTons(m).toLocaleString('ko-KR')}}톤 <span class="npc-taken" v-if="recentNpcPickup(m,gameTime)>0">NPC 수령 {{recentNpcPickup(m,gameTime)}}톤</span></div><div class="mission-meta"><span>{{nextLoadTons(m,gameTime)}}톤 · {{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(reward(m))}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit||availableTons(m,gameTime)<=0" @click="confirmAccept(m)">수락</button></div>
     </article>
     <p v-if="!offers.length" class="idle-empty">신규 임무 없음</p>
     <div class="mission-toolbar"><strong>진행 중 임무</strong><span class="mission-count">{{active.length}} / {{missionLimit}}</span></div>
