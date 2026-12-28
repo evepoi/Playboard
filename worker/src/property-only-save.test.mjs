@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {propertyOnlySave} from './property-only-save.mjs';
+import {TIME_MODEL} from './time-model.mjs';
+test('transport data is stripped while property data and other fields survive',()=>{
+ const propertyGame={cash:123456,owned:[{id:'p1',sale:{id:'s1',closeAt:500}}]};
+ const input={timeModel:TIME_MODEL,logistics:{balance:999,fleet:[{}],active:[{}]},propertyGame,other:'keep'};
+ const output=propertyOnlySave(input,100);
+ assert.deepEqual(output,{timeModel:TIME_MODEL,propertyGame,other:'keep'});
+ assert.deepEqual(propertyOnlySave(output,100),output);
+ assert.ok(input.logistics);
+});
+test('database migration deletes logistics only, advances affected revisions and preserves server property',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec('CREATE TABLE playboard_saves(user_id TEXT PRIMARY KEY,payload TEXT,revision INTEGER); CREATE TABLE property_accounts(user_id TEXT PRIMARY KEY,state TEXT); CREATE TABLE property_listings(id TEXT PRIMARY KEY);');
+ const propertyGame={cash:123456,owned:[{id:'p'}]},input={timeModel:TIME_MODEL,logistics:{balance:999},propertyGame};
+ db.prepare('INSERT INTO playboard_saves VALUES(?,?,?)').run('a',JSON.stringify(input),5);
+ db.prepare('INSERT INTO playboard_saves VALUES(?,?,?)').run('b',JSON.stringify({timeModel:TIME_MODEL,propertyGame}),7);
+ db.prepare('INSERT INTO property_accounts VALUES(?,?)').run('a',JSON.stringify(propertyGame));
+ db.prepare('INSERT INTO property_listings VALUES(?)').run('s1');
+ const migration=readFileSync(new URL('../migrations/0091_remove_transport_progress.sql',import.meta.url),'utf8');
+ db.exec(migration);db.exec(migration);
+ const a=db.prepare('SELECT payload,revision FROM playboard_saves WHERE user_id=?').get('a');
+ assert.deepEqual(JSON.parse(a.payload),{timeModel:TIME_MODEL,propertyGame});assert.equal(a.revision,6);
+ assert.equal(db.prepare('SELECT revision FROM playboard_saves WHERE user_id=?').get('b').revision,7);
+ assert.deepEqual(JSON.parse(db.prepare('SELECT state FROM property_accounts WHERE user_id=?').get('a').state),propertyGame);
+ assert.equal(db.prepare('SELECT id FROM property_listings').get().id,'s1');
+});

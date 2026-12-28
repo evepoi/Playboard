@@ -1,6 +1,5 @@
-import {TIME_MODEL,CUTOVER,normalizeSave} from './time-model.mjs';
-import {MAX_LOAD_TONS} from './transport-quantity.mjs';
-import {missionBatch} from './mission-catalog.mjs';
+import {TIME_MODEL,CUTOVER} from './time-model.mjs';
+import {propertyOnlySave} from './property-only-save.mjs';
 import {sharedMarket,accountState,propertyAction} from './property-account.mjs';
 const CLIENT_ID = "180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com";
 const ORIGIN = "https://evepoi.github.io";
@@ -31,7 +30,6 @@ export default {
   const headers={"Cache-Control":"no-store","Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Headers":"Content-Type, Authorization, X-Playboard-Device","Access-Control-Allow-Methods":"GET, POST, PUT, OPTIONS","Vary":"Origin"};
   const json=(body,status=200)=>Response.json(body,{status,headers});
   if(method==="OPTIONS") return new Response(null,{status:204,headers});
-  if(method==="GET" && path==="/api/missions") return json({missions:missionBatch(),maxLoadTons:MAX_LOAD_TONS,serverTime:Date.now()});
   if(method==="GET" && path==="/api/properties"){try{return json(await sharedMarket(env.DB,Date.now()))}catch{return json({error:"market_unavailable"},503)}}
   if(method==="GET" && path==="/api/time") return json({serverTime:Date.now()});
   if(method==="GET" && (path==="/" || path==="/api/health")){
@@ -80,7 +78,7 @@ export default {
       const id=session.user_id;
       if(method==="GET"){
         const row=await env.DB.prepare("SELECT payload,revision,updated_at FROM playboard_saves WHERE user_id=?").bind(id).first();
-        return json(row?{save:normalizeSave(JSON.parse(row.payload),Math.max(CUTOVER,row.updated_at)),revision:row.revision,updatedAt:row.updated_at}:{save:null,revision:0});
+        return json(row?{save:propertyOnlySave(JSON.parse(row.payload),Math.max(CUTOVER,row.updated_at)),revision:row.revision,updatedAt:row.updated_at}:{save:null,revision:0});
       }
       const device=request.headers.get("X-Playboard-Device");
       if(!device||!/^[a-f0-9-]{36}$/.test(device))return json({error:"read_only"},423);
@@ -91,7 +89,7 @@ export default {
       let body;try{body=JSON.parse(raw)}catch{return json({error:"invalid_json"},400)}
       if(!body || !Number.isSafeInteger(body.revision) || body.revision<0 || !body.save || typeof body.save!=="object" || Array.isArray(body.save)) return json({error:"invalid_save"},400);
       if(body.save.timeModel!==TIME_MODEL)return json({error:'time_model_upgrade_required'},409);
-      const now=Date.now(), payload=JSON.stringify(normalizeSave(body.save,now));
+      const now=Date.now(), payload=JSON.stringify(propertyOnlySave(body.save,now));
       const result=body.revision===0
         ?await env.DB.prepare("INSERT INTO playboard_saves(user_id,payload,revision,updated_at) SELECT ?,?,1,? WHERE EXISTS(SELECT 1 FROM playboard_control WHERE user_id=? AND holder=? AND expires_at>?) ON CONFLICT(user_id) DO NOTHING").bind(id,payload,now,id,holder,now).run()
         :await env.DB.prepare("UPDATE playboard_saves SET payload=?,revision=revision+1,updated_at=? WHERE user_id=? AND revision=? AND EXISTS(SELECT 1 FROM playboard_control WHERE user_id=? AND holder=? AND expires_at>?)").bind(payload,now,id,body.revision,id,holder,now).run();
