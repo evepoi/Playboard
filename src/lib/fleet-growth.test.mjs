@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initializeGrowth,vehicleCountFor,personalLevelFor,vehicleCostFor,buyVehicle,freeVehicles,settleCompleted,availableVehicles,dispatchVehicle,vehiclesFor} from './fleet-growth.mjs';
+import {initializeGrowth,vehicleCountFor,personalLevelFor,vehicleCostFor,buyVehicle,freeVehicles,settleCompleted,availableVehicles,dispatchVehicle,vehiclesFor,couplingCost,couplingLevel,canCouple,addCar} from './fleet-growth.mjs';
 test('new and legacy games initialize to one vehicle, retaining old money and dispatched missions',()=>{
  const legacy={balance:35000,level:15,active:[{id:1},{id:2}],rewardRate:40};
  assert.ok(initializeGrowth(legacy));assert.equal(legacy.vehicleCount,1);assert.equal(legacy.completedTons,0);
@@ -49,4 +49,23 @@ test('dispatch assigns distinct available vehicles and reserves capacity',()=>{
  assert.equal(dispatchVehicle(l,0,100,larger.id),null);
  const b=dispatchVehicle(l,0,100,availableVehicles(l)[0].id);assert.equal(b.loadTons,10);
  assert.equal(freeVehicles(l),0);assert.equal(l.offers[0].remainingTons,75);
+});
+
+test('connection unlocks at Lv2, increases one formation capacity, not fleet count',()=>{
+ const l={balance:100000,completedTons:0,vehicleCount:1,active:[]};
+ initializeGrowth(l);assert.equal(vehiclesFor(l)[0].tons,10);assert.equal(addCar(l,1),false);
+ l.completedTons=10;assert.equal(couplingLevel(l,1),2);assert.equal(couplingCost(l,1),5000);
+ assert.equal(addCar(l,1),true);assert.equal(l.balance,95000);
+ assert.equal(vehicleCountFor(l),1);assert.equal(vehiclesFor(l)[0].cars,2);assert.equal(vehiclesFor(l)[0].tons,20);
+ assert.equal(addCar(l,1),false);l.completedTons=30;assert.equal(addCar(l,1),true);
+ assert.equal(vehiclesFor(l)[0].tons,30);assert.equal(freeVehicles(l),1);
+});
+test('larger model couples like a train, cannot extend an active formation',()=>{
+ const l={balance:1000000,completedTons:100,vehicleCount:1,active:[],seq:1,offers:[{id:1,quantityTons:120,remainingTons:120,minutes:30,total:10000}]};
+ initializeGrowth(l);buyVehicle(l,'platform20');assert.equal(couplingCost(l,2),15000);
+ assert.equal(addCar(l,2),true);assert.equal(vehiclesFor(l)[1].tons,40);
+ const trip=dispatchVehicle(l,0,1,2);assert.equal(trip.loadTons,40);assert.equal(trip.vehicleCars,2);assert.equal(trip.vehicleBaseTons,20);
+ assert.equal(canCouple(l,2),false);assert.equal(addCar(l,2),false);
+ assert.equal(freeVehicles(l),1);assert.equal(l.offers[0].remainingTons,80);
+ const restored=JSON.parse(JSON.stringify(l));initializeGrowth(restored);assert.equal(vehiclesFor(restored)[1].cars,2);assert.equal(restored.active[0].vehicleCapacityTons,40);
 });

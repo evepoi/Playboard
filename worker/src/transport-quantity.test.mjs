@@ -79,3 +79,11 @@ test('larger platform dispatch uses capacity, actual remaining amount and propor
  const b=claimLoad(l,0,0,{id:3,tons:30});assert.equal(b.loadTons,5);assert.equal(tripGross(b),50000);
  assert.equal(l.offers.length,0);
 });
+
+test('linked formation loads over 30 tons with immutable capacity and prorated final reward',()=>{
+ const l=create(46),first=claimLoad(l,0,0,{id:5,tons:40,cars:4,baseTons:10});
+ assert.equal(first.loadTons,40);assert.equal(first.vehicleCars,4);assert.equal(first.vehicleCapacityTons,40);
+ assert.equal(tripGross(first),400000);
+ const last=claimLoad(l,0,5,{id:5,tons:40,cars:4,baseTons:10});
+ assert.equal(last.loadTons,6);assert.equal(tripGross(last),60000);assert.equal(l.offers.length,0);
+});

@@ -1,5 +1,7 @@
 // First outsourcing transport sample. One offer can support multiple trips.
 export const MAX_LOAD_TONS=10;
+export const MAX_FORMATION_CARS=100;
+export const MAX_FORMATION_TONS=30*MAX_FORMATION_CARS;
 export const MIN_OFFER_TONS=100;
 export const MAX_OFFER_TONS=1000;
 const MINUTE=60000;
@@ -34,7 +36,7 @@ export function npcTakenTons(offer,now){
  return Math.min(remainingTons(offer),count*offer.npcLoadTons);
 }
 export function availableTons(offer,now){return remainingTons(offer)-npcTakenTons(offer,now)}
-function validCapacity(tons){return Number.isSafeInteger(tons)&&tons>=MAX_LOAD_TONS&&tons<=30?tons:MAX_LOAD_TONS}
+function validCapacity(tons){return Number.isSafeInteger(tons)&&tons>=MAX_LOAD_TONS&&tons<=MAX_FORMATION_TONS?tons:MAX_LOAD_TONS}
 export function nextLoadTons(offer,now,capacity=MAX_LOAD_TONS){return Math.min(validCapacity(capacity),availableTons(offer,now))}
 export function tripGross(mission,now,capacity=MAX_LOAD_TONS){
  const load=Number.isSafeInteger(mission.loadTons)?Math.max(0,Math.min(validCapacity(mission.vehicleCapacityTons),mission.loadTons)):nextLoadTons(mission,now,capacity);
@@ -47,7 +49,7 @@ export function claimLoad(logistics,index,start,vehicle=null){
  if(load<=0){logistics.offers.splice(index,1);return null}
  const {remainingTons:unused,expires,npcStartAt,npcIntervalSeconds,npcLoadTons,...trip}=offer;
  // Every dispatch has a unique ID, while the offer retains its own ID.
- const dispatched={...trip,id:++logistics.seq,offerId:offer.id,quantityTons:offerTons(offer),loadTons:load,...(vehicle?{vehicleId:vehicle.id,vehicleCapacityTons:capacity}:{}),start,end:start+offer.minutes*MINUTE};
+ const dispatched={...trip,id:++logistics.seq,offerId:offer.id,quantityTons:offerTons(offer),loadTons:load,...(vehicle?{vehicleId:vehicle.id,vehicleCapacityTons:capacity,vehicleCars:Number.isSafeInteger(vehicle.cars)?Math.max(1,Math.min(MAX_FORMATION_CARS,vehicle.cars)):1,vehicleBaseTons:Number.isSafeInteger(vehicle.baseTons)?vehicle.baseTons:capacity}:{}),start,end:start+offer.minutes*MINUTE};
  offer.quantityTons=offerTons(offer);
  offer.remainingTons=left-load;
  if(availableTons(offer,start)===0)logistics.offers.splice(index,1);
