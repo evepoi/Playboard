@@ -1,7 +1,7 @@
 import {TIME_MODEL,CUTOVER,normalizeSave} from './time-model.mjs';
 import {MAX_LOAD_TONS} from './transport-quantity.mjs';
 import {missionBatch} from './mission-catalog.mjs';
-import {propertyMarket} from './property-market.mjs';
+import {sharedMarket,accountState,propertyAction} from './property-account.mjs';
 const CLIENT_ID = "180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com";
 const ORIGIN = "https://evepoi.github.io";
 const decode = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")), c=>c.charCodeAt(0));
@@ -32,7 +32,7 @@ export default {
   const json=(body,status=200)=>Response.json(body,{status,headers});
   if(method==="OPTIONS") return new Response(null,{status:204,headers});
   if(method==="GET" && path==="/api/missions") return json({missions:missionBatch(),maxLoadTons:MAX_LOAD_TONS,serverTime:Date.now()});
-  if(method==="GET" && path==="/api/properties") return json(propertyMarket(Date.now()));
+  if(method==="GET" && path==="/api/properties"){try{return json(await sharedMarket(env.DB,Date.now()))}catch{return json({error:"market_unavailable"},503)}}
   if(method==="GET" && path==="/api/time") return json({serverTime:Date.now()});
   if(method==="GET" && (path==="/" || path==="/api/health")){
     try{
@@ -44,6 +44,22 @@ export default {
     }catch{return json({service:"playboard-api",database:"unavailable"},503);}
   }
   try{
+    if((path==="/api/property/state"&&method==="GET")||(path==="/api/property/action"&&method==="POST")){
+      const token=request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9-]{72})$/)?.[1];
+      if(!token)return json({error:"unauthorized"},401);
+      const digest=await hash(token),now=Date.now();
+      const session=await env.DB.prepare("SELECT user_id FROM playboard_sessions WHERE token_hash=? AND expires_at>?").bind(digest,now).first();
+      if(!session)return json({error:"unauthorized"},401);
+      if(method==="GET")return json(await accountState(env.DB,session.user_id,now));
+      const device=request.headers.get("X-Playboard-Device");
+      if(!device||!/^[a-f0-9-]{36}$/.test(device))return json({error:"read_only"},423);
+      const holder=await hash(digest+device);
+      const lease=await env.DB.prepare("SELECT holder FROM playboard_control WHERE user_id=? AND expires_at>?").bind(session.user_id,now).first();
+      if(lease?.holder!==holder)return json({error:"read_only"},423);
+      const body=await request.json();
+      if(!body||typeof body.action!=="string"||(body.action!=="reset"&&typeof body.id!=="string"))return json({error:"invalid_action"},400);
+      return json(await propertyAction(env.DB,session.user_id,holder,body.action,body.id,body.price,now));
+    }
     if(path==="/api/control" && method==="POST"){
       const token=request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9-]{72})$/)?.[1];
       const device=request.headers.get("X-Playboard-Device");

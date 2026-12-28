@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {propertyMarket,marketCycle,MARKET_MS,RENT_MS,freshEstate,buyProperty,purchaseCost,visibleListings,settleEstate,renovate,toggleRent,sellProperty,sellAmount,rentPerPeriod} from './property-market.mjs';
+import {propertyMarket,marketCycle,MARKET_MS,RENT_MS,freshEstate,buyProperty,purchaseCost,visibleListings,settleEstate,renovate,toggleRent,listProperty,cancelSale,saleNet,saleWindow,sellAmount,rentPerPeriod} from './property-market.mjs';
 const t=MARKET_MS*100000;
 test('market is stable on server time; NPC removes individual listings and next cycle rotates',()=>{
  const a=propertyMarket(t),b=propertyMarket(t+1000);
@@ -9,11 +9,12 @@ test('market is stable on server time; NPC removes individual listings and next 
  assert.notEqual(propertyMarket(t+MARKET_MS).listings[0].id,a.listings[0].id);
  assert.equal(marketCycle(t+MARKET_MS),a.cycle+1);
 });
-test('buy and sell are instant with fees, same listing cannot be bought twice',()=>{
+test('purchase is instant, listing waits and settles once, same listing cannot be bought twice',()=>{
  const s=freshEstate(),m=propertyMarket(t),p=m.listings[0],before=s.cash;
  assert.equal(buyProperty(s,p.id,t),true);
  assert.equal(s.cash,before-purchaseCost(p));assert.equal(s.owned.length,1);
- assert.equal(sellProperty(s,p.id,t),true);assert.equal(s.cash,before-purchaseCost(p)+sellAmount(p));
+ assert.equal(listProperty(s,p.id,p.appraisal,t),true);assert.equal(s.cash,before-purchaseCost(p));
+ const close=s.owned[0].sale.closeAt;assert.equal(settleEstate(s,close-1),false);assert.equal(settleEstate(s,close),true);assert.equal(s.cash,before-purchaseCost(p)+sellAmount(p));assert.equal(settleEstate(s,close),false);
  assert.equal(buyProperty(s,p.id,t),false);
  assert.ok(!visibleListings(s,m,t).some(x=>x.id===p.id));
 });
@@ -26,7 +27,7 @@ test('renovation expenses deducted once, value changes after elapsed server time
  const s=freshEstate(),p=propertyMarket(t).listings.find(x=>x.renovationCost>0);
  s.cash=100000000;assert.ok(buyProperty(s,p.id,t));
  const before=s.cash;assert.ok(renovate(s,p.id,t));assert.equal(s.cash,before-p.renovationCost);
- assert.equal(renovate(s,p.id,t),false);assert.equal(sellProperty(s,p.id,t),false);assert.equal(toggleRent(s,p.id,t),false);
+ assert.equal(renovate(s,p.id,t),false);assert.equal(listProperty(s,p.id,p.appraisal,t),false);assert.equal(toggleRent(s,p.id,t),false);
  const saved=JSON.parse(JSON.stringify(s));assert.equal(settleEstate(saved,t+60000),false);
  assert.ok(settleEstate(saved,t+p.renovationMinutes*60000));assert.equal(saved.owned[0].appraisal,p.improvedValue);
  assert.equal(settleEstate(saved,t+p.renovationMinutes*60000),false);
@@ -37,4 +38,16 @@ test('offline rent accrues each full period and never pays twice',()=>{
  assert.ok(settleEstate(saved,t+RENT_MS*3+100));assert.equal(saved.cash,before+amount*3);
  assert.equal(settleEstate(saved,t+RENT_MS*3+100),false);assert.ok(toggleRent(saved,p.id,t+RENT_MS*4));
  assert.equal(saved.rentTotal,amount*4);assert.equal(settleEstate(saved,t+RENT_MS*9),false);
+});
+
+test('price controls wait; cancellation preserves property and cash',()=>{
+ const s=freshEstate(),p=propertyMarket(t).listings[0];assert.ok(buyProperty(s,p.id,t));
+ const before=s.cash;assert.ok(listProperty(s,p.id,Math.round(p.appraisal*.85),t));const fast=s.owned[0].sale.closeAt-t;
+ assert.ok(cancelSale(s,p.id,t+1));assert.equal(s.cash,before);
+ assert.ok(listProperty(s,p.id,Math.round(p.appraisal*1.25),t+1));assert.ok(s.owned[0].sale.closeAt-t>fast);
+});
+test('offline sale stops rent at actual settlement time',()=>{
+ const s=freshEstate(),p=propertyMarket(t).listings[0];assert.ok(buyProperty(s,p.id,t));assert.ok(toggleRent(s,p.id,t));
+ assert.ok(listProperty(s,p.id,p.appraisal,t));const close=s.owned[0].sale.closeAt,amount=rentPerPeriod(s.owned[0]),before=s.cash;
+ assert.ok(settleEstate(s,close+9*RENT_MS));assert.equal(s.cash,before+saleNet(p.appraisal)+Math.floor((close-t)/RENT_MS)*amount);assert.equal(s.owned.length,0);
 });

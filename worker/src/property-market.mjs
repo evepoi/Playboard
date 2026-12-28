@@ -26,7 +26,10 @@ export function propertyMarket(at){
 }
 export function freshEstate(){return {cash:START_CAPITAL,owned:[],claimedCycle:null,claimed:[],rentTotal:0,saleTotal:0,renovated:0,transactions:0}}
 export const purchaseCost=p=>Math.ceil(p.asking*1.01);
-export const sellAmount=p=>Math.floor(p.appraisal*.95);
+export const saleNet=price=>Math.floor(price*.95);
+export const sellAmount=p=>saleNet(p.appraisal);
+export function saleWindow(p,price){const r=price/p.appraisal;return r<=.9?[5,15]:r<=1.05?[30,90]:r<=1.2?[120,360]:r<=1.5?[720,1440]:[2880,4320]}
+export function validSalePrice(p,price){return Number.isSafeInteger(price)&&price>=Math.ceil(p.appraisal*.5)&&price<=Math.floor(p.appraisal*2)}
 export const rentPerPeriod=p=>Math.max(1000,round(p.appraisal*(p.condition===0?.00022:p.condition===1?.0003:.0004)));
 export function visibleListings(state,market,at){
  if(!market||market.cycle!==marketCycle(at))return [];
@@ -39,30 +42,39 @@ export function buyProperty(s,id,at){
  if(s.claimedCycle!==market.cycle){s.claimedCycle=market.cycle;s.claimed=[]}
  s.claimed.push(id);const price=purchaseCost(p);
  s.cash-=price;
- s.owned.push({...p,paid:price,renovationEnd:null,rentSince:null});
+ s.owned.push({...p,paid:price,renovationEnd:null,rentSince:null,sale:null});
  s.transactions++;
  return true;
 }
 export function settleEstate(s,at){
  if(!s)return false;
- let changed=false;
+ let changed=false;const sold=[];
  for(const p of s.owned){
+  const end=p.sale?Math.min(at,p.sale.closeAt):at;
   if(Number.isFinite(p.renovationEnd)&&p.renovationEnd<=at){
    p.appraisal=p.improvedValue;p.condition=2;p.renovationCost=0;p.renovationEnd=null;s.renovated++;changed=true;
   }
   if(Number.isFinite(p.rentSince)){
-   const periods=Math.max(0,Math.floor((at-p.rentSince)/RENT_MS));
+   const periods=Math.max(0,Math.floor((end-p.rentSince)/RENT_MS));
    if(periods){
     const paid=periods*rentPerPeriod(p);
     s.cash+=paid;s.rentTotal+=paid;p.rentSince+=periods*RENT_MS;changed=true;
    }
   }
+  if(p.sale&&p.sale.closeAt<=at){
+   const proceeds=saleNet(p.sale.price);
+   s.cash+=proceeds;s.saleTotal+=proceeds;s.transactions++;
+   const sale={name:p.region+' '+p.type,proceeds,at:p.sale.closeAt};
+   if(!s.lastSale||s.lastSale.at<=sale.at)s.lastSale=sale;
+   sold.push(p.id);changed=true;
+  }
  }
+ if(sold.length)s.owned=s.owned.filter(p=>!sold.includes(p.id));
  return changed;
 }
 export function renovate(s,id,at){
  settleEstate(s,at);const p=s.owned.find(x=>x.id===id);
- if(!p||p.renovationEnd!==null||p.rentSince!==null||p.renovationCost<=0||s.cash<p.renovationCost)return false;
+ if(!p||p.renovationEnd!==null||p.rentSince!==null||p.sale||p.renovationCost<=0||s.cash<p.renovationCost)return false;
  s.cash-=p.renovationCost;p.renovationEnd=at+p.renovationMinutes*MINUTE;return true;
 }
 export function toggleRent(s,id,at){
@@ -70,10 +82,26 @@ export function toggleRent(s,id,at){
  if(!p||p.renovationEnd!==null)return false;
  p.rentSince=p.rentSince===null?at:null;return true;
 }
-export function sellProperty(s,id,at){
- settleEstate(s,at);const i=s.owned.findIndex(p=>p.id===id);
- if(i<0||s.owned[i].renovationEnd!==null)return false;
- const [p]=s.owned.splice(i,1),proceeds=sellAmount(p);
- s.cash+=proceeds;s.saleTotal+=proceeds;s.transactions++;
+export function listProperty(s,id,price,at,saleId=null){
+ settleEstate(s,at);const p=s.owned.find(x=>x.id===id);
+ if(!p||p.sale||p.renovationEnd!==null||!validSalePrice(p,price))return false;
+ const [min,max]=saleWindow(p,price);
+ let hash=0;for(const c of String(p.id))hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;
+ const delay=min+hash%(max-min+1);
+ p.sale={id:saleId??'local-'+p.id,price,listedAt:at,closeAt:at+delay*MINUTE};
  return true;
+}
+export function cancelSale(s,id,at){
+ settleEstate(s,at);const p=s.owned.find(x=>x.id===id);
+ if(!p?.sale)return false;
+ p.sale=null;return true;
+}
+export function purchasePlayerListing(s,listing,at){
+ if(!listing||listing.npcAt<=at||s.owned.length>=MAX_PROPERTIES||s.cash<purchaseCost(listing))return false;
+ const id='asset-'+listing.id;
+ if(s.owned.some(p=>p.id===id))return false;
+ const paid=purchaseCost(listing);
+ s.cash-=paid;s.transactions++;
+ const {source,asking,npcAt,...p}=listing;
+ s.owned.push({...p,id,paid,renovationEnd:null,rentSince:null,sale:null});return true;
 }

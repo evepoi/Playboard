@@ -1,16 +1,18 @@
 <script setup>
 import {computed,ref,onMounted,onUnmounted,watch} from 'vue'
-import {freshEstate,visibleListings,purchaseCost,sellAmount,rentPerPeriod,marketCycle,RENT_MS,MAX_PROPERTIES} from '../../worker/src/property-market.mjs'
-const props=defineProps({state:Object,now:Number,readOnly:Boolean,message:String})
+import {freshEstate,visibleListings,purchaseCost,sellAmount,rentPerPeriod,marketCycle,RENT_MS,MAX_PROPERTIES,saleWindow,saleNet,validSalePrice} from '../../worker/src/property-market.mjs'
+const props=defineProps({state:Object,now:Number,readOnly:Boolean,accountMode:Boolean,message:String})
 const emit=defineEmits(['action'])
 const estate=computed(()=>props.state??freshEstate())
 const market=ref(null),loading=ref(false),error=ref(false)
 const listings=computed(()=>visibleListings(estate.value,market.value,props.now))
-const npcCount=computed(()=>market.value?.cycle===marketCycle(props.now)?12-market.value.listings.filter(p=>p.npcAt>props.now).length:0)
+const npcCount=computed(()=>market.value?.cycle===marketCycle(props.now)?12-market.value.listings.filter(p=>p.source!=='player'&&p.npcAt>props.now).length:0)
 const assetValue=computed(()=>estate.value.owned.reduce((sum,p)=>sum+sellAmount(p),0))
 const sort=ref('price'),sorted=computed(()=>[...listings.value].sort((a,b)=>sort.value==='value'?(sellAmount(b)-purchaseCost(b))-(sellAmount(a)-purchaseCost(a)):purchaseCost(a)-purchaseCost(b)))
 const money=n=>n.toLocaleString('ko-KR')+'원'
 const conditions=['수리 필요','보통','양호']
+const ownListing=p=>estate.value.owned.some(x=>x.sale?.id===p.id)
+const saleLabel=p=>{const [a,b]=saleWindow(p,p.sale.price);return b<120?a+'~'+b+'분':a/60+'~'+b/60+'시간'}
 const countdown=ms=>{const s=Math.max(0,Math.ceil(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?h+'시간 ':'')+(m?m+'분 ':'')+(s%60)+'초'}
 async function loadMarket(){
  if(loading.value)return
@@ -27,7 +29,13 @@ async function loadMarket(){
 function act(action,p){
  if(props.readOnly)return
  if(action==='buy'&&!confirm(p.region+' '+p.type+' 매입\n총 비용 '+money(purchaseCost(p))+'\n매입할까요?'))return
- if(action==='sell'&&!confirm(p.region+' '+p.type+' 매각\n실수령 '+money(sellAmount(p))+'\n매각할까요?'))return
+ if(action==='list'){
+  const input=prompt('희망 매각가를 입력하세요 (원)',String(p.appraisal));if(input===null)return
+  const price=Number(input.replace(/,/g,''));if(!validSalePrice(p,price)){alert('감정가의 50~200% 사이로 입력하세요.');return}
+  if(!confirm('희망가 '+money(price)+' · 실수령 '+money(saleNet(price))+'\n매물 등록 후 매수자를 기다릴까요?'))return
+  emit('action',action,p.id,price);return
+ }
+ if(action==='cancel'&&!confirm('매각 매물 등록을 취소할까요?'))return
  if(action==='renovate'&&!confirm('수리 비용 '+money(p.renovationCost)+' · '+p.renovationMinutes+'분\n리모델링을 시작할까요?'))return
  emit('action',action,p.id)
 }
@@ -36,6 +44,7 @@ let timer
 onMounted(()=>{loadMarket();timer=setInterval(loadMarket,30000)})
 onUnmounted(()=>clearInterval(timer))
 watch(()=>marketCycle(props.now),loadMarket)
+watch(()=>props.message,loadMarket)
 </script>
 <template>
 <section class="estate-wrap" aria-label="부동산">
@@ -43,19 +52,21 @@ watch(()=>marketCycle(props.now),loadMarket)
  <div class="estate-stats"><span>보유 {{estate.owned.length}}건 · 순자산 {{money(estate.cash+assetValue)}}</span><span>누적 임대 {{money(estate.rentTotal)}}</span></div>
  <div class="estate-stats"><span>거래 {{estate.transactions}}건 · 공사 완료 {{estate.renovated}}건</span><span>독립 테스트 자금</span></div>
  <div v-if="message" class="estate-message" role="status">{{message}}</div>
+ <div v-if="estate.lastSale" class="estate-message">최근 매각 완료 · {{estate.lastSale.name}} +{{money(estate.lastSale.proceeds)}}</div>
  <div class="estate-title"><strong>보유 부동산</strong><span>{{estate.owned.length}} / {{MAX_PROPERTIES}}</span></div>
  <p v-if="!estate.owned.length" class="estate-empty">보유 매물 없음</p>
  <article v-for="p in estate.owned" :key="p.id" class="estate-card">
   <div class="estate-row"><strong>{{p.region}} · {{p.type}}</strong><span>{{p.area}}㎡ · {{conditions[p.condition]}}</span></div>
-  <div class="estate-row"><span>매입 총액 {{money(p.paid)}}</span><strong>{{money(sellAmount(p))}}</strong></div>
-  <div v-if="p.renovationEnd!==null" class="estate-job"><span>리모델링 · {{countdown(p.renovationEnd-now)}} 남음</span><div class="estate-progress"><i :style="{width:progress(p)+'%'}"></i></div></div>
+  <div class="estate-row"><span>매입 총액 {{money(p.paid)}}</span><strong>예상 매각 {{money(sellAmount(p))}}</strong></div>
+  <div v-if="p.sale" class="estate-job"><span>매각 등록 · 희망가 {{money(p.sale.price)}} · {{accountMode?'서버 매물':'NPC 매수 대기'}}</span><div>매수자 대기 · 예상 {{saleLabel(p)}}</div><div class="estate-actions"><button :disabled="readOnly" @click="act('cancel',p)">등록 취소</button></div></div>
+  <div v-else-if="p.renovationEnd!==null" class="estate-job"><span>리모델링 · {{countdown(p.renovationEnd-now)}} 남음</span><div class="estate-progress"><i :style="{width:progress(p)+'%'}"></i></div></div>
   <div v-else>
    <div v-if="p.rentSince!==null" class="estate-job">임대 중 · {{money(rentPerPeriod(p))}} / 30분 · 다음 {{countdown(p.rentSince+RENT_MS-now)}}</div>
    <div v-else class="estate-job">임대 예상 {{money(rentPerPeriod(p))}} / 30분</div>
    <div class="estate-actions">
     <button v-if="p.renovationCost>0" :disabled="readOnly||p.rentSince!==null||estate.cash<p.renovationCost" @click="act('renovate',p)">수리 {{money(p.renovationCost)}}</button>
-    <button :disabled="readOnly" @click="act('rent',p)">{{p.rentSince!==null?'임대 종료':'임대 시작'}}</button>
-    <button :disabled="readOnly" @click="act('sell',p)">매각</button>
+    <button :disabled="readOnly" @click="act(p.rentSince!==null?'rentStop':'rentStart',p)">{{p.rentSince!==null?'임대 종료':'임대 시작'}}</button>
+    <button :disabled="readOnly" @click="act('list',p)">매각 등록</button>
    </div>
    <div v-if="p.renovationCost>0" class="estate-job">공사 {{p.renovationMinutes}}분 · 완료 시 매각가 {{money(Math.floor(p.improvedValue*.95))}}</div>
   </div>
@@ -65,10 +76,10 @@ watch(()=>marketCycle(props.now),loadMarket)
  <p v-if="error" class="estate-empty">서버 매물 연결 재시도 중 · 보유 부동산은 계속 진행돼요.</p>
  <p v-else-if="!listings.length" class="estate-empty">{{loading?'서버 매물 불러오는 중':'현재 남은 매물 없음'}}</p>
  <article v-for="p in sorted" :key="p.id" class="estate-card">
-  <div class="estate-row"><strong>{{p.region}} · {{p.type}}</strong><span>{{p.area}}㎡ · {{conditions[p.condition]}}</span></div>
+  <div class="estate-row"><strong>{{p.region}} · {{p.type}}</strong><span>{{p.area}}㎡ · {{conditions[p.condition]}}<span v-if="p.source==='player'"> · 유저 매물</span></span></div>
   <div class="estate-row"><span>매입 총액</span><strong class="estate-price">{{money(purchaseCost(p))}}</strong></div>
-  <div class="estate-row"><span>즉시 매각 {{money(sellAmount(p))}}</span><span :class="sellAmount(p)>=purchaseCost(p)?'positive':'negative'">{{sellAmount(p)>=purchaseCost(p)?'+':''}}{{money(sellAmount(p)-purchaseCost(p))}}</span></div>
-  <div class="estate-actions"><span>임대 {{money(rentPerPeriod(p))}} / 30분</span><button :disabled="readOnly||estate.cash<purchaseCost(p)||estate.owned.length>=MAX_PROPERTIES" @click="act('buy',p)">매입</button></div>
+  <div class="estate-row"><span>예상 매각 {{money(sellAmount(p))}}</span><span :class="sellAmount(p)>=purchaseCost(p)?'positive':'negative'">{{sellAmount(p)>=purchaseCost(p)?'+':''}}{{money(sellAmount(p)-purchaseCost(p))}}</span></div>
+  <div class="estate-actions"><span>임대 {{money(rentPerPeriod(p))}} / 30분</span><button :disabled="readOnly||estate.cash<purchaseCost(p)||estate.owned.length>=MAX_PROPERTIES||ownListing(p)||(p.source==='player'&&!accountMode)" @click="act('buy',p)">{{ownListing(p)?'내 매물':p.source==='player'&&!accountMode?'로그인 필요':'매입'}}</button></div>
  </article>
  <p class="estate-empty">매입 1% · 매각 5% 비용 포함 / 게임 내 가상 매물</p>
 </section>

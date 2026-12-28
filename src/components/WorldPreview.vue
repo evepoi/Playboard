@@ -1,40 +1,63 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted,watch} from 'vue'
 import PropertyBoard from './PropertyBoard.vue'
-import {freshEstate,settleEstate,buyProperty,renovate,toggleRent,sellProperty} from '../../worker/src/property-market.mjs'
+import {freshEstate,settleEstate,buyProperty,renovate,toggleRent,listProperty,cancelSale} from '../../worker/src/property-market.mjs'
 import {normalizeSave,TIME_MODEL} from '../../worker/src/time-model.mjs'
 import {MAX_FLEET,levelThreshold,personalLevelFor,vehicleCountFor,initializeGrowth,VEHICLE_MODELS,vehicleCostFor,requiredVehicleLevel,canBuyVehicle,buyVehicle,vehiclesFor,availableVehicles,dispatchVehicle,settleCompleted,MAX_FORMATION_CARS,couplingCost,couplingLevel,canCouple,addCar} from '../lib/fleet-growth.mjs'
 import {MAX_LOAD_TONS,offerTons,availableTons,npcTakenTons,initializeNpc,nextLoadTons,tripGross} from '../../worker/src/transport-quantity.mjs'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
 const BASE_MAX_EARNED=5505013000000, AUTO_COST=100000000, MAX_EARNED=BASE_MAX_EARNED+AUTO_COST
-const props=defineProps({readOnly:Boolean,accountMode:Boolean,initialSave:Object,serverClock:Function})
+const props=defineProps({readOnly:Boolean,accountMode:Boolean,initialSave:Object,serverClock:Function,propertyRequest:Function})
 const emit=defineEmits(['save'])
 const clockNow=()=>props.serverClock()
 const now=ref(clockNow()),world=ref(null)
-const mode=ref('transport'),propertyMessage=ref('')
+const mode=ref('transport'),propertyMessage=ref(''),serverEstate=ref(null),propertyBusy=ref(false)
+const propertyFetching=ref(false)
+let lastPropertyFetch=0
+const propertyState=computed(()=>props.accountMode?serverEstate.value:world.value?.propertyGame)
+async function refreshEstate(){
+ if(!props.accountMode||propertyFetching.value||propertyBusy.value)return
+ propertyFetching.value=true;lastPropertyFetch=clockNow()
+ try{const data=await props.propertyRequest('/api/property/state');serverEstate.value=data.state}
+ catch{propertyMessage.value='서버 부동산 연결 재시도 중'}
+ finally{propertyFetching.value=false}
+}
 function changeMode(value){
  mode.value=value;propertyMessage.value=''
- if(value==='property'&&!props.readOnly&&world.value){
-  if(!world.value.propertyGame){world.value.propertyGame=freshEstate();persist(world.value)}
+ if(value==='property'&&world.value){
+  if(props.accountMode){refreshEstate();return}
+  if(!props.readOnly&&!world.value.propertyGame){world.value.propertyGame=freshEstate();persist(world.value)}
   estateTick()
  }
 }
 function estateTick(){
+ if(props.accountMode){if(mode.value==='property'&&clockNow()-lastPropertyFetch>=15000)refreshEstate();return}
  if(props.readOnly||!world.value?.propertyGame)return
  if(settleEstate(world.value.propertyGame,clockNow()))persist(world.value)
 }
-function propertyAction(action,id){
- if(props.readOnly||!world.value)return
+async function propertyAction(action,id,price){
+ if(props.readOnly||propertyBusy.value||!world.value)return
+ const messages={buy:'매입 완료',renovate:'리모델링 시작 · 접속하지 않아도 진행됩니다',rentStart:'임대 시작',rentStop:'임대 종료',list:'매각 매물 등록 완료 · 매수자 대기 중',cancel:'매각 등록 취소 완료',reset:'부동산 초기화 완료'}
+ if(props.accountMode){
+  if(propertyFetching.value)return
+  propertyBusy.value=true
+  try{
+   const data=await props.propertyRequest('/api/property/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id,price})})
+   serverEstate.value=data.state
+   propertyMessage.value=data.ok?messages[action]:'거래 조건이 변경되었거나 매각 중인 매물이 있습니다.'
+  }catch{propertyMessage.value='서버 거래 결과 확인 필요 · 잠시 후 새로고침'}
+  finally{propertyBusy.value=false;refreshEstate()}
+  return
+ }
  if(!world.value.propertyGame)world.value.propertyGame=freshEstate()
  const state=world.value.propertyGame,at=clockNow()
  const settled=settleEstate(state,at)
- const handler={buy:buyProperty,renovate,rent:toggleRent,sell:sellProperty}[action]
+ const handler={buy:()=>buyProperty(state,id,at),renovate:()=>renovate(state,id,at),rentStart:()=>toggleRent(state,id,at),rentStop:()=>toggleRent(state,id,at),list:()=>listProperty(state,id,price,at),cancel:()=>cancelSale(state,id,at)}[action]
  if(!handler)return
- const success=handler(state,id,at)
+ const success=handler()
  if(success||settled)persist(world.value)
- propertyMessage.value=success?({buy:'매입 완료',renovate:'리모델링 시작 · 접속하지 않아도 진행됩니다',rent:'임대 상태 변경 완료',sell:'매각 및 정산 완료'}[action]):'거래 조건이 변경되었습니다.'
+ propertyMessage.value=success?messages[action]:'거래 조건이 변경되었습니다.'
 }
-
 const balance=computed(()=>world.value?.logistics?.balance??0)
 const offers=computed(()=>world.value?.logistics?.offers??[])
 const active=computed(()=>world.value?.logistics?.active??[])
@@ -217,7 +240,7 @@ function persist(w){if(props.readOnly)return;const save=normalizeSave(JSON.parse
 function reset(){
  if(props.readOnly||!world.value)return
  if(!confirm((mode.value==='property'?'부동산':'운송')+' 진행 데이터만 초기화할까요? 서버 시간과 다른 콘텐츠는 유지됩니다.'))return
- if(mode.value==='property'){world.value.propertyGame=freshEstate();propertyMessage.value='부동산 초기화 완료'}
+ if(mode.value==='property'){if(props.accountMode){propertyAction('reset');return}world.value.propertyGame=freshEstate();propertyMessage.value='부동산 초기화 완료'}
  else{delete world.value.logistics;now.value=clockNow();logisticsTick()}
  persist(world.value)
 }
@@ -274,7 +297,7 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
     </article>
     <p v-if="!active.length" class="idle-empty">진행 중인 임무 없음</p>
   </section>
-</main><main v-else><PropertyBoard :state="world?.propertyGame" :now="gameTime" :read-only="readOnly" :message="propertyMessage" @action="propertyAction"/></main><footer><button :disabled="readOnly" class="reset" @click="reset">{{mode==='property'?'부동산':'운송'}} 초기화</button></footer></div>
+</main><main v-else><PropertyBoard :state="propertyState" :now="gameTime" :read-only="readOnly||propertyBusy||propertyFetching||(accountMode&&!serverEstate)" :account-mode="accountMode" :message="propertyMessage" @action="propertyAction"/></main><footer><button :disabled="readOnly" class="reset" @click="reset">{{mode==='property'?'부동산':'운송'}} 초기화</button></footer></div>
 </template>
 <style scoped>
 .board{position:fixed;inset:0;background:#101722;color:#e8edf5;display:flex;flex-direction:column;font:14px/1.45 system-ui,sans-serif}

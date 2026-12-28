@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {accountState,propertyAction,sharedMarket} from './property-account.mjs';
+import {MARKET_MS,RENT_MS,propertyMarket,freshEstate,purchaseCost,saleNet} from './property-market.mjs';
+function database(){
+ const sql=new DatabaseSync(':memory:');
+ sql.exec('CREATE TABLE playboard_saves(user_id TEXT PRIMARY KEY,payload TEXT); CREATE TABLE playboard_control(user_id TEXT PRIMARY KEY,holder TEXT,expires_at INTEGER);');
+ sql.exec(readFileSync(new URL('../migrations/0090_property_market.sql',import.meta.url),'utf8'));
+ const db={prepare(query){let args=[];return {bind(...values){args=values;return this},first(){return sql.prepare(query).get(...args)},all(){return {results:sql.prepare(query).all(...args)}},run(){return sql.prepare(query).run(...args)}}},async batch(stmts){sql.exec('BEGIN');try{for(const s of stmts)s.run();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};
+ for(const id of ['seller','buyer','other'])sql.prepare('INSERT INTO playboard_control VALUES(?,?,?)').run(id,id+'-holder',Number.MAX_SAFE_INTEGER);
+ return {db,sql};
+}
+const at=MARKET_MS*100000;
+async function listing(db){
+ const p=propertyMarket(at).listings[0];
+ assert.ok((await propertyAction(db,'seller','seller-holder','buy',p.id,null,at)).ok);
+ const result=await propertyAction(db,'seller','seller-holder','list',p.id,p.appraisal,at);
+ assert.ok(result.ok);
+ return {p,sale:result.state.owned[0].sale};
+}
+test('legacy property game migrates exactly once, never resets transport save',async()=>{
+ const {db,sql}=database(),legacy=freshEstate();legacy.cash=12345678;
+ sql.prepare('INSERT INTO playboard_saves VALUES(?,?)').run('seller',JSON.stringify({logistics:{balance:765},propertyGame:legacy}));
+ assert.equal((await accountState(db,'seller',at)).state.cash,12345678);
+ sql.prepare('UPDATE playboard_saves SET payload=? WHERE user_id=?').run(JSON.stringify({logistics:{balance:100},propertyGame:freshEstate()}),'seller');
+ assert.equal((await accountState(db,'seller',at)).state.cash,12345678);
+ assert.equal(JSON.parse(sql.prepare('SELECT payload FROM playboard_saves WHERE user_id=?').get('seller').payload).logistics.balance,100);
+});
+test('listed building visible anonymously, one buyer only and seller paid once on return',async()=>{
+ const {db}=database(),{p,sale}=await listing(db);
+ const market=await sharedMarket(db,at+1),entry=market.listings.find(x=>x.id===sale.id);
+ assert.equal(entry.source,'player');assert.equal(entry.seller,undefined);assert.equal(entry.asking,p.appraisal);
+ const before=(await accountState(db,'seller',at+1)).state.cash;
+ assert.equal((await propertyAction(db,'seller','seller-holder','buy',sale.id,null,at+2)).ok,false);
+ const outcomes=await Promise.all([propertyAction(db,'buyer','buyer-holder','buy',sale.id,null,at+3),propertyAction(db,'other','other-holder','buy',sale.id,null,at+3)]);
+ assert.equal(outcomes.filter(x=>x.ok).length,1);
+ assert.equal(outcomes.find(x=>x.ok).state.cash,freshEstate().cash-purchaseCost(entry));
+ assert.equal((await sharedMarket(db,at+4)).listings.some(x=>x.id===sale.id),false);
+ const settled=await accountState(db,'seller',at+4);assert.equal(settled.state.owned.length,0);assert.equal(settled.state.cash,before+saleNet(p.appraisal));
+ assert.equal((await accountState(db,'seller',at+5)).state.cash,settled.state.cash);
+});
+test('NPC closes expired sale and rent stops at exact close; cancel prevents sale',async()=>{
+ const {db}=database(),p=propertyMarket(at).listings[0];
+ await propertyAction(db,'seller','seller-holder','buy',p.id,null,at);
+ await propertyAction(db,'seller','seller-holder','rentStart',p.id,null,at);
+ let res=await propertyAction(db,'seller','seller-holder','list',p.id,p.appraisal,at);
+ let sale=res.state.owned[0].sale;assert.ok((await propertyAction(db,'seller','seller-holder','cancel',p.id,null,at+1)).ok);
+ assert.equal((await sharedMarket(db,at+2)).listings.some(x=>x.id===sale.id),false);
+ res=await propertyAction(db,'seller','seller-holder','list',p.id,p.appraisal,at+2);sale=res.state.owned[0].sale;
+ assert.equal((await sharedMarket(db,sale.closeAt)).listings.some(x=>x.id===sale.id),false);
+ const done=await accountState(db,'seller',sale.closeAt+RENT_MS*10);
+ assert.equal(done.state.owned.length,0);assert.equal(done.state.saleTotal,saleNet(p.appraisal));
+ assert.equal((await accountState(db,'seller',sale.closeAt+RENT_MS*12)).state.cash,done.state.cash);
+});
+test('bad device lease cannot debit a buyer or change a listing',async()=>{
+ const {db}=database(),{sale}=await listing(db);
+ const result=await propertyAction(db,'buyer','invalid','buy',sale.id,null,at+1);
+ assert.equal(result.ok,false);
+ assert.equal((await accountState(db,'buyer',at+1)).state.cash,freshEstate().cash);
+ assert.ok((await sharedMarket(db,at+1)).listings.some(x=>x.id===sale.id));
+});

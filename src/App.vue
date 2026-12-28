@@ -104,7 +104,7 @@ onMounted(async()=>{
 })
 </script>
 <template>
-  <WorldPreview v-if="ready" :key="accountMode ? user?.id : 'local'" :read-only="accountMode&&!writable" :account-mode="accountMode" :initial-save="initialSave" :server-clock="serverClock" @save="queueSave">
+  <WorldPreview v-if="ready" :key="accountMode ? user?.id : 'local'" :read-only="accountMode&&!writable" :account-mode="accountMode" :initial-save="initialSave"  :server-clock="serverClock" :property-request="request" @save="queueSave">
   <template #account>
   <section class="account-strip" aria-label="Google 계정">
     <template v-if="user"><span>{{ user.name }}</span><button type="button" @click="logout">로그아웃</button></template>

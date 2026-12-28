@@ -50,6 +50,7 @@ jobs:
           test "$mission_verified" = true
           for attempt in $(seq 1 12); do
             if curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/properties | jq -e '(.serverTime|type == "number") and (.cycle|type == "number") and (.nextAt > .serverTime) and (.listings|length >= 3) and all(.listings[]; .asking > 0 and .appraisal > 0 and .npcAt > 0)' >/dev/null; then
+              test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' https://playboard-api.evepoi.workers.dev/api/property/state)" = 401
               echo "Property market API verified"
               exit 0
             fi
