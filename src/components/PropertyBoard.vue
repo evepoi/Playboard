@@ -1,21 +1,24 @@
 <script setup>
 import {computed,ref,onMounted,onUnmounted,watch} from 'vue'
+import {SKILLS,skillRank,personalLevel,skillPoints,ownedLimit,canBuyType,repairPrice} from '../../worker/src/property-skills.mjs'
 import {freshEstate,visibleListings,purchaseCost,sellAmount,rentPerPeriod,marketCycle,RENT_MS,MAX_PROPERTIES,saleWindow,saleNet,validSalePrice,gradeFor,upgradeQuote} from '../../worker/src/property-market.mjs'
 const props=defineProps({state:Object,now:Number,readOnly:Boolean,accountMode:Boolean,message:String})
 const emit=defineEmits(['action'])
 const estate=computed(()=>props.state??freshEstate())
 const market=ref(null),loading=ref(false),error=ref(false)
 const listings=computed(()=>visibleListings(estate.value,market.value,props.now))
-const npcCount=computed(()=>market.value?.cycle===marketCycle(props.now)?12-market.value.listings.filter(p=>p.source!=='player'&&p.npcAt>props.now).length:0)
+const playerLevel=computed(()=>personalLevel(estate.value)),points=computed(()=>skillPoints(estate.value)),capacity=computed(()=>ownedLimit(estate.value))
+const appraisalUnlocked=computed(()=>skillRank(estate.value,'appraisal')>0)
+const tradableOnly=ref(true)
 const tab=ref('owned'),panel=ref(null)
 function setTab(value){tab.value=value;if(panel.value)panel.value.scrollTop=0;if(value==='market')loadMarket()}
-const sort=ref('price'),sorted=computed(()=>[...listings.value].sort((a,b)=>sort.value==='value'?(sellAmount(b)-purchaseCost(b))-(sellAmount(a)-purchaseCost(a)):purchaseCost(a)-purchaseCost(b)))
+const sort=ref('price'),sorted=computed(()=>listings.value.filter(p=>!tradableOnly.value||canBuyType(estate.value,p.type)).sort((a,b)=>sort.value==='value'&&appraisalUnlocked.value?(sellAmount(b)-purchaseCost(b))-(sellAmount(a)-purchaseCost(a)):purchaseCost(a)-purchaseCost(b)))
 const money=n=>n.toLocaleString('ko-KR')+'원'
 const conditions=['수리 필요','보통','양호']
 const grades=['일반','개선','고급','프리미엄']
 const ownListing=p=>estate.value.owned.some(x=>x.sale?.id===p.id)
-const saleLabel=p=>{const [a,b]=saleWindow(p,p.sale.price);return b<120?a+'~'+b+'분':a/60+'~'+b/60+'시간'}
-const countdown=ms=>{const s=Math.max(0,Math.ceil(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?h+'시간 ':'')+(m?m+'분 ':'')+(s%60)+'초'}
+const saleLabel=p=>{const window=saleWindow(p,p.sale.price);if(!window)return '높은 희망가 · 유저 매수 대기';const [a,b]=window;return b>=1440?a/1440+'~'+b/1440+'일':b<=120?a+'~'+b+'분':a/60+'~'+b/60+'시간'}
+const countdown=ms=>{const s=Math.max(0,Math.ceil(ms/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+'일 ':'')+(h?h+'시간 ':'')+(m?m+'분 ':'')+(s%60)+'초'}
 async function loadMarket(){
  if(loading.value||tab.value!=='market')return
  loading.value=true
@@ -38,8 +41,8 @@ function act(action,p){
   emit('action',action,p.id,price);return
  }
  if(action==='cancel'&&!confirm('매각 매물 등록을 취소할까요?'))return
- if(action==='repair'&&!confirm('수리 외주 비용 '+money(p.renovationCost)+' · '+p.renovationMinutes+'분\n수리를 시작할까요?'))return
- if(action==='upgrade'){const q=upgradeQuote(p);if(!q||!confirm('리모델링 외주 '+money(q.cost)+' · '+q.minutes+'분\n완료 후 '+grades[q.grade]+' · 감정가 '+money(q.value)+'\n진행할까요?'))return}
+ if(action==='repair'&&!confirm('수리 외주 비용 '+money(repairPrice(p,estate.value))+' · '+p.renovationMinutes+'분\n수리를 시작할까요?'))return
+ if(action==='upgrade'){const q=upgradeQuote(p,estate.value);if(!q||!confirm('리모델링 외주 '+money(q.cost)+' · '+q.minutes+'분\n완료 후 '+grades[q.grade]+' · 감정가 '+money(q.value)+'\n진행할까요?'))return}
  emit('action',action,p.id)
 }
 function progress(p){return Math.max(0,Math.min(100,(1-(p.renovationEnd-props.now)/((p.work?.minutes??p.renovationMinutes)*60000))*100))}
@@ -55,11 +58,12 @@ watch(()=>props.message,loadMarket)
  <nav class="estate-tabs" aria-label="부동산 메뉴">
   <button :class="{chosen:tab==='owned'}" :aria-pressed="tab==='owned'" @click="setTab('owned')">보유 부동산 · {{estate.owned.length}}</button>
   <button :class="{chosen:tab==='market'}" :aria-pressed="tab==='market'" @click="setTab('market')">서버 매물</button>
+  <button :class="{chosen:tab==='skills'}" :aria-pressed="tab==='skills'" @click="setTab('skills')">성장 · {{points}}P</button>
  </nav>
  <div v-if="message" class="estate-message" role="status">{{message}}</div>
  <div ref="panel" class="estate-panel"><template v-if="tab==='owned'">
  <div v-if="estate.lastSale" class="estate-message">최근 매각 완료 · {{estate.lastSale.name}} +{{money(estate.lastSale.proceeds)}}</div>
- <div class="estate-title"><strong>보유 부동산</strong><span>{{estate.owned.length}} / {{MAX_PROPERTIES}}</span></div>
+ <div class="estate-title"><strong>보유 부동산</strong><span>{{estate.owned.length}} / {{capacity}}</span></div>
  <p v-if="!estate.owned.length" class="estate-empty">보유 매물 없음</p>
  <article v-for="p in estate.owned" :key="p.id" class="estate-card">
   <div class="estate-row"><strong>{{p.region}} · {{p.type}}</strong><span>{{p.area}}㎡ · {{conditions[p.condition]}} · {{grades[gradeFor(p)]}}</span></div>
@@ -70,27 +74,35 @@ watch(()=>props.message,loadMarket)
    <div v-if="p.rentSince!==null" class="estate-job">임대 중 · {{money(rentPerPeriod(p))}} / 30분 · 다음 {{countdown(p.rentSince+RENT_MS-now)}}</div>
    <div v-else class="estate-job">임대 예상 {{money(rentPerPeriod(p))}} / 30분</div>
    <div class="estate-actions">
-    <button v-if="p.renovationCost>0" :disabled="readOnly||p.rentSince!==null||estate.cash<p.renovationCost" @click="act('repair',p)">수리 {{money(p.renovationCost)}}</button>
-    <button v-if="upgradeQuote(p)" :disabled="readOnly||p.rentSince!==null||estate.cash<upgradeQuote(p).cost" @click="act('upgrade',p)">리모델링 {{money(upgradeQuote(p).cost)}}</button>
+    <button v-if="p.renovationCost>0" :disabled="readOnly||p.rentSince!==null||estate.cash<repairPrice(p,estate)" @click="act('repair',p)">수리 {{money(repairPrice(p,estate))}}</button>
+    <button v-if="upgradeQuote(p,estate)" :disabled="readOnly||p.rentSince!==null||estate.cash<upgradeQuote(p,estate).cost" @click="act('upgrade',p)">리모델링 {{money(upgradeQuote(p,estate).cost)}}</button>
     <button :disabled="readOnly" @click="act(p.rentSince!==null?'rentStop':'rentStart',p)">{{p.rentSince!==null?'임대 종료':'임대 시작'}}</button>
     <button :disabled="readOnly" @click="act('list',p)">매각 등록</button>
    </div>
    <div v-if="p.renovationCost>0" class="estate-job">수리 {{p.renovationMinutes}}분 · 완료 시 매각가 {{money(Math.floor(p.improvedValue*.95))}}</div>
-   <div v-if="upgradeQuote(p)" class="estate-job">리모델링 {{upgradeQuote(p).minutes}}분 · {{grades[upgradeQuote(p).grade]}} 등급 · 감정가 {{money(upgradeQuote(p).value)}}</div>
+   <div v-if="upgradeQuote(p,estate)" class="estate-job">리모델링 {{upgradeQuote(p,estate).minutes}}분 · {{grades[upgradeQuote(p,estate).grade]}} 등급 · 감정가 {{money(upgradeQuote(p,estate).value)}}</div>
   </div>
  </article>
- </template><template v-else>
- <div class="estate-title"><strong>서버 매물</strong><span v-if="market">갱신 {{countdown(market.nextAt-now)}} · NPC 매입 {{npcCount}}건</span></div>
- <div class="estate-controls"><button :class="{chosen:sort==='price'}" @click="sort='price'">낮은 가격</button><button :class="{chosen:sort==='value'}" @click="sort='value'">예상 차익</button><button :disabled="loading" @click="loadMarket">{{loading?'연결 중':'새로고침'}}</button></div>
+ </template><template v-else-if="tab==='market'">
+ <div class="estate-title"><strong>서버 매물</strong><span v-if="market">신규 공급 {{countdown(market.nextAt-now)}}</span></div>
+ <div class="estate-controls"><button :class="{chosen:sort==='price'}" @click="sort='price'">낮은 가격</button><button v-if="appraisalUnlocked" :class="{chosen:sort==='value'}" @click="sort='value'">예상 차익</button><button :class="{chosen:tradableOnly}" @click="tradableOnly=!tradableOnly">{{tradableOnly?'거래 가능':'전체 매물'}}</button><button :disabled="loading" @click="loadMarket">{{loading?'연결 중':'새로고침'}}</button></div>
  <p v-if="error" class="estate-empty">서버 매물 연결 재시도 중 · 보유 부동산은 계속 진행돼요.</p>
- <p v-else-if="!listings.length" class="estate-empty">{{loading?'서버 매물 불러오는 중':'현재 남은 매물 없음'}}</p>
+ <p v-else-if="!sorted.length" class="estate-empty">{{loading?'서버 매물 불러오는 중':'현재 남은 매물 없음'}}</p>
  <article v-for="p in sorted" :key="p.id" class="estate-card">
   <div class="estate-row"><strong>{{p.region}} · {{p.type}}</strong><span>{{p.area}}㎡ · {{conditions[p.condition]}} · {{grades[gradeFor(p)]}}<span v-if="p.source==='player'"> · 유저 매물</span></span></div>
   <div class="estate-row"><span>매입 총액</span><strong class="estate-price">{{money(purchaseCost(p))}}</strong></div>
-  <div class="estate-row"><span>예상 매각 {{money(sellAmount(p))}}</span><span :class="sellAmount(p)>=purchaseCost(p)?'positive':'negative'">{{sellAmount(p)>=purchaseCost(p)?'+':''}}{{money(sellAmount(p)-purchaseCost(p))}}</span></div>
-  <div class="estate-actions"><span>임대 {{money(rentPerPeriod(p))}} / 30분</span><button :disabled="readOnly||estate.cash<purchaseCost(p)||estate.owned.length>=MAX_PROPERTIES||ownListing(p)||(p.source==='player'&&!accountMode)" @click="act('buy',p)">{{ownListing(p)?'내 매물':p.source==='player'&&!accountMode?'로그인 필요':'매입'}}</button></div>
+  <div class="estate-row"><span>입지 {{p.location??3}}/5 · 수요 {{p.demand??3}}/5</span><span v-if="p.listedAt">등록 {{Math.floor(Math.max(0,now-p.listedAt)/3600000)}}시간 전</span></div>
+  <div v-if="appraisalUnlocked" class="estate-row"><span>예상 매각 {{money(sellAmount(p))}}</span><span :class="sellAmount(p)>=purchaseCost(p)?'positive':'negative'">{{sellAmount(p)>=purchaseCost(p)?'+':''}}{{money(sellAmount(p)-purchaseCost(p))}}</span></div>
+  <div class="estate-actions"><span>임대 {{money(rentPerPeriod(p))}} / 30분</span><button :disabled="readOnly||estate.cash<purchaseCost(p)||estate.owned.length>=capacity||!canBuyType(estate,p.type)||ownListing(p)||(p.source==='player'&&!accountMode)" @click="act('buy',p)">{{ownListing(p)?'내 매물':!canBuyType(estate,p.type)?'자격 필요':p.source==='player'&&!accountMode?'로그인 필요':'매입'}}</button></div>
  </article>
  <p class="estate-empty">매입 1% · 매각 5% 비용 포함 / 게임 내 가상 매물</p>
+ </template><template v-else>
+  <div class="estate-title"><strong>개인 성장 Lv.{{playerLevel}}</strong><span>사용 가능 {{points}}P</span></div>
+  <p class="estate-empty">매입·매각 완료 2건마다 1포인트 · 자유 선택</p>
+  <article v-for="skill in SKILLS" :key="skill.id" class="estate-card">
+   <div class="estate-row"><strong>{{skill.name}}</strong><span v-if="skill.max">{{skillRank(estate,skill.id)}} / {{skill.max}}</span><span v-else>준비 중</span></div>
+   <div class="estate-actions"><span>{{skill.description}}</span><button v-if="skill.max" :disabled="readOnly||points<1||skillRank(estate,skill.id)>=skill.max" @click="emit('action','learn',skill.id)">{{skillRank(estate,skill.id)>=skill.max?'완료':skillRank(estate,skill.id)>0?'강화 1P':'습득 1P'}}</button></div>
+  </article>
  </template></div>
 </section>
 </template>

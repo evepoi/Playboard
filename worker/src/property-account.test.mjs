@@ -78,3 +78,21 @@ test('server upgrade charges once then preserves grade when another user buys',a
  const bought=await propertyAction(db,'buyer','buyer-holder','buy',sale.id,null,finish+1);
  assert.ok(bought.ok);assert.equal(gradeFor(bought.state.owned[0]),1);
 });
+
+test('server initial market is shared, one NPC property cannot be bought by two users',async()=>{
+ const {db}=database(),p=propertyMarket(at).listings[0];
+ const results=await Promise.all([propertyAction(db,'seller','seller-holder','buy',p.id,null,at),propertyAction(db,'buyer','buyer-holder','buy',p.id,null,at)]);
+ assert.equal(results.filter(x=>x.ok).length,1);
+ assert.equal((await sharedMarket(db,at+1)).listings.some(x=>x.id===p.id),false);
+ assert.equal((await sharedMarket(db,at+MARKET_MS)).listings.some(x=>x.id===p.id),false);
+});
+test('server enforces property type skill before purchase and spends earned points once',async()=>{
+ const {db}=database(),m=propertyMarket(at),advanced=m.listings.find(p=>p.type==='빌라'||p.type==='아파트');
+ assert.ok(advanced);assert.equal((await propertyAction(db,'seller','seller-holder','buy',advanced.id,null,at)).ok,false);
+ assert.equal((await propertyAction(db,'seller','seller-holder','learn','residential',null,at)).ok,false);
+ assert.ok((await propertyAction(db,'seller','seller-holder','buy',m.listings[0].id,null,at)).ok);
+ assert.ok((await propertyAction(db,'seller','seller-holder','buy',m.listings[1].id,null,at)).ok);
+ const learned=await propertyAction(db,'seller','seller-holder','learn','residential',null,at);assert.ok(learned.ok);
+ assert.equal(learned.state.skills.residential,1);
+ assert.equal((await propertyAction(db,'seller','seller-holder','learn','capacity',null,at)).ok,false);
+});

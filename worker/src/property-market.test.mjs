@@ -1,13 +1,14 @@
 import test from 'node:test';
+import {learnSkill,skillPoints,personalLevel,ownedLimit,canBuyType,repairPrice} from './property-skills.mjs';
 import assert from 'node:assert/strict';
-import {propertyMarket,marketCycle,MARKET_MS,RENT_MS,freshEstate,buyProperty,purchaseCost,visibleListings,settleEstate,renovate,toggleRent,listProperty,cancelSale,saleNet,saleWindow,sellAmount,rentPerPeriod,gradeFor,upgradeQuote,upgradeProperty} from './property-market.mjs';
+import {propertyMarket,marketCycle,MARKET_MS,RENT_MS,freshEstate,buyProperty,purchaseCost,visibleListings,settleEstate,renovate,toggleRent,listProperty,cancelSale,saleNet,saleWindow,sellAmount,rentPerPeriod,gradeFor,upgradeQuote,upgradeProperty,NO_NPC_AT} from './property-market.mjs';
 const t=MARKET_MS*100000;
-test('market is stable on server time; NPC removes individual listings and next cycle rotates',()=>{
+test('market persists across supply cycles and NPC listings disappear only when purchased or aged out',()=>{
  const a=propertyMarket(t),b=propertyMarket(t+1000);
- assert.deepEqual(a.listings,b.listings);assert.equal(a.listings.length,12);
- assert.ok(propertyMarket(t+14*60000).listings.length<12);
- assert.notEqual(propertyMarket(t+MARKET_MS).listings[0].id,a.listings[0].id);
- assert.equal(marketCycle(t+MARKET_MS),a.cycle+1);
+ assert.deepEqual(a.listings,b.listings);assert.ok(a.listings.length>12);
+ const next=propertyMarket(t+MARKET_MS);assert.ok(next.listings.some(p=>a.listings.some(x=>x.id===p.id)));
+ assert.notEqual(next.listings[0].id,a.listings[0].id);assert.equal(marketCycle(t+MARKET_MS),a.cycle+1);
+ const p=a.listings[0];assert.ok(!propertyMarket(p.npcAt).listings.some(x=>x.id===p.id));
 });
 test('purchase is instant, listing waits and settles once, same listing cannot be bought twice',()=>{
  const s=freshEstate(),m=propertyMarket(t),p=m.listings[0],before=s.cash;
@@ -24,7 +25,7 @@ test('reject expired listing and insufficient funds',()=>{
  s.cash=0;assert.equal(buyProperty(s,m.listings[0].id,t),false);
 });
 test('renovation expenses deducted once, value changes after elapsed server time',()=>{
- const s=freshEstate(),p=propertyMarket(t).listings.find(x=>x.renovationCost>0);
+ const s=freshEstate(),p=propertyMarket(t).listings.find(x=>x.type==='원룸'&&x.renovationCost>0);
  s.cash=100000000;assert.ok(buyProperty(s,p.id,t));
  const before=s.cash;assert.ok(renovate(s,p.id,t));assert.equal(s.cash,before-p.renovationCost);
  assert.equal(renovate(s,p.id,t),false);assert.equal(listProperty(s,p.id,p.appraisal,t),false);assert.equal(toggleRent(s,p.id,t),false);
@@ -53,7 +54,7 @@ test('offline sale stops rent at actual settlement time',()=>{
 });
 
 test('repair restores condition without grade increase; upgrade raises grade and value once while offline',()=>{
- const s=freshEstate(),p=propertyMarket(t).listings.find(p=>p.renovationCost>0);s.cash=100000000;
+ const s=freshEstate(),p=propertyMarket(t).listings.find(p=>p.type==='원룸'&&p.renovationCost>0);s.cash=100000000;
  assert.ok(buyProperty(s,p.id,t));assert.ok(renovate(s,p.id,t));
  const asset=s.owned[0],done=asset.renovationEnd;assert.equal(upgradeProperty(s,p.id,t),false);
  assert.ok(settleEstate(s,done));assert.equal(gradeFor(asset),0);assert.equal(asset.condition,2);
@@ -64,4 +65,29 @@ test('repair restores condition without grade increase; upgrade raises grade and
  assert.equal(gradeFor(saved.owned[0]),1);assert.equal(saved.owned[0].appraisal,q.value);
  assert.equal(settleEstate(saved,done+q.minutes*60000),false);
  saved.owned[0].grade=3;assert.equal(upgradeQuote(saved.owned[0]),null);assert.equal(upgradeProperty(saved,p.id,done+q.minutes*60000),false);
+});
+
+test('new character trades only starter types, earns free-choice skills and expands holding capacity',()=>{
+ const s=freshEstate();s.cash=1000000000;
+ const market=propertyMarket(t),advanced=market.listings.find(p=>p.type==='아파트'||p.type==='빌라');
+ assert.ok(advanced);assert.equal(canBuyType(s,advanced.type),false);assert.equal(buyProperty(s,advanced.id,t),false);
+ assert.equal(learnSkill(s,'residential'),false);assert.equal(ownedLimit(s),3);
+ const starters=market.listings.filter(p=>canBuyType(s,p.type));
+ assert.ok(buyProperty(s,starters[0].id,t));assert.ok(buyProperty(s,starters[1].id,t));
+ assert.equal(personalLevel(s),2);assert.equal(skillPoints(s),1);assert.ok(learnSkill(s,'residential'));
+ assert.ok(buyProperty(s,advanced.id,t));assert.equal(skillPoints(s),0);
+ s.transactions=4;assert.ok(learnSkill(s,'capacity'));assert.equal(ownedLimit(s),5);
+ assert.equal(learnSkill(s,'auction'),false);
+});
+test('repair discounts reduce cash cost but not building value improvement',()=>{
+ const s=freshEstate();s.cash=100000000;s.transactions=2;
+ assert.ok(learnSkill(s,'repair'));
+ const p=propertyMarket(t).listings.find(p=>p.type==='원룸'&&p.renovationCost>0);
+ assert.ok(buyProperty(s,p.id,t));const before=s.cash;assert.ok(renovate(s,p.id,t));
+ assert.equal(s.cash,before-repairPrice(p,s));assert.ok(settleEstate(s,s.owned[0].renovationEnd));assert.equal(s.owned[0].appraisal,p.improvedValue);
+});
+test('excessively expensive listing waits indefinitely for real player, not guaranteed NPC',()=>{
+ const s=freshEstate(),p=propertyMarket(t).listings[0];
+ assert.ok(buyProperty(s,p.id,t));assert.ok(listProperty(s,p.id,Math.floor(p.appraisal*1.9),t));
+ assert.equal(s.owned[0].sale.closeAt,NO_NPC_AT);assert.equal(settleEstate(s,t+10*MARKET_MS),false);
 });

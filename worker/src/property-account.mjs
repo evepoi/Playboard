@@ -1,4 +1,5 @@
 import {freshEstate,propertyMarket,buyProperty,renovate,upgradeProperty,gradeFor,toggleRent,listProperty,cancelSale,settleEstate,purchasePlayerListing} from './property-market.mjs';
+import {learnSkill} from './property-skills.mjs';
 const encode=JSON.stringify;
 const decode=JSON.parse;
 const statement=(db,sql,args=[])=>args.length?db.prepare(sql).bind(...args):db.prepare(sql);
@@ -29,12 +30,13 @@ async function readAccount(db,id){
  return {state:decode(row.state),revision:row.revision};
 }
 function listingData(row){
- return {...decode(row.property),id:row.id,asking:row.asking,npcAt:row.close_at,source:'player'};
+ return {...decode(row.property),id:row.id,asking:row.asking,npcAt:row.close_at,listedAt:row.listed_at,source:'player'};
 }
 export async function sharedMarket(db,at){
  const market=propertyMarket(at);
- const playerRows=await rows(db,"SELECT id,property,asking,close_at FROM property_listings WHERE status='open' AND close_at>? ORDER BY listed_at DESC,id LIMIT 100",[at]);
- return {...market,listings:[...market.listings,...playerRows.map(listingData)]};
+ const playerRows=await rows(db,"SELECT id,property,asking,close_at,listed_at FROM property_listings WHERE status='open' AND close_at>? ORDER BY listed_at DESC,id LIMIT 100",[at]);
+ const taken=new Set((await rows(db,"SELECT id FROM property_listings WHERE seller='npc' AND status='sold' AND close_at>?",[at])).map(x=>x.id));
+ return {...market,listings:[...market.listings.filter(p=>!taken.has(p.id)),...playerRows.map(listingData)]};
 }
 export async function accountState(db,id,at){
  for(let i=0;i<4;i++){
@@ -64,17 +66,24 @@ export async function propertyAction(db,id,holder,action,assetId,price,at){
   let ok=false;
   if(action==='buy'){
    if(typeof assetId==='string'&&assetId.startsWith('sale-')){
-    const row=await first(db,"SELECT id,seller,property,asking,close_at FROM property_listings WHERE id=? AND status='open' AND close_at>?",[assetId,at]);
+    const row=await first(db,"SELECT id,seller,property,asking,close_at,listed_at FROM property_listings WHERE id=? AND status='open' AND close_at>?",[assetId,at]);
     if(row&&row.seller!==id&&purchasePlayerListing(state,listingData(row),at)){
      guards.push(openGuard(row.id,at));
      updates.push(statement(db,"UPDATE property_listings SET status='sold',closed_at=?,buyer=? WHERE id=?",[at,id,row.id]));ok=true;
     }
-   }else ok=buyProperty(state,assetId,at);
-  }else if(action==='list'){
+   }else{
+    const p=propertyMarket(at).listings.find(x=>x.id===assetId);
+    if(p&&!await first(db,'SELECT id FROM property_listings WHERE id=?',[assetId])&&buyProperty(state,assetId,at)){
+     guards.push({sql:'NOT EXISTS (SELECT 1 FROM property_listings WHERE id=?)',args:[assetId]});
+     updates.push(statement(db,"INSERT INTO property_listings(id,seller,property,asking,listed_at,close_at,status,closed_at,buyer) VALUES(?,'npc',?,?,?,?,'sold',?,?)",[assetId,encode(p),p.asking,p.listedAt,p.npcAt,at,id]));ok=true;
+    }
+   }
+  }else if(action==='learn')ok=learnSkill(state,assetId);
+  else if(action==='list'){
    const p=state.owned.find(x=>x.id===assetId),saleId='sale-'+crypto.randomUUID();
    if(p&&listProperty(state,assetId,price,at,saleId)){
     const {region,type,area,condition,appraisal,renovationCost,improvedValue,renovationMinutes}=p;
-    updates.push(statement(db,"INSERT INTO property_listings(id,seller,property,asking,listed_at,close_at,status) VALUES(?,?,?,?,?,?,'open')",[saleId,id,encode({region,type,area,condition,grade:gradeFor(p),appraisal,renovationCost,improvedValue,renovationMinutes}),price,at,p.sale.closeAt]));ok=true;
+    updates.push(statement(db,"INSERT INTO property_listings(id,seller,property,asking,listed_at,close_at,status) VALUES(?,?,?,?,?,?,'open')",[saleId,id,encode({region,type,area,condition,grade:gradeFor(p),location:p.location??3,demand:p.demand??3,appraisal,renovationCost,improvedValue,renovationMinutes}),price,at,p.sale.closeAt]));ok=true;
    }
   }else if(action==='cancel'){
    const p=state.owned.find(x=>x.id===assetId),saleId=p?.sale?.id;
