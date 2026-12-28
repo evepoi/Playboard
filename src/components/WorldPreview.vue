@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted,watch} from 'vue'
 import {normalizeSave,TIME_MODEL} from '../../worker/src/time-model.mjs'
-import {MAX_FLEET,levelThreshold,personalLevelFor,vehicleCountFor,initializeGrowth,VEHICLE_MODELS,vehicleCostFor,requiredVehicleLevel,canBuyVehicle,buyVehicle,vehiclesFor,availableVehicles,dispatchVehicle,settleCompleted,completeInstant,instantGross,refillInstantOffers,MAX_FORMATION_CARS,couplingCost,couplingLevel,canCouple,addCar} from '../lib/fleet-growth.mjs'
+import {MAX_FLEET,levelThreshold,personalLevelFor,vehicleCountFor,initializeGrowth,VEHICLE_MODELS,vehicleCostFor,requiredVehicleLevel,canBuyVehicle,buyVehicle,vehiclesFor,availableVehicles,dispatchVehicle,settleCompleted,MAX_FORMATION_CARS,couplingCost,couplingLevel,canCouple,addCar} from '../lib/fleet-growth.mjs'
 import {MAX_LOAD_TONS,offerTons,availableTons,npcTakenTons,initializeNpc,nextLoadTons,tripGross} from '../../worker/src/transport-quantity.mjs'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
 const BASE_MAX_EARNED=5505013000000, AUTO_COST=100000000, MAX_EARNED=BASE_MAX_EARNED+AUTO_COST
@@ -12,13 +12,12 @@ const now=ref(clockNow()),world=ref(null)
 const balance=computed(()=>world.value?.logistics?.balance??0)
 const offers=computed(()=>world.value?.logistics?.offers??[])
 const active=computed(()=>world.value?.logistics?.active??[])
-const lastDelivery=ref(null)
-const sortKey=ref('distance'),sortAsc=ref(true)
-const sortOptions=computed(()=>[{id:'distance',label:'거리'},{id:'field',label:'분야'},{id:'profit',label:'보상'}])
+const sortKey=ref('time'),sortAsc=ref(true)
+const sortOptions=computed(()=>[{id:'time',label:'시간'},{id:'field',label:'분야'},{id:'profit',label:'보상'}])
 function changeSort(key){if(sortKey.value===key)sortAsc.value=!sortAsc.value;else{sortKey.value=key;sortAsc.value=key!=='profit'}}
 const sortedMissions=computed(()=>{
  return [...offers.value].sort((a,b)=>{
-  const diff=sortKey.value==='field'?a.field.localeCompare(b.field,'ko'):sortKey.value==='profit'?instantReward(a)-instantReward(b):(a.distanceKm??a.minutes)-(b.distanceKm??b.minutes)
+  const diff=sortKey.value==='field'?a.field.localeCompare(b.field,'ko'):sortKey.value==='profit'?reward(a)-reward(b):a.minutes-b.minutes
   return diff*(sortAsc.value?1:-1)||a.id-b.id
  })
 })
@@ -75,7 +74,6 @@ function setAutoPriority(value){if(props.readOnly)return;const l=world.value?.lo
 const rewardRate=computed(()=>world.value?.logistics?.rewardRate??20)
 const earned=computed(()=>world.value?.logistics?.earned??0)
 function reward(m,t=gameTime.value,capacity=selectedVehicle.value?.tons??MAX_LOAD_TONS){return Math.round(tripGross(m,t,capacity)*rewardRate.value/100)}
-function instantReward(m,t=gameTime.value,capacity=selectedVehicle.value?.tons??MAX_LOAD_TONS){return Math.round(instantGross(m,t,capacity)*rewardRate.value/100)}
 const pendingReward=computed(()=>Math.min(Math.max(0,MAX_EARNED-earned.value),active.value.reduce((sum,m)=>sum+reward(m),0)))
 const missionLimit=computed(()=>vehicles.value)
 const missionPool=[]
@@ -158,8 +156,14 @@ function logisticsTick(){
  const valid=l.offers.filter(m=>availableTons(m,t)>0)
  if(valid.length!==l.offers.length){l.offers=valid;changed=true}
  if(generateOffers(l,t))changed=true
- if(refillInstantOffers(l,()=>newOffer(l,t),()=>missionPool.length>0))changed=true
  if(changed)persist(w)
+}
+function confirmAccept(m){if(props.readOnly)return
+ const vehicle=selectedVehicle.value
+ if(!vehicle)return
+ const load=nextLoadTons(m,gameTime.value,vehicle.tons)
+ if(!load)return
+ if(confirm(m.name+' 운송\n차량 '+vehicle.id+'번 · '+vehicle.cars+'칸 / '+vehicle.tons+'톤급\n적재량: '+load+'톤\n운송시간: '+duration(m.minutes*MINUTE)+'\n보상: '+money(reward(m,gameTime.value,vehicle.tons))+'\n수락하시겠습니까?'))accept(m.id,vehicle.id)
 }
 function accept(id,vehicleId){if(props.readOnly)return
  now.value=clockNow();logisticsTick()
@@ -167,11 +171,7 @@ function accept(id,vehicleId){if(props.readOnly)return
  if(!l)return
  const i=l.offers.findIndex(m=>m.id===id)
  if(i<0)return
- const result=completeInstant(l,i,gameTime.value,vehicleId,reward,instantReward,MAX_EARNED)
- if(!result)return
- lastDelivery.value={name:result.trip.name,load:result.trip.loadTons,paid:result.paid}
- if(!l.autoEnabled||!l.autoUnlocked)refillInstantOffers(l,()=>newOffer(l,gameTime.value),()=>missionPool.length>0)
- persist(world.value)
+ if(dispatchVehicle(l,i,gameTime.value,vehicleId))persist(world.value)
 }
 function duration(ms){const m=Math.max(0,Math.ceil(ms/MINUTE)),d=Math.floor(m/1440),h=Math.floor(m%1440/60);return [d?d+'일':'',h?h+'시간':'',m%60?m%60+'분':''].filter(Boolean).join(' ')||'0분'}
 function money(n){return n.toLocaleString('ko-KR')+'원'}
@@ -191,7 +191,7 @@ function persist(w){if(props.readOnly)return;const save=normalizeSave(JSON.parse
 function reset(){
  if(props.readOnly||!world.value)return
  if(!confirm('서버 표준시간은 유지하고 게임 진행 데이터만 초기화할까요?'))return
- world.value=fresh();lastDelivery.value=null;now.value=clockNow();logisticsTick();persist(world.value)
+ world.value=fresh();now.value=clockNow();logisticsTick();persist(world.value)
 }
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
 let timer,frame,missionTimer
@@ -213,7 +213,7 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
 <div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div></div></header><slot name="account" /><main :class="{'read-only':readOnly}">
   <div class="idle-header">
     <div class="funds-row"><span>보유 자금</span><strong>{{money(balance)}}</strong></div>
-    <div class="company-level"><strong>개인 운송 Lv.{{personalLevel}}</strong><span v-if="active.length">정산 예정 +{{money(pendingReward)}}</span><span v-else>즉시 정산</span></div>
+    <div class="company-level"><strong>개인 운송 Lv.{{personalLevel}}</strong><span>정산 예정 +{{money(pendingReward)}}</span></div>
     <div class="upgrade-line"><span>누적 운송량</span><span>{{completedTons.toLocaleString('ko-KR')}}톤<span v-if="personalLevel<MAX_FLEET"> / {{nextTons.toLocaleString('ko-KR')}}톤</span></span></div>
     <div class="smooth-progress" role="progressbar" aria-label="개인 레벨 진행률" :aria-valuenow="Math.round(levelProgress*100)" aria-valuemax="100" aria-valuemin="0"><i :style="{transform:'scaleX('+levelProgress+')'}"></i></div>
     <div class="upgrade-line"><span>운송 차량 {{vehicles}}대 · {{totalCars}}칸</span><span>운행 중 {{active.length}} · 대기 {{idleVehicles.length}}대</span></div>
@@ -228,24 +228,23 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
     <div v-if="active.length>vehicles" class="upgrade-line">기존 운송 완료 후 새 차량 한도가 적용돼요.</div>
   </div>
   <section class="logistics-content" aria-label="임무 목록">
-    <div class="mission-toolbar"><strong>자동 운송 (시간제)</strong><button v-if="!autoUnlocked" class="upgrade-button" :disabled="balance<100000000" @click="unlockAuto">해금 · 1억 원</button><button v-else class="upgrade-button" @click="toggleAuto">{{autoEnabled?'ON':'OFF'}}</button></div>
+    <div class="mission-toolbar"><strong>자동 임무 수락</strong><button v-if="!autoUnlocked" class="upgrade-button" :disabled="balance<100000000" @click="unlockAuto">해금 · 1억 원</button><button v-else class="upgrade-button" @click="toggleAuto">{{autoEnabled?'ON':'OFF'}}</button></div>
     <div v-if="autoUnlocked" class="sort-buttons"><button v-for="p in ['profit','short','long','random']" :key="p" :class="{chosen:autoPriority===p}" @click="setAutoPriority(p)">{{({profit:'높은 보상',short:'짧은 임무',long:'긴 임무',random:'무작위'})[p]}}</button></div>
-    <div v-if="lastDelivery" class="instant-receipt" role="status"><span>{{lastDelivery.name}} {{lastDelivery.load}}톤 운송 완료</span><strong>+{{money(lastDelivery.paid)}}</strong></div>
     <div class="mission-toolbar"><strong>신규 임무 · {{missionStatus}}</strong><span class="mission-count">대기 차량 {{idleVehicles.length}}대</span></div>
     <div class="purchase-row" v-if="idleVehicles.length"><label for="dispatch-select">운송 차량</label><select id="dispatch-select" :value="selectedVehicle?.id" @change="selectedVehicleId=Number($event.target.value)"><option v-for="v in idleVehicles" :key="v.id" :value="v.id">{{v.id}}번 · {{v.cars}}칸 · {{v.tons}}톤</option></select></div>
     <div class="upgrade-line" v-else><span>대기 차량 없음</span></div>
     <div class="sort-buttons" role="group" aria-label="신규 임무 정렬"><button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button></div>
     <article v-for="m in sortedMissions" :key="m.id" class="mission">
-      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span v-if="m.routeType" class="route-type">{{m.missionClass||m.routeType}}</span></div><div v-if="m.origin&&m.destination" class="route-line">{{m.origin}} → {{m.destination}} · {{m.distanceKm}}km</div><div class="quantity-line">남은 {{availableTons(m,gameTime).toLocaleString('ko-KR')}} / {{offerTons(m).toLocaleString('ko-KR')}}톤 <span class="npc-taken" v-if="recentNpcPickup(m,gameTime)>0">NPC 수령 {{recentNpcPickup(m,gameTime)}}톤</span></div><div class="mission-meta"><span>{{offeredLoad(m)}}톤 · 즉시 정산</span><strong class="profit">{{money(instantReward(m))}}</strong></div></div><button class="accept" :disabled="readOnly||!selectedVehicle||availableTons(m,gameTime)<=0" @click="accept(m.id,selectedVehicle?.id)">운송</button></div>
+      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span v-if="m.routeType" class="route-type">{{m.missionClass||m.routeType}}</span></div><div v-if="m.origin&&m.destination" class="route-line">{{m.origin}} → {{m.destination}} · {{m.distanceKm}}km</div><div class="quantity-line">남은 {{availableTons(m,gameTime).toLocaleString('ko-KR')}} / {{offerTons(m).toLocaleString('ko-KR')}}톤 <span class="npc-taken" v-if="recentNpcPickup(m,gameTime)>0">NPC 수령 {{recentNpcPickup(m,gameTime)}}톤</span></div><div class="mission-meta"><span>{{offeredLoad(m)}}톤 · {{duration(m.minutes*MINUTE)}}</span><strong class="profit">{{money(reward(m))}}</strong></div></div><button class="accept" :disabled="readOnly||!selectedVehicle||availableTons(m,gameTime)<=0" @click="confirmAccept(m)">수락</button></div>
     </article>
     <p v-if="!offers.length" class="idle-empty">신규 임무 없음</p>
-    <div v-if="active.length||autoEnabled" class="mission-toolbar"><strong>시간제 운송</strong><span class="mission-count">{{active.length}} / {{missionLimit}}</span></div>
+    <div class="mission-toolbar"><strong>진행 중 임무</strong><span class="mission-count">{{active.length}} / {{missionLimit}}</span></div>
     <article v-for="m in [...active].sort((a,b)=>a.end-b.end)" :key="m.id" class="mission mission-active">
       <div class="active-heading"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="profit active-status">{{money(reward(m))}}</span></div>
       <div v-if="m.origin&&m.destination" class="route-line">{{m.origin}} → {{m.destination}} · {{m.distanceKm}}km</div><div v-if="m.loadTons!=null" class="quantity-line"><span v-if="m.vehicleId">{{m.vehicleId}}번 차량<span v-if="m.vehicleCars>1"> · {{m.vehicleCars}}칸</span> · </span>적재 {{m.loadTons}}톤</div><div class="active-progress"><div class="smooth-progress" role="progressbar" aria-label="운송 진행률" :aria-valuenow="progress(m)" aria-valuemin="0" aria-valuemax="100"><i :style="{transform:'scaleX('+progress(m)/100+')'}"></i></div><span>{{Math.floor(progress(m))}}%</span></div>
       <div class="active-footer"><span>{{duration(m.end-gameTime)}} 남음</span><span>완료 {{fmt(m.end).replaceAll('-', '.')}}</span></div>
     </article>
-    <p v-if="autoEnabled&&!active.length" class="idle-empty">진행 중인 자동 운송 없음</p>
+    <p v-if="!active.length" class="idle-empty">진행 중인 임무 없음</p>
   </section>
 </main><footer><button :disabled="readOnly" class="reset" @click="reset">게임 초기화</button></footer></div>
 </template>
@@ -364,5 +363,4 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
 .read-only .upgrade-button,.read-only .accept,.read-only .sort-buttons button{pointer-events:none;opacity:.5}
 .npc-taken{color:#83c9a2;margin-left:6px;white-space:nowrap}.quantity-line{font-size:11px;color:#aab8ca;line-height:1.3;font-variant-numeric:tabular-nums}
 .purchase-row{display:flex;align-items:center;gap:6px;font-size:11px;color:#aab8ca}.purchase-row select{min-width:0;flex:1;border:1px solid #36465a;border-radius:5px;padding:5px;background:#293345;color:#e8edf5;font-size:12px;min-height:30px}.purchase-row .upgrade-button{flex:1;white-space:nowrap;min-height:30px}.route-line{font-size:11px;color:#c5d5e9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.route-type{font-size:10px;color:#aab8ca;white-space:nowrap;margin-left:auto}.fleet-summary>span:last-child{overflow-wrap:anywhere;text-align:right}
-.instant-receipt{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#25453b;color:#a7dfb7;border-radius:5px;padding:9px;font-size:12px;flex-shrink:0}.instant-receipt strong{white-space:nowrap;font-variant-numeric:tabular-nums}
 </style>
