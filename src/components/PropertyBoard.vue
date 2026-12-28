@@ -7,7 +7,8 @@ const estate=computed(()=>props.state??freshEstate())
 const market=ref(null),loading=ref(false),error=ref(false)
 const listings=computed(()=>visibleListings(estate.value,market.value,props.now))
 const npcCount=computed(()=>market.value?.cycle===marketCycle(props.now)?12-market.value.listings.filter(p=>p.source!=='player'&&p.npcAt>props.now).length:0)
-const assetValue=computed(()=>estate.value.owned.reduce((sum,p)=>sum+sellAmount(p),0))
+const tab=ref('owned'),panel=ref(null)
+function setTab(value){tab.value=value;if(panel.value)panel.value.scrollTop=0;if(value==='market')loadMarket()}
 const sort=ref('price'),sorted=computed(()=>[...listings.value].sort((a,b)=>sort.value==='value'?(sellAmount(b)-purchaseCost(b))-(sellAmount(a)-purchaseCost(a)):purchaseCost(a)-purchaseCost(b)))
 const money=n=>n.toLocaleString('ko-KR')+'원'
 const conditions=['수리 필요','보통','양호']
@@ -15,7 +16,7 @@ const ownListing=p=>estate.value.owned.some(x=>x.sale?.id===p.id)
 const saleLabel=p=>{const [a,b]=saleWindow(p,p.sale.price);return b<120?a+'~'+b+'분':a/60+'~'+b/60+'시간'}
 const countdown=ms=>{const s=Math.max(0,Math.ceil(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?h+'시간 ':'')+(m?m+'분 ':'')+(s%60)+'초'}
 async function loadMarket(){
- if(loading.value)return
+ if(loading.value||tab.value!=='market')return
  loading.value=true
  try{
   const r=await fetch('https://playboard-api.evepoi.workers.dev/api/properties',{cache:'no-store'})
@@ -41,7 +42,7 @@ function act(action,p){
 }
 function progress(p){return Math.max(0,Math.min(100,(1-(p.renovationEnd-props.now)/(p.renovationMinutes*60000))*100))}
 let timer
-onMounted(()=>{loadMarket();timer=setInterval(loadMarket,30000)})
+onMounted(()=>{timer=setInterval(loadMarket,30000)})
 onUnmounted(()=>clearInterval(timer))
 watch(()=>marketCycle(props.now),loadMarket)
 watch(()=>props.message,loadMarket)
@@ -49,9 +50,12 @@ watch(()=>props.message,loadMarket)
 <template>
 <section class="estate-wrap" aria-label="부동산">
  <div class="estate-funds"><span>부동산 투자자금</span><strong>{{money(estate.cash)}}</strong></div>
- <div class="estate-stats"><span>보유 {{estate.owned.length}}건 · 순자산 {{money(estate.cash+assetValue)}}</span><span>누적 임대 {{money(estate.rentTotal)}}</span></div>
- <div class="estate-stats"><span>거래 {{estate.transactions}}건 · 공사 완료 {{estate.renovated}}건</span><span>독립 테스트 자금</span></div>
+ <nav class="estate-tabs" aria-label="부동산 메뉴">
+  <button :class="{chosen:tab==='owned'}" :aria-pressed="tab==='owned'" @click="setTab('owned')">보유 부동산 · {{estate.owned.length}}</button>
+  <button :class="{chosen:tab==='market'}" :aria-pressed="tab==='market'" @click="setTab('market')">서버 매물</button>
+ </nav>
  <div v-if="message" class="estate-message" role="status">{{message}}</div>
+ <div ref="panel" class="estate-panel"><template v-if="tab==='owned'">
  <div v-if="estate.lastSale" class="estate-message">최근 매각 완료 · {{estate.lastSale.name}} +{{money(estate.lastSale.proceeds)}}</div>
  <div class="estate-title"><strong>보유 부동산</strong><span>{{estate.owned.length}} / {{MAX_PROPERTIES}}</span></div>
  <p v-if="!estate.owned.length" class="estate-empty">보유 매물 없음</p>
@@ -71,6 +75,7 @@ watch(()=>props.message,loadMarket)
    <div v-if="p.renovationCost>0" class="estate-job">공사 {{p.renovationMinutes}}분 · 완료 시 매각가 {{money(Math.floor(p.improvedValue*.95))}}</div>
   </div>
  </article>
+ </template><template v-else>
  <div class="estate-title"><strong>서버 매물</strong><span v-if="market">갱신 {{countdown(market.nextAt-now)}} · NPC 매입 {{npcCount}}건</span></div>
  <div class="estate-controls"><button :class="{chosen:sort==='price'}" @click="sort='price'">낮은 가격</button><button :class="{chosen:sort==='value'}" @click="sort='value'">예상 차익</button><button :disabled="loading" @click="loadMarket">{{loading?'연결 중':'새로고침'}}</button></div>
  <p v-if="error" class="estate-empty">서버 매물 연결 재시도 중 · 보유 부동산은 계속 진행돼요.</p>
@@ -82,9 +87,11 @@ watch(()=>props.message,loadMarket)
   <div class="estate-actions"><span>임대 {{money(rentPerPeriod(p))}} / 30분</span><button :disabled="readOnly||estate.cash<purchaseCost(p)||estate.owned.length>=MAX_PROPERTIES||ownListing(p)||(p.source==='player'&&!accountMode)" @click="act('buy',p)">{{ownListing(p)?'내 매물':p.source==='player'&&!accountMode?'로그인 필요':'매입'}}</button></div>
  </article>
  <p class="estate-empty">매입 1% · 매각 5% 비용 포함 / 게임 내 가상 매물</p>
+ </template></div>
 </section>
 </template>
 <style scoped>
 .estate-wrap{display:flex;flex-direction:column;min-height:0;flex:1;overflow:auto;scrollbar-width:none;gap:6px;color:#aab8ca;font-size:12px;padding-bottom:8px}.estate-wrap::-webkit-scrollbar{display:none}
 .estate-funds,.estate-title,.estate-row,.estate-stats,.estate-actions{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}.estate-funds{border-bottom:1px solid #36465a;padding:3px 0 8px}.estate-funds strong{color:#f2e3c2;font-size:20px}.estate-stats{font-size:11px}.estate-title{margin:5px 0 1px}.estate-title strong{color:#e8edf5;font-size:14px}.estate-card{padding:9px;background:#192332;border-radius:6px;display:flex;flex-direction:column;gap:5px;flex-shrink:0}.estate-row strong{color:#e8edf5}.estate-row .estate-price{color:#f2e3c2}.estate-job{font-size:11px;color:#aab8ca;margin:3px 0}.estate-progress{height:5px;background:#344358;border-radius:5px;overflow:hidden;margin-top:5px}.estate-progress i{display:block;height:100%;background:#d9bd83}.estate-actions button,.estate-controls button{padding:7px 10px;border:0;border-radius:4px;background:#d9bd83;color:#18202b;font-size:12px;cursor:pointer;white-space:nowrap}.estate-actions button:disabled,.estate-controls button:disabled{background:#293345;color:#8492a5;cursor:default}.estate-actions button{margin-left:auto}.estate-controls{display:flex;gap:5px}.estate-controls button{background:#293345;color:#aab8ca}.estate-controls .chosen{background:#d9bd83;color:#18202b}.estate-empty{margin:5px;text-align:center;color:#aab8ca;font-size:12px}.estate-message{background:#25453b;color:#a7dfb7;padding:7px;border-radius:5px}.positive{color:#83c9a2}.negative{color:#e2a0a0}
+.estate-wrap{overflow:hidden}.estate-funds,.estate-tabs,.estate-message{flex-shrink:0}.estate-tabs{display:flex;gap:6px}.estate-tabs button{flex:1;min-height:38px;border:1px solid #36465a;border-radius:5px;background:#192332;color:#aab8ca;font:600 13px system-ui;cursor:pointer}.estate-tabs button.chosen{border-color:#d9bd83;background:#d9bd83;color:#18202b}.estate-panel{display:flex;flex-direction:column;flex:1;min-height:0;gap:6px;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}.estate-panel::-webkit-scrollbar{display:none}
 </style>
