@@ -31,7 +31,7 @@ async function loadMarket(){
   if(!r.ok)throw Error('market')
   const data=await r.json()
   if(!Number.isInteger(data.cycle)||!Array.isArray(data.listings)||!Number.isFinite(data.nextAt))throw Error('format')
-  market.value=data;error.value=false
+  if(!market.value||market.value.cycle!==data.cycle||JSON.stringify(market.value.listings)!==JSON.stringify(data.listings))market.value=data;error.value=false
  }catch{error.value=true}
  finally{loading.value=false}
 }
@@ -42,7 +42,7 @@ async function loadJobs(){
   const response=await fetch('https://playboard-api.evepoi.workers.dev/api/property/jobs',{cache:'no-store'})
   if(!response.ok)throw Error('jobs')
   const data=await response.json();if(!Array.isArray(data.jobs)||!Number.isInteger(data.cycle))throw Error('jobs')
-  jobBoard.value=data;jobError.value=false
+  if(!jobBoard.value||jobBoard.value.cycle!==data.cycle||JSON.stringify(jobBoard.value.jobs)!==JSON.stringify(data.jobs))jobBoard.value=data;jobError.value=false
  }catch{jobError.value=true}
  finally{jobLoading.value=false}
 }
@@ -102,9 +102,9 @@ watch(()=>jobCycle(props.now),loadJobs)
  </article>
  </template><template v-else-if="tab==='market'">
  <div class="estate-title"><strong>서버 매물</strong><span v-if="market">신규 공급 {{countdown(market.nextAt-now)}}</span></div>
- <div class="estate-controls"><button :class="{chosen:sort==='price'}" @click="sort='price'">낮은 가격</button><button v-if="appraisalUnlocked" :class="{chosen:sort==='value'}" @click="sort='value'">예상 차익</button><button :class="{chosen:tradableOnly}" @click="tradableOnly=!tradableOnly">{{tradableOnly?'거래 가능':'전체 매물'}}</button><button :disabled="loading" @click="loadMarket">{{loading?'연결 중':'새로고침'}}</button></div>
- <p v-if="error" class="estate-empty">서버 매물 연결 재시도 중 · 보유 부동산은 계속 진행돼요.</p>
- <p v-else-if="!sorted.length" class="estate-empty">{{loading?'서버 매물 불러오는 중':'현재 남은 매물 없음'}}</p>
+ <div class="estate-controls"><button :class="{chosen:sort==='price'}" @click="sort='price'">낮은 가격</button><button v-if="appraisalUnlocked" :class="{chosen:sort==='value'}" @click="sort='value'">예상 차익</button><button :class="{chosen:tradableOnly}" @click="tradableOnly=!tradableOnly">{{tradableOnly?'거래 가능':'전체 매물'}}</button><button @click="loadMarket">새로고침</button></div>
+ <p v-if="error&&!market" class="estate-empty">서버 매물 연결 재시도 중 · 보유 부동산은 계속 진행돼요.</p>
+ <p v-else-if="!sorted.length" class="estate-empty">{{!market?'서버 매물 불러오는 중':'현재 남은 매물 없음'}}</p>
  <article v-for="p in sorted" :key="p.id" class="estate-card">
   <div class="estate-row"><strong>{{p.region}} · {{p.type}}</strong><span>{{p.area}}㎡ · {{conditions[p.condition]}} · {{grades[gradeFor(p)]}}<span v-if="p.source==='player'"> · 유저 매물</span></span></div>
   <div class="estate-row"><span>매입 총액</span><strong class="estate-price">{{money(purchaseCost(p))}}</strong></div>
@@ -119,7 +119,7 @@ watch(()=>jobCycle(props.now),loadJobs)
   <div v-if="estate.lastJob" class="estate-message">최근 업무 완료 · {{estate.lastJob.name}} +{{money(estate.lastJob.pay)}}</div>
   <article v-for="j in ongoing" :key="j.id" class="estate-card"><div class="estate-row"><strong>{{j.name}}</strong><span>{{money(j.pay)}}</span></div><div class="estate-job">{{countdown(j.end-now)}} 남음</div><div class="estate-progress"><i :style="{width:Math.max(0,Math.min(100,(now-j.start)/(j.end-j.start)*100))+'%'}"></i></div></article>
   <div class="estate-title"><strong>서버 외주 업무</strong><span v-if="jobBoard">신규 업무 {{countdown(jobBoard.nextAt-now)}}</span></div>
-  <p v-if="jobError" class="estate-empty">업무 서버 연결 재시도 중</p><p v-else-if="!jobOffers.length" class="estate-empty">{{jobLoading?'업무 불러오는 중':'새로운 업무를 기다리는 중'}}</p>
+  <p v-if="jobError&&!jobBoard" class="estate-empty">업무 서버 연결 재시도 중</p><p v-else-if="!jobOffers.length" class="estate-empty">{{!jobBoard?'업무 불러오는 중':'새로운 업무를 기다리는 중'}}</p>
   <article v-for="j in jobOffers" :key="j.id" class="estate-card"><div class="estate-row"><strong>{{j.name}}</strong><span>{{countdown(jobQuote(estate,j).minutes*60000)}}</span></div><div class="estate-job">{{j.description}}</div><div class="estate-actions"><strong class="positive">{{money(jobQuote(estate,j).pay)}}</strong><button :disabled="readOnly||ongoing.length>=jobSlots(estate)" @click="emit('action','job',j.id)">수락</button></div></article>
   <p class="estate-empty">접속하지 않아도 진행 · 완료 시 보수 및 경험 획득</p>
  </template><template v-else>

@@ -1,5 +1,6 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted,watch} from 'vue'
+import {shouldApplyRevision} from '../lib/property-sync.mjs'
 import PropertyBoard from './PropertyBoard.vue'
 import {freshEstate,settleEstate,buyProperty,renovate,upgradeProperty,toggleRent,listProperty,cancelSale} from '../../worker/src/property-market.mjs'
 import {propertyOnlySave} from '../../worker/src/property-only-save.mjs'
@@ -13,13 +14,14 @@ const clockNow=()=>props.serverClock()
 const now=ref(clockNow()),world=ref(null)
 const propertyMessage=ref(''),serverEstate=ref(null),propertyBusy=ref(false)
 const propertyFetching=ref(false)
-let lastPropertyFetch=0
+let lastPropertyFetch=0,propertyRevision=-1
+function applyEstate(data){if(shouldApplyRevision(propertyRevision,data)){serverEstate.value=data.state;propertyRevision=data.revision}}
 const propertyState=computed(()=>props.accountMode?serverEstate.value:world.value?.propertyGame)
 async function refreshEstate(){
  if(!props.accountMode||propertyFetching.value||propertyBusy.value)return
  propertyFetching.value=true;lastPropertyFetch=clockNow()
- try{const data=await props.propertyRequest('/api/property/state');serverEstate.value=data.state}
- catch{propertyMessage.value='서버 부동산 연결 재시도 중'}
+ try{const data=await props.propertyRequest('/api/property/state');applyEstate(data);if(propertyMessage.value==='서버 부동산 연결 재시도 중')propertyMessage.value=''}
+ catch{if(!serverEstate.value)propertyMessage.value='서버 부동산 연결 재시도 중'}
  finally{propertyFetching.value=false}
 }
 function estateTick(){
@@ -31,11 +33,11 @@ async function propertyAction(action,id,price){
  if(props.readOnly||propertyBusy.value||!world.value)return
  const messages={buy:'매입 완료',renovate:'수리 외주 시작',repair:'수리 외주 시작',upgrade:'리모델링 외주 시작 · 접속하지 않아도 진행됩니다',rentStart:'임대 시작',rentStop:'임대 종료',list:'매각 매물 등록 완료 · 매수자 대기 중',cancel:'매각 등록 취소 완료',reset:'부동산 초기화 완료',learn:'능력 습득 완료',job:'외주 업무 시작 · 미접속 중에도 진행'}
  if(props.accountMode){
-  if(propertyFetching.value)return
+  if(!serverEstate.value)return
   propertyBusy.value=true
   try{
    const data=await props.propertyRequest('/api/property/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id,price})})
-   serverEstate.value=data.state
+   applyEstate(data)
    propertyMessage.value=data.ok?messages[action]:'거래 조건이 변경되었거나 매각 중인 매물이 있습니다.'
   }catch{propertyMessage.value='서버 거래 결과 확인 필요 · 잠시 후 새로고침'}
   finally{propertyBusy.value=false;refreshEstate()}
@@ -61,8 +63,9 @@ function reset(){
  world.value.propertyGame=freshEstate();propertyMessage.value='부동산 초기화 완료';persist(world.value)
 }
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
-let timer,frame
-function animateClock(){now.value=clockNow();frame=requestAnimationFrame(animateClock)}
+let timer
+function updateClock(){now.value=clockNow();estateTick()}
+function onVisible(){if(!document.hidden){updateClock();refreshEstate()}}
 onMounted(()=>{
  try{
   if(props.accountMode){world.value=props.initialSave?propertyOnlySave(JSON.parse(JSON.stringify(props.initialSave)),clockNow()):fresh();refreshEstate()}
@@ -73,12 +76,12 @@ onMounted(()=>{
    persist(world.value);localStorage.removeItem(oldKey);localStorage.removeItem(oldKey+'-sample-20261223')
   }
  }catch(e){console.error(e);if(!world.value){world.value=fresh();if(!props.accountMode)world.value.propertyGame=freshEstate()}}
- estateTick();frame=requestAnimationFrame(animateClock);timer=setInterval(()=>{now.value=clockNow();estateTick()},1000)
+ updateClock();timer=setInterval(updateClock,1000);document.addEventListener('visibilitychange',onVisible)
 })
-onUnmounted(()=>{clearInterval(timer);cancelAnimationFrame(frame)})
+onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible)})
 </script>
 <template>
-<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div></div></header><slot name="account" /><main><PropertyBoard :state="propertyState" :now="gameTime" :read-only="readOnly||propertyBusy||propertyFetching||(accountMode&&!serverEstate)" :account-mode="accountMode" :message="propertyMessage" @action="propertyAction"/></main><footer><button :disabled="readOnly||propertyBusy||propertyFetching" class="reset" @click="reset">부동산 초기화</button></footer></div>
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row standard-row"><span>표준시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div></div></header><slot name="account" /><main><PropertyBoard :state="propertyState" :now="gameTime" :read-only="readOnly||propertyBusy||(accountMode&&!serverEstate)" :account-mode="accountMode" :message="propertyMessage" @action="propertyAction"/></main><footer><button :disabled="readOnly||propertyBusy||(accountMode&&!serverEstate)" class="reset" @click="reset">부동산 초기화</button></footer></div>
 </template>
 <style scoped>
 .board{position:fixed;inset:0;background:#101722;color:#e8edf5;display:flex;flex-direction:column;font:14px/1.45 system-ui,sans-serif}
