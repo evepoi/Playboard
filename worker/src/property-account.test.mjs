@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
+import worker from './index.js';
 import {readFileSync} from 'node:fs';
 import {accountState,propertyAction,sharedMarket} from './property-account.mjs';
 import {starterJobs} from './property-jobs.mjs';
@@ -56,14 +58,30 @@ test('NPC closes expired sale and rent stops at exact close; cancel prevents sal
  assert.equal(done.state.owned.length,0);assert.equal(done.state.saleTotal,saleNet(p.appraisal));
  assert.equal((await accountState(db,'seller',sale.closeAt+RENT_MS*12)).state.cash,done.state.cash);
 });
-test('bad device lease cannot debit a buyer or change a listing',async()=>{
- const {db}=database(),{sale}=await listing(db);
- const result=await propertyAction(db,'buyer','invalid','buy',sale.id,null,at+1);
- assert.equal(result.ok,false);
- assert.equal((await accountState(db,'buyer',at+1)).state.cash,TEST_CASH);
- assert.ok((await sharedMarket(db,at+1)).listings.some(x=>x.id===sale.id));
+test('two authorized sessions of the same account can simultaneously act; unauthenticated access denied',async()=>{
+ const {db,sql}=database();
+ sql.exec('CREATE TABLE playboard_sessions(token_hash TEXT PRIMARY KEY,user_id TEXT,expires_at INTEGER);');
+ const firstToken=crypto.randomUUID()+crypto.randomUUID(),secondToken=crypto.randomUUID()+crypto.randomUUID(),now=Date.now();
+ for(const token of [firstToken,secondToken])sql.prepare('INSERT INTO playboard_sessions VALUES(?,?,?)').run(createHash('sha256').update(token).digest('hex'),'seller',now+600000);
+ const request=(path,token,body)=>worker.fetch(new Request('https://playboard.test'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})}),{DB:db});
+ const m=propertyMarket(now),ids=m.listings.filter(p=>p.type==='원룸'||p.type==='소규모 토지').slice(0,2);
+ assert.equal((await request('/api/property/action',null,{action:'buy',id:ids[0].id})).status,401);
+ const outcomes=await Promise.all([request('/api/property/action',firstToken,{action:'buy',id:ids[0].id}),request('/api/property/action',secondToken,{action:'buy',id:ids[1].id})]);
+ assert.equal(outcomes[0].status,200);assert.equal(outcomes[1].status,200);
+ const data=await Promise.all(outcomes.map(r=>r.json()));assert.ok(data.every(x=>x.ok));
+ const state=(await (await request('/api/property/state',firstToken)).json()).state;
+ assert.equal(state.owned.length,2);assert.equal(state.cash,TEST_CASH-ids.reduce((n,p)=>n+purchaseCost(p),0));assert.equal(state.experience,10);
+ const loaded=await (await request('/api/property/state',secondToken)).json();assert.deepEqual(loaded.state,state);
+ const duplicate=await (await request('/api/property/action',secondToken,{action:'buy',id:ids[0].id})).json();assert.equal(duplicate.ok,false);
+ const control=await Promise.all([request('/api/control',firstToken,{}),request('/api/control',secondToken,{})]);assert.ok((await Promise.all(control.map(r=>r.json()))).every(x=>x.writable));
 });
-
+test('same account cannot spend same skill rank twice across devices, but independent actions can succeed',async()=>{
+ const {db,sql}=database();const state={...freshEstate(),cash:TEST_CASH,experience:20};
+ sql.prepare('UPDATE property_accounts SET state=? WHERE user_id=?').run(JSON.stringify(state),'seller');
+ const attempts=await Promise.all([propertyAction(db,'seller','device-a','learn','capacity',null,at,{expectedRank:0}),propertyAction(db,'seller','device-b','learn','capacity',null,at,{expectedRank:0})]);
+ assert.equal(attempts.filter(x=>x.ok).length,1);
+ const after=await accountState(db,'seller',at);assert.equal(after.state.skills.capacity,1);
+});
 test('server upgrade charges once then preserves grade when another user buys',async()=>{
  const {db}=database(),p=propertyMarket(at).listings[0];
  await propertyAction(db,'seller','seller-holder','buy',p.id,null,at);

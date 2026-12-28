@@ -1,5 +1,5 @@
 import {freshEstate,propertyMarket,buyProperty,renovate,upgradeProperty,gradeFor,toggleRent,listProperty,cancelSale,settleEstate,purchasePlayerListing} from './property-market.mjs';
-import {learnSkill} from './property-skills.mjs';
+import {learnSkill,skillRank} from './property-skills.mjs';
 import {acceptJob} from './property-jobs.mjs';
 const encode=JSON.stringify;
 const decode=JSON.parse;
@@ -9,7 +9,6 @@ const rows=async(db,sql,args=[])=>(await statement(db,sql,args).all()).results;
 const accountGuard=(id,revision)=>({sql:'EXISTS (SELECT 1 FROM property_accounts WHERE user_id=? AND revision=?)',args:[id,revision]});
 const listingGuard=(id,status)=>({sql:'EXISTS (SELECT 1 FROM property_listings WHERE id=? AND status=?)',args:[id,status]});
 const openGuard=(id,at)=>({sql:"EXISTS (SELECT 1 FROM property_listings WHERE id=? AND status='open' AND close_at>?)",args:[id,at]});
-const leaseGuard=(id,holder,at)=>({sql:'EXISTS (SELECT 1 FROM playboard_control WHERE user_id=? AND holder=? AND expires_at>?)',args:[id,holder,at]});
 async function atomic(db,guards,updates){
  // A CHECK violation aborts the entire D1 batch; no partial debit, ownership or listing change.
  const gate=statement(db,'INSERT INTO property_transaction_guard(ok) VALUES (CASE WHEN '+guards.map(g=>'('+g.sql+')').join(' AND ')+' THEN 1 ELSE 0 END)',guards.flatMap(g=>g.args));
@@ -60,10 +59,10 @@ export async function accountState(db,id,at){
  }
  throw Error('property_busy');
 }
-export async function propertyAction(db,id,holder,action,assetId,price,at){
+export async function propertyAction(db,id,unusedDevice,action,assetId,price,at,options={}){
  for(let i=0;i<4;i++){
   const {state,revision}=await accountState(db,id,at);
-  const guards=[accountGuard(id,revision),leaseGuard(id,holder,at)],updates=[];
+  const guards=[accountGuard(id,revision)],updates=[];
   let ok=false;
   if(action==='buy'){
    if(typeof assetId==='string'&&assetId.startsWith('sale-')){
@@ -79,7 +78,7 @@ export async function propertyAction(db,id,holder,action,assetId,price,at){
      updates.push(statement(db,"INSERT INTO property_listings(id,seller,property,asking,listed_at,close_at,status,closed_at,buyer) VALUES(?,'npc',?,?,?,?,'sold',?,?)",[assetId,encode(p),p.asking,p.listedAt,p.npcAt,at,id]));ok=true;
     }
    }
-  }else if(action==='learn')ok=learnSkill(state,assetId);
+  }else if(action==='learn')ok=(options.expectedRank===undefined||options.expectedRank===skillRank(state,assetId))&&learnSkill(state,assetId);
   else if(action==='job')ok=acceptJob(state,assetId,at);
   else if(action==='list'){
    const p=state.owned.find(x=>x.id===assetId),saleId='sale-'+crypto.randomUUID();
@@ -97,7 +96,7 @@ export async function propertyAction(db,id,holder,action,assetId,price,at){
   else if(action==='rentStart'||action==='rentStop'){
    const p=state.owned.find(x=>x.id===assetId);
    if(p&&!p.sale&&((action==='rentStart')===(p.rentSince===null)))ok=toggleRent(state,assetId,at);
-  }else if(action==='reset'&&!state.owned.some(p=>p.sale)){
+  }else if(action==='reset'&&!state.owned.some(p=>p.sale)&&(options.expectedRevision===undefined||options.expectedRevision===revision)){
    Object.assign(state,freshEstate(),{lastSale:null});ok=true;
   }
   if(!ok)return {ok:false,state,revision};

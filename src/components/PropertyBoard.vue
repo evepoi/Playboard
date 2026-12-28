@@ -69,6 +69,7 @@ onMounted(()=>{timer=setInterval(()=>{loadMarket();loadJobs()},30000);if(tab.val
 onUnmounted(()=>{clearInterval(timer);clearTimeout(noticeTimer)})
 watch(()=>marketCycle(props.now),loadMarket)
 watch(()=>props.message,()=>{loadMarket();loadJobs()})
+watch(()=>props.state,()=>{loadMarket();loadJobs()})
 watch(()=>jobCycle(props.now),loadJobs)
 </script>
 <template>
