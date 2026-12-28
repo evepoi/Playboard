@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --input-type=module --check < src/index.js
-      - run: node --test src/time-model.test.mjs
+      - run: node --test src/*.test.mjs
       - run: npx --yes wrangler@4 d1 migrations apply playboard-db --remote
       - run: npx --yes wrangler@4 deploy
       - name: Verify deployed API
@@ -37,4 +37,13 @@ jobs:
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"credential":"invalid"}' https://playboard-api.evepoi.workers.dev/api/auth/google)" = 401
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' https://playboard-api.evepoi.workers.dev/api/save)" = 401
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{}' https://playboard-api.evepoi.workers.dev/api/save)" = 401
-          curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/missions | jq -e '(.missions | length == 256) and all(.missions[]; .minutes > 0 and .total > 0 and .interval >= 10 and .interval <= 30 and .lifetime >= 60 and .lifetime <= 360)'
+          for attempt in $(seq 1 12); do
+            missions=$(curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/missions) || missions=''
+            if echo "$missions" | jq -e '.maxLoadTons == 10 and (.missions | length == 256) and all(.missions[]; (.quantityTons | type == "number") and .quantityTons >= 100 and .quantityTons <= 1000 and .quantityTons == (.quantityTons | floor) and .minutes > 0 and .total > 0 and .interval >= 10 and .interval <= 30 and .lifetime >= 60 and .lifetime <= 360)' >/dev/null; then
+              echo "Mission quantity API verified"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Mission quantity API did not reflect new deployment" >&2
+          exit 1

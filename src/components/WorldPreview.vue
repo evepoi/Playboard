@@ -1,6 +1,7 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted,watch} from 'vue'
 import {normalizeSave,TIME_MODEL} from '../../worker/src/time-model.mjs'
+import {MAX_LOAD_TONS,offerTons,remainingTons,nextLoadTons,tripGross,claimLoad} from '../../worker/src/transport-quantity.mjs'
 const KEY='playboard-world-v1', MINUTE=60000, DAY_MINUTES=1440
 const BASE_MAX_EARNED=5505013000000, AUTO_COST=100000000, MAX_EARNED=BASE_MAX_EARNED+AUTO_COST
 const props=defineProps({readOnly:Boolean,accountMode:Boolean,initialSave:Object,serverClock:Function})
@@ -35,7 +36,7 @@ function setAutoPriority(value){if(props.readOnly)return;const l=world.value?.lo
 const rewardRate=computed(()=>world.value?.logistics?.rewardRate??20)
 const earned=computed(()=>world.value?.logistics?.earned??0)
 const rewardCost=computed(()=>100000*2**Math.floor((rewardRate.value-20)/10))
-function reward(m){return Math.round(m.total*rewardRate.value/100)}
+function reward(m){return Math.round(tripGross(m)*rewardRate.value/100)}
 function upgradeReward(){if(props.readOnly)return;
  now.value=clockNow();logisticsTick()
  const l=world.value?.logistics
@@ -74,7 +75,8 @@ async function refillMissions(){
 function newOffer(l,t){
  const {lifetime,interval,...mission}=missionPool.shift()
  l.nextOffer=t+interval*MINUTE
- return {...mission,id:++l.seq,expires:t+lifetime*MINUTE}
+ const quantityTons=offerTons(mission)
+ return {...mission,quantityTons,remainingTons:quantityTons,id:++l.seq,expires:t+lifetime*MINUTE}
 }
 function generateOffers(l,t){
  if(l.seq===0){
@@ -108,13 +110,13 @@ function logisticsTick(){
    l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>at);changed=true
   }
   const fill=(at)=>{
-   const valid=l.offers.filter(m=>!Number.isFinite(m.expires)||m.expires>at)
+   const valid=l.offers.filter(m=>(!Number.isFinite(m.expires)||m.expires>at)&&remainingTons(m)>0)
    if(valid.length!==l.offers.length){l.offers=valid;changed=true}
    if(generateOffers(l,at))changed=true
    while(l.active.length<limit&&l.offers.length){
     const p=l.autoPriority
     const i=p==='random'?Math.floor(Math.random()*l.offers.length):l.offers.reduce((best,m,i,a)=>((p==='short'?m.minutes<a[best].minutes:p==='long'?m.minutes>a[best].minutes:reward(m)>reward(a[best]))?i:best),0)
-    const [m]=l.offers.splice(i,1);l.active.push({...m,start:at,end:at+m.minutes*MINUTE});changed=true
+    claimLoad(l,i,at);changed=true
    }
   }
   for(let n=0;n<10000;n++){
@@ -132,14 +134,14 @@ function logisticsTick(){
  const done=l.active.filter(m=>m.end<=t)
  if(done.length){if(l.level<20){const paid=Math.min(Math.max(0,MAX_EARNED-l.earned),done.reduce((sum,m)=>sum+reward(m),0));l.balance+=paid;l.earned+=paid;}l.transportMinutes+=done.reduce((sum,m)=>sum+m.minutes,0);l.active=l.active.filter(m=>m.end>t);changed=true}
  for(const m of l.offers){if(!Number.isFinite(m.expires)){m.expires=t+60*MINUTE;changed=true}}
- const valid=l.offers.filter(m=>m.expires>t)
+ const valid=l.offers.filter(m=>m.expires>t&&remainingTons(m)>0)
  if(valid.length!==l.offers.length){l.offers=valid;changed=true}
  if(generateOffers(l,t))changed=true
  if(changed)persist(w)
 }
 function confirmAccept(m){if(props.readOnly)return;
  if(active.value.length>=missionLimit.value)return
- if(confirm(m.name+' 운송\n운송시간: '+duration(m.minutes*MINUTE)+(companyLevel.value<20?'\n보상: '+money(reward(m)):'')+'\n수락하시겠습니까?'))accept(m.id)
+ if(confirm(m.name+' 운송\n적재량: '+nextLoadTons(m)+'톤\n운송시간: '+duration(m.minutes*MINUTE)+(companyLevel.value<20?'\n보상: '+money(reward(m)):'')+'\n수락하시겠습니까?'))accept(m.id)
 }
 function accept(id){if(props.readOnly)return;
  now.value=clockNow();logisticsTick()
@@ -147,8 +149,7 @@ function accept(id){if(props.readOnly)return;
  if(!l||l.active.length>=missionLimit.value)return
  const i=l.offers.findIndex(m=>m.id===id)
  if(i<0)return
- const [m]=l.offers.splice(i,1),start=gameTime.value
- l.active.push({...m,start,end:start+m.minutes*MINUTE})
+ claimLoad(l,i,gameTime.value)
  persist(world.value)
 }
 function duration(ms){const m=Math.max(0,Math.ceil(ms/MINUTE)),d=Math.floor(m/1440),h=Math.floor(m%1440/60);return [d?d+'일':'',h?h+'시간':'',m%60?m%60+'분':''].filter(Boolean).join(' ')||'0분'}
@@ -203,15 +204,16 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
     <div class="mission-toolbar"><strong>자동 임무 수락</strong><button v-if="!autoUnlocked" class="upgrade-button" :disabled="balance<100000000&&companyLevel<20" @click="unlockAuto">해금 · 1억 원</button><button v-else class="upgrade-button" @click="toggleAuto">{{autoEnabled?'ON':'OFF'}}</button></div>
     <div v-if="autoUnlocked" class="sort-buttons"><button v-for="p in (companyLevel<20?['profit','short','long','random']:['short','long','random'])" :key="p" :class="{chosen:autoPriority===p}" @click="setAutoPriority(p)">{{({profit:'높은 보상',short:'짧은 임무',long:'긴 임무',random:'무작위'})[p]}}</button></div>
     <div class="mission-toolbar"><strong>신규 임무 · {{missionStatus}}</strong><span class="mission-count">수락 가능 {{Math.max(0,missionLimit-active.length)}}건</span></div>
+    <div class="upgrade-line"><span>외주 차량 · 1회 최대 {{MAX_LOAD_TONS}}톤</span></div>
     <div class="sort-buttons" role="group" aria-label="신규 임무 정렬"><button v-for="s in sortOptions" :key="s.id" type="button" :class="{chosen:sortKey===s.id}" :aria-pressed="sortKey===s.id" @click="changeSort(s.id)">{{s.label}}<span v-if="sortKey===s.id"> {{sortAsc?'↑':'↓'}}</span></button></div>
     <article v-for="m in sortedMissions" :key="m.id" class="mission">
-      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="mission-meta"><span>{{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(reward(m))}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit" @click="confirmAccept(m)">수락</button></div>
+      <div class="mission-summary"><div class="mission-info"><div class="mission-title"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span class="offer-expiry">{{duration(m.expires-gameTime)}} 후 마감</span></div><div class="quantity-line">남은 {{remainingTons(m).toLocaleString('ko-KR')}} / {{offerTons(m).toLocaleString('ko-KR')}}톤</div><div class="mission-meta"><span>{{nextLoadTons(m)}}톤 · {{duration(m.minutes*MINUTE)}}</span><strong v-if="companyLevel<20" class="profit">{{money(reward(m))}}</strong></div></div><button class="accept" :disabled="active.length>=missionLimit||remainingTons(m)<=0" @click="confirmAccept(m)">수락</button></div>
     </article>
     <p v-if="!offers.length" class="idle-empty">신규 임무 없음</p>
     <div class="mission-toolbar"><strong>진행 중 임무</strong><span class="mission-count">{{active.length}} / {{missionLimit}}</span></div>
     <article v-for="m in [...active].sort((a,b)=>a.end-b.end)" :key="m.id" class="mission mission-active">
       <div class="active-heading"><span class="field-tag" :data-field="m.field">{{m.field}}</span><strong>{{m.name}} 운송</strong><span v-if="companyLevel<20" class="profit active-status">{{money(reward(m))}}</span></div>
-      <div class="active-progress"><div class="smooth-progress" role="progressbar" aria-label="운송 진행률" :aria-valuenow="progress(m)" aria-valuemin="0" aria-valuemax="100"><i :style="{transform:'scaleX('+progress(m)/100+')'}"></i></div><span>{{Math.floor(progress(m))}}%</span></div>
+      <div v-if="m.loadTons!=null" class="quantity-line">적재 {{m.loadTons}}톤</div><div class="active-progress"><div class="smooth-progress" role="progressbar" aria-label="운송 진행률" :aria-valuenow="progress(m)" aria-valuemin="0" aria-valuemax="100"><i :style="{transform:'scaleX('+progress(m)/100+')'}"></i></div><span>{{Math.floor(progress(m))}}%</span></div>
       <div class="active-footer"><span>{{duration(m.end-gameTime)}} 남음</span><span>완료 {{fmt(m.end).replaceAll('-', '.')}}</span></div>
     </article>
     <p v-if="!active.length" class="idle-empty">진행 중인 임무 없음</p>
@@ -269,7 +271,7 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
 .board .logistics-content{display:flex!important;align-items:stretch!important;justify-content:flex-start!important;padding:0!important;margin:0!important;border:0!important;background:transparent!important;box-shadow:none!important}
 .board article.mission{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:center!important;box-sizing:border-box;width:100%;min-height:0!important;height:auto!important;margin:0!important;padding:8px 10px!important;border:0!important;box-shadow:none!important;background:#192332!important}
 .board .mission-summary{display:grid!important;grid-template-columns:minmax(0,1fr) auto;align-items:center!important;gap:10px;margin:0!important;padding:0!important}
-.board .mission-info{display:grid!important;grid-template-rows:auto auto;align-content:center!important;gap:4px;margin:0!important;padding:0!important;min-height:0!important}
+.board .mission-info{display:grid!important;grid-template-rows:auto auto auto;align-content:center!important;gap:4px;margin:0!important;padding:0!important;min-height:0!important}
 .board .mission-title,.board .mission-meta{display:flex!important;align-items:center!important;flex-wrap:nowrap;gap:8px;line-height:1.25;margin:0!important;padding:0!important;min-height:0!important}
 .board .mission-title>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0!important;line-height:1.3}
 .board .mission-meta>span,.board .mission-meta>strong{margin:0!important;line-height:1.3}
@@ -332,4 +334,5 @@ onUnmounted(()=>{clearInterval(timer);clearInterval(missionTimer);cancelAnimatio
 .active-progress .smooth-progress>i{background:#83c9a2}
 @media(prefers-reduced-motion:reduce){.smooth-progress>i{transition:none}}
 .read-only .upgrade-button,.read-only .accept,.read-only .sort-buttons button{pointer-events:none;opacity:.5}
+.quantity-line{font-size:11px;color:#aab8ca;line-height:1.3;font-variant-numeric:tabular-nums}
 </style>
