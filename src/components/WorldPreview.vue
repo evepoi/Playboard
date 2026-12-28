@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted,watch} from 'vue'
 import PropertyBoard from './PropertyBoard.vue'
-import {freshEstate,settleEstate,buyProperty,renovate,toggleRent,listProperty,cancelSale} from '../../worker/src/property-market.mjs'
+import {freshEstate,settleEstate,buyProperty,renovate,upgradeProperty,toggleRent,listProperty,cancelSale} from '../../worker/src/property-market.mjs'
 import {propertyOnlySave} from '../../worker/src/property-only-save.mjs'
 import {TIME_MODEL} from '../../worker/src/time-model.mjs'
 const KEY='playboard-world-v1'
@@ -27,7 +27,7 @@ function estateTick(){
 }
 async function propertyAction(action,id,price){
  if(props.readOnly||propertyBusy.value||!world.value)return
- const messages={buy:'매입 완료',renovate:'리모델링 시작 · 접속하지 않아도 진행됩니다',rentStart:'임대 시작',rentStop:'임대 종료',list:'매각 매물 등록 완료 · 매수자 대기 중',cancel:'매각 등록 취소 완료',reset:'부동산 초기화 완료'}
+ const messages={buy:'매입 완료',renovate:'수리 외주 시작',repair:'수리 외주 시작',upgrade:'리모델링 외주 시작 · 접속하지 않아도 진행됩니다',rentStart:'임대 시작',rentStop:'임대 종료',list:'매각 매물 등록 완료 · 매수자 대기 중',cancel:'매각 등록 취소 완료',reset:'부동산 초기화 완료'}
  if(props.accountMode){
   if(propertyFetching.value)return
   propertyBusy.value=true
@@ -42,7 +42,7 @@ async function propertyAction(action,id,price){
  if(!world.value.propertyGame)world.value.propertyGame=freshEstate()
  const state=world.value.propertyGame,at=clockNow()
  const settled=settleEstate(state,at)
- const handler={buy:()=>buyProperty(state,id,at),renovate:()=>renovate(state,id,at),rentStart:()=>toggleRent(state,id,at),rentStop:()=>toggleRent(state,id,at),list:()=>listProperty(state,id,price,at),cancel:()=>cancelSale(state,id,at)}[action]
+ const handler={buy:()=>buyProperty(state,id,at),renovate:()=>renovate(state,id,at),repair:()=>renovate(state,id,at),upgrade:()=>upgradeProperty(state,id,at),rentStart:()=>toggleRent(state,id,at),rentStop:()=>toggleRent(state,id,at),list:()=>listProperty(state,id,price,at),cancel:()=>cancelSale(state,id,at)}[action]
  if(!handler)return
  const success=handler()
  if(success||settled)persist(world.value)

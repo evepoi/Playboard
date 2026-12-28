@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {propertyMarket,marketCycle,MARKET_MS,RENT_MS,freshEstate,buyProperty,purchaseCost,visibleListings,settleEstate,renovate,toggleRent,listProperty,cancelSale,saleNet,saleWindow,sellAmount,rentPerPeriod} from './property-market.mjs';
+import {propertyMarket,marketCycle,MARKET_MS,RENT_MS,freshEstate,buyProperty,purchaseCost,visibleListings,settleEstate,renovate,toggleRent,listProperty,cancelSale,saleNet,saleWindow,sellAmount,rentPerPeriod,gradeFor,upgradeQuote,upgradeProperty} from './property-market.mjs';
 const t=MARKET_MS*100000;
 test('market is stable on server time; NPC removes individual listings and next cycle rotates',()=>{
  const a=propertyMarket(t),b=propertyMarket(t+1000);
@@ -50,4 +50,18 @@ test('offline sale stops rent at actual settlement time',()=>{
  const s=freshEstate(),p=propertyMarket(t).listings[0];assert.ok(buyProperty(s,p.id,t));assert.ok(toggleRent(s,p.id,t));
  assert.ok(listProperty(s,p.id,p.appraisal,t));const close=s.owned[0].sale.closeAt,amount=rentPerPeriod(s.owned[0]),before=s.cash;
  assert.ok(settleEstate(s,close+9*RENT_MS));assert.equal(s.cash,before+saleNet(p.appraisal)+Math.floor((close-t)/RENT_MS)*amount);assert.equal(s.owned.length,0);
+});
+
+test('repair restores condition without grade increase; upgrade raises grade and value once while offline',()=>{
+ const s=freshEstate(),p=propertyMarket(t).listings.find(p=>p.renovationCost>0);s.cash=100000000;
+ assert.ok(buyProperty(s,p.id,t));assert.ok(renovate(s,p.id,t));
+ const asset=s.owned[0],done=asset.renovationEnd;assert.equal(upgradeProperty(s,p.id,t),false);
+ assert.ok(settleEstate(s,done));assert.equal(gradeFor(asset),0);assert.equal(asset.condition,2);
+ const q=upgradeQuote(asset),before=s.cash;
+ assert.ok(upgradeProperty(s,p.id,done));assert.equal(s.cash,before-q.cost);assert.equal(gradeFor(asset),0);
+ assert.equal(listProperty(s,p.id,asset.appraisal,done),false);
+ const saved=JSON.parse(JSON.stringify(s));assert.ok(settleEstate(saved,done+q.minutes*60000));
+ assert.equal(gradeFor(saved.owned[0]),1);assert.equal(saved.owned[0].appraisal,q.value);
+ assert.equal(settleEstate(saved,done+q.minutes*60000),false);
+ saved.owned[0].grade=3;assert.equal(upgradeQuote(saved.owned[0]),null);assert.equal(upgradeProperty(saved,p.id,done+q.minutes*60000),false);
 });

@@ -1,4 +1,4 @@
-import {freshEstate,propertyMarket,buyProperty,renovate,toggleRent,listProperty,cancelSale,settleEstate,purchasePlayerListing} from './property-market.mjs';
+import {freshEstate,propertyMarket,buyProperty,renovate,upgradeProperty,gradeFor,toggleRent,listProperty,cancelSale,settleEstate,purchasePlayerListing} from './property-market.mjs';
 const encode=JSON.stringify;
 const decode=JSON.parse;
 const statement=(db,sql,args=[])=>args.length?db.prepare(sql).bind(...args):db.prepare(sql);
@@ -74,14 +74,15 @@ export async function propertyAction(db,id,holder,action,assetId,price,at){
    const p=state.owned.find(x=>x.id===assetId),saleId='sale-'+crypto.randomUUID();
    if(p&&listProperty(state,assetId,price,at,saleId)){
     const {region,type,area,condition,appraisal,renovationCost,improvedValue,renovationMinutes}=p;
-    updates.push(statement(db,"INSERT INTO property_listings(id,seller,property,asking,listed_at,close_at,status) VALUES(?,?,?,?,?,?,'open')",[saleId,id,encode({region,type,area,condition,appraisal,renovationCost,improvedValue,renovationMinutes}),price,at,p.sale.closeAt]));ok=true;
+    updates.push(statement(db,"INSERT INTO property_listings(id,seller,property,asking,listed_at,close_at,status) VALUES(?,?,?,?,?,?,'open')",[saleId,id,encode({region,type,area,condition,grade:gradeFor(p),appraisal,renovationCost,improvedValue,renovationMinutes}),price,at,p.sale.closeAt]));ok=true;
    }
   }else if(action==='cancel'){
    const p=state.owned.find(x=>x.id===assetId),saleId=p?.sale?.id;
    if(saleId&&cancelSale(state,assetId,at)){
     guards.push(openGuard(saleId,at));updates.push(statement(db,"UPDATE property_listings SET status='cancelled',closed_at=? WHERE id=?",[at,saleId]));ok=true;
    }
-  }else if(action==='renovate')ok=renovate(state,assetId,at);
+  }else if(action==='renovate'||action==='repair')ok=renovate(state,assetId,at);
+  else if(action==='upgrade')ok=upgradeProperty(state,assetId,at);
   else if(action==='rentStart'||action==='rentStop'){
    const p=state.owned.find(x=>x.id===assetId);
    if(p&&!p.sale&&((action==='rentStart')===(p.rentSince===null)))ok=toggleRent(state,assetId,at);

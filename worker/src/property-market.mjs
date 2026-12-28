@@ -20,7 +20,7 @@ export function propertyMarket(at){
   const renovationCost=condition===0?round(appraisal*.12):condition===1?round(appraisal*.08):0;
   const improvedValue=appraisal+round(renovationCost*1.5);
   const npcAt=start+(i<3?15:6+Math.floor(random()*9))*MINUTE;
-  return {id:cycle+'-'+i,region,type,area,condition,appraisal,asking,renovationCost,improvedValue,renovationMinutes:condition===0?30:15,npcAt};
+  return {id:cycle+'-'+i,region,type,area,condition,grade:0,appraisal,asking,renovationCost,improvedValue,renovationMinutes:condition===0?30:15,npcAt};
  });
  return {cycle,serverTime:at,nextAt:start+MARKET_MS,listings:listings.filter(p=>at<p.npcAt)};
 }
@@ -30,7 +30,15 @@ export const saleNet=price=>Math.floor(price*.95);
 export const sellAmount=p=>saleNet(p.appraisal);
 export function saleWindow(p,price){const r=price/p.appraisal;return r<=.9?[5,15]:r<=1.05?[30,90]:r<=1.2?[120,360]:r<=1.5?[720,1440]:[2880,4320]}
 export function validSalePrice(p,price){return Number.isSafeInteger(price)&&price>=Math.ceil(p.appraisal*.5)&&price<=Math.floor(p.appraisal*2)}
-export const rentPerPeriod=p=>Math.max(1000,round(p.appraisal*(p.condition===0?.00022:p.condition===1?.0003:.0004)));
+export const MAX_GRADE=3;
+export const gradeFor=p=>Number.isSafeInteger(p?.grade)?Math.max(0,Math.min(MAX_GRADE,p.grade)):0;
+export const rentPerPeriod=p=>Math.max(1000,round(p.appraisal*(p.condition===0?.00022:p.condition===1?.0003:.0004)*(1+gradeFor(p)*.1)));
+export function upgradeQuote(p){
+ const grade=gradeFor(p);
+ if(grade>=MAX_GRADE)return null;
+ const cost=round(p.appraisal*(.18+grade*.06))+Math.max(0,p.renovationCost||0);
+ return {cost,value:p.appraisal+round(cost*1.35),minutes:60*(grade+1),grade:grade+1};
+}
 export function visibleListings(state,market,at){
  if(!market||market.cycle!==marketCycle(at))return [];
  const claimed=state.claimedCycle===market.cycle?state.claimed:[];
@@ -52,7 +60,7 @@ export function settleEstate(s,at){
  for(const p of s.owned){
   const end=p.sale?Math.min(at,p.sale.closeAt):at;
   if(Number.isFinite(p.renovationEnd)&&p.renovationEnd<=at){
-   p.appraisal=p.improvedValue;p.condition=2;p.renovationCost=0;p.renovationEnd=null;s.renovated++;changed=true;
+   p.appraisal=p.work?.value??p.improvedValue;p.grade=p.work?.grade??gradeFor(p);p.improvedValue=p.appraisal;p.condition=2;p.renovationCost=0;p.renovationEnd=null;delete p.work;s.renovated++;changed=true;
   }
   if(Number.isFinite(p.rentSince)){
    const periods=Math.max(0,Math.floor((end-p.rentSince)/RENT_MS));
@@ -75,7 +83,14 @@ export function settleEstate(s,at){
 export function renovate(s,id,at){
  settleEstate(s,at);const p=s.owned.find(x=>x.id===id);
  if(!p||p.renovationEnd!==null||p.rentSince!==null||p.sale||p.renovationCost<=0||s.cash<p.renovationCost)return false;
- s.cash-=p.renovationCost;p.renovationEnd=at+p.renovationMinutes*MINUTE;return true;
+ s.cash-=p.renovationCost;p.renovationEnd=at+p.renovationMinutes*MINUTE;p.work={type:'repair',value:p.improvedValue,grade:gradeFor(p),minutes:p.renovationMinutes};return true;
+}
+export function upgradeProperty(s,id,at){
+ settleEstate(s,at);const p=s.owned.find(x=>x.id===id);
+ if(!p||p.renovationEnd!==null||p.rentSince!==null||p.sale)return false;
+ const q=upgradeQuote(p);if(!q||s.cash<q.cost)return false;
+ s.cash-=q.cost;p.renovationEnd=at+q.minutes*MINUTE;
+ p.work={type:'upgrade',value:q.value,grade:q.grade,minutes:q.minutes};return true;
 }
 export function toggleRent(s,id,at){
  settleEstate(s,at);const p=s.owned.find(x=>x.id===id);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {accountState,propertyAction,sharedMarket} from './property-account.mjs';
-import {MARKET_MS,RENT_MS,propertyMarket,freshEstate,purchaseCost,saleNet} from './property-market.mjs';
+import {MARKET_MS,RENT_MS,propertyMarket,freshEstate,purchaseCost,saleNet,upgradeQuote,gradeFor} from './property-market.mjs';
 function database(){
  const sql=new DatabaseSync(':memory:');
  sql.exec('CREATE TABLE playboard_saves(user_id TEXT PRIMARY KEY,payload TEXT); CREATE TABLE playboard_control(user_id TEXT PRIMARY KEY,holder TEXT,expires_at INTEGER);');
@@ -60,4 +60,21 @@ test('bad device lease cannot debit a buyer or change a listing',async()=>{
  assert.equal(result.ok,false);
  assert.equal((await accountState(db,'buyer',at+1)).state.cash,freshEstate().cash);
  assert.ok((await sharedMarket(db,at+1)).listings.some(x=>x.id===sale.id));
+});
+
+test('server upgrade charges once then preserves grade when another user buys',async()=>{
+ const {db}=database(),p=propertyMarket(at).listings[0];
+ await propertyAction(db,'seller','seller-holder','buy',p.id,null,at);
+ const before=await accountState(db,'seller',at),q=upgradeQuote(before.state.owned[0]);
+ // Ensure cash for an affordable low-end property.
+ const started=await propertyAction(db,'seller','seller-holder','upgrade',p.id,null,at);
+ assert.ok(started.ok);assert.equal(started.state.cash,before.state.cash-q.cost);
+ const finish=at+q.minutes*60000,done=await accountState(db,'seller',finish);
+ assert.equal(gradeFor(done.state.owned[0]),1);assert.equal(done.state.owned[0].appraisal,q.value);
+ const listed=await propertyAction(db,'seller','seller-holder','list',p.id,q.value,finish);
+ assert.ok(listed.ok);
+ const sale=listed.state.owned[0].sale,entry=(await sharedMarket(db,finish)).listings.find(x=>x.id===sale.id);
+ assert.equal(entry.grade,1);
+ const bought=await propertyAction(db,'buyer','buyer-holder','buy',sale.id,null,finish+1);
+ assert.ok(bought.ok);assert.equal(gradeFor(bought.state.owned[0]),1);
 });
