@@ -1,4 +1,4 @@
-import {skillRank} from './property-skills.mjs';
+import {skillRank,addExperience,JOB_XP} from './property-skills.mjs';
 export const JOB_MS=15*60*1000;
 const MINUTE=60000;
 const types=[
@@ -28,9 +28,10 @@ export function visibleJobs(s,board,at){
 }
 export function settleJobs(s,at){
  const active=activeJobs(s),done=active.filter(j=>j.end<=at);
- if(!done.length)return false;
- let total=0;for(const j of done){total+=j.pay;if(!s.lastJob||s.lastJob.end<=j.end)s.lastJob={name:j.name,pay:j.pay,end:j.end}}
- s.cash+=total;s.jobEarnings=(s.jobEarnings??0)+total;s.jobsCompleted=(s.jobsCompleted??0)+done.length;
+ let changed=false;
+ if(s.jobCycle!==jobCycle(at)&&Array.isArray(s.jobClaims)&&s.jobClaims.length){s.jobCycle=null;s.jobClaims=[];changed=true}
+ if(!done.length)return changed;
+ s.cash+=done.reduce((sum,j)=>sum+j.pay,0);addExperience(s,done.length*JOB_XP);
  s.jobsActive=active.filter(j=>j.end>at);return true;
 }
 export function acceptJob(s,id,at){

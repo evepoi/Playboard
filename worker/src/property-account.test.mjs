@@ -105,7 +105,7 @@ test('new account begins with zero, server work completion pays once offline and
  const accepted=await propertyAction(db,'seller','seller-holder','job',jobs[0].id,null,at);assert.ok(accepted.ok);assert.equal(accepted.state.cash,0);
  assert.equal((await propertyAction(db,'seller','seller-holder','job',jobs[1].id,null,at)).ok,false);
  const j=accepted.state.jobsActive[0],done=await accountState(db,'seller',j.end);
- assert.equal(done.state.cash,j.pay);assert.equal(done.state.jobsCompleted,1);
+ assert.equal(done.state.cash,j.pay);assert.equal(done.state.experience,2);assert.equal('jobsCompleted' in done.state,false);
  assert.equal((await accountState(db,'seller',j.end+1)).state.cash,j.pay);
  assert.equal((await propertyAction(db,'seller','seller-holder','job',jobs[0].id,null,j.end)).ok,false);
  assert.equal((await accountState(db,'buyer',at)).state.cash,0);

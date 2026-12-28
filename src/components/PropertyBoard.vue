@@ -1,6 +1,6 @@
 <script setup>
 import {computed,ref,onMounted,onUnmounted,watch} from 'vue'
-import {SKILLS,skillRank,personalLevel,skillPoints,ownedLimit,canBuyType,repairPrice} from '../../worker/src/property-skills.mjs'
+import {SKILLS,skillRank,personalLevel,skillPoints,ownedLimit,canBuyType,repairPrice,growthExperience,xpProgress,XP_PER_LEVEL} from '../../worker/src/property-skills.mjs'
 import {jobCycle,jobSlots,activeJobs,jobQuote,visibleJobs} from '../../worker/src/property-jobs.mjs'
 import {freshEstate,visibleListings,purchaseCost,sellAmount,rentPerPeriod,marketCycle,RENT_MS,MAX_PROPERTIES,saleWindow,saleNet,validSalePrice,gradeFor,upgradeQuote} from '../../worker/src/property-market.mjs'
 const props=defineProps({state:Object,now:Number,readOnly:Boolean,accountMode:Boolean,message:String})
@@ -9,6 +9,8 @@ const estate=computed(()=>props.state??freshEstate())
 const market=ref(null),loading=ref(false),error=ref(false)
 const listings=computed(()=>visibleListings(estate.value,market.value,props.now))
 const playerLevel=computed(()=>personalLevel(estate.value)),points=computed(()=>skillPoints(estate.value)),capacity=computed(()=>ownedLimit(estate.value))
+const growthNotice=ref('');let noticeTimer
+watch(()=>[props.state,growthExperience(estate.value)],([state,xp],[previous,oldXP])=>{if(!state||!previous||xp<=oldXP)return;const earned=Math.floor(xp/XP_PER_LEVEL)-Math.floor(oldXP/XP_PER_LEVEL);growthNotice.value='경험치 +'+(xp-oldXP)+(earned>0?' · 성장 포인트 +'+earned+'P':'');clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>growthNotice.value='',4000)})
 const appraisalUnlocked=computed(()=>skillRank(estate.value,'appraisal')>0)
 const tradableOnly=ref(true)
 const tabKey='playboard.property.tab';let restoredTab=null;try{const saved=sessionStorage.getItem(tabKey);if(['owned','market','skills','jobs'].includes(saved))restoredTab=saved}catch{}
@@ -16,7 +18,7 @@ const tab=ref(restoredTab??'owned'),panel=ref(null),jobBoard=ref(null),jobLoadin
 const ongoing=computed(()=>activeJobs(estate.value)),jobOffers=computed(()=>visibleJobs(estate.value,jobBoard.value,props.now))
 function setTab(value){tab.value=value;try{sessionStorage.setItem(tabKey,value)}catch{}if(panel.value)panel.value.scrollTop=0;if(value==='market')loadMarket();if(value==='jobs')loadJobs()}
 let selectedInitial=!!restoredTab
-watch(()=>props.state,s=>{if(!selectedInitial&&s){selectedInitial=true;if(s.cash===0&&!s.owned.length&&!s.transactions)setTab('jobs')}},{immediate:true})
+watch(()=>props.state,s=>{if(!selectedInitial&&s){selectedInitial=true;if(s.cash===0&&!s.owned.length&&!s.independent)setTab('jobs')}},{immediate:true})
 const sort=ref('price'),sorted=computed(()=>listings.value.filter(p=>!tradableOnly.value||canBuyType(estate.value,p.type)).sort((a,b)=>sort.value==='value'&&appraisalUnlocked.value?(sellAmount(b)-purchaseCost(b))-(sellAmount(a)-purchaseCost(a)):purchaseCost(a)-purchaseCost(b)))
 const money=n=>n.toLocaleString('ko-KR')+'원'
 const conditions=['수리 필요','보통','양호']
@@ -64,7 +66,7 @@ function act(action,p){
 function progress(p){return Math.max(0,Math.min(100,(1-(p.renovationEnd-props.now)/((p.work?.minutes??p.renovationMinutes)*60000))*100))}
 let timer
 onMounted(()=>{timer=setInterval(()=>{loadMarket();loadJobs()},30000);if(tab.value==='jobs')loadJobs();if(tab.value==='market')loadMarket()})
-onUnmounted(()=>clearInterval(timer))
+onUnmounted(()=>{clearInterval(timer);clearTimeout(noticeTimer)})
 watch(()=>marketCycle(props.now),loadMarket)
 watch(()=>props.message,()=>{loadMarket();loadJobs()})
 watch(()=>jobCycle(props.now),loadJobs)
@@ -79,6 +81,7 @@ watch(()=>jobCycle(props.now),loadJobs)
   <button :class="{chosen:tab==='skills'}" :aria-pressed="tab==='skills'" @click="setTab('skills')">성장 · {{points}}P</button>
  </nav>
  <div v-if="message" class="estate-message" role="status">{{message}}</div>
+ <div v-if="growthNotice" class="estate-message" role="status">{{growthNotice}}</div>
  <div ref="panel" class="estate-panel"><template v-if="tab==='owned'">
  <div v-if="estate.lastSale" class="estate-message">최근 매각 완료 · {{estate.lastSale.name}} +{{money(estate.lastSale.proceeds)}}</div>
  <div class="estate-title"><strong>보유 부동산</strong><span>{{estate.owned.length}} / {{capacity}}</span></div>
@@ -115,9 +118,8 @@ watch(()=>jobCycle(props.now),loadJobs)
  </article>
  <p class="estate-empty">매입 1% · 매각 5% 비용 포함 / 게임 내 가상 매물</p>
  </template><template v-else-if="tab==='jobs'">
-  <div class="estate-title"><strong>{{estate.transactions>0?'부동산 외주':'부동산 실무 보조'}}</strong><span>작업 {{ongoing.length}} / {{jobSlots(estate)}}</span></div>
-  <div class="estate-row"><span>완료 {{estate.jobsCompleted??0}}건</span><span>누적 보수 {{money(estate.jobEarnings??0)}}</span></div>
-  <div v-if="estate.lastJob" class="estate-message">최근 업무 완료 · {{estate.lastJob.name}} +{{money(estate.lastJob.pay)}}</div>
+  <div class="estate-title"><strong>{{estate.independent?'부동산 외주':'부동산 실무 보조'}}</strong><span>작업 {{ongoing.length}} / {{jobSlots(estate)}}</span></div>
+  <div class="estate-row"><span>성장 Lv.{{playerLevel}}</span><span>경험치 {{xpProgress(estate)}} / {{XP_PER_LEVEL}}</span></div>
   <article v-for="j in ongoing" :key="j.id" class="estate-card"><div class="estate-row"><strong>{{j.name}}</strong><span>{{money(j.pay)}}</span></div><div class="estate-job">{{countdown(j.end-now)}} 남음</div><div class="estate-progress"><i :style="{width:Math.max(0,Math.min(100,(now-j.start)/(j.end-j.start)*100))+'%'}"></i></div></article>
   <div class="estate-title"><strong>서버 외주 업무</strong><span v-if="jobBoard">신규 업무 {{countdown(jobBoard.nextAt-now)}}</span></div>
   <p v-if="jobError&&!jobBoard" class="estate-empty">업무 서버 연결 재시도 중</p><p v-else-if="!jobOffers.length" class="estate-empty">{{!jobBoard?'업무 불러오는 중':'새로운 업무를 기다리는 중'}}</p>
@@ -125,7 +127,8 @@ watch(()=>jobCycle(props.now),loadJobs)
   <p class="estate-empty">접속하지 않아도 진행 · 완료 시 보수 및 경험 획득</p>
  </template><template v-else>
   <div class="estate-title"><strong>개인 성장 Lv.{{playerLevel}}</strong><span>사용 가능 {{points}}P</span></div>
-  <p class="estate-empty">매입·매각 2건 또는 외주 5건마다 1포인트</p>
+  <div class="estate-row"><span>다음 레벨 경험치</span><strong>{{xpProgress(estate)}} / {{XP_PER_LEVEL}}</strong></div><div class="estate-progress"><i :style="{width:(xpProgress(estate)/XP_PER_LEVEL*100)+'%'}"></i></div>
+  <p class="estate-empty">외주 +2 XP · 매입·매각 +5 XP · 10 XP마다 1P</p>
   <article v-for="skill in SKILLS" :key="skill.id" class="estate-card">
    <div class="estate-row"><strong>{{skill.name}}</strong><span v-if="skill.max">{{skillRank(estate,skill.id)}} / {{skill.max}}</span><span v-else>준비 중</span></div>
    <div class="estate-actions"><span>{{skill.description}}</span><button v-if="skill.max" :disabled="readOnly||points<1||skillRank(estate,skill.id)>=skill.max" @click="emit('action','learn',skill.id)">{{skillRank(estate,skill.id)>=skill.max?'완료':skillRank(estate,skill.id)>0?'강화 1P':'습득 1P'}}</button></div>

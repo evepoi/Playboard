@@ -77,11 +77,11 @@ test('new character trades only starter types, earns free-choice skills and expa
  assert.ok(buyProperty(s,starters[0].id,t));assert.ok(buyProperty(s,starters[1].id,t));
  assert.equal(personalLevel(s),2);assert.equal(skillPoints(s),1);assert.ok(learnSkill(s,'residential'));
  assert.ok(buyProperty(s,advanced.id,t));assert.equal(skillPoints(s),0);
- s.transactions=4;assert.ok(learnSkill(s,'capacity'));assert.equal(ownedLimit(s),5);
+ s.experience=20;assert.ok(learnSkill(s,'capacity'));assert.equal(ownedLimit(s),5);
  assert.equal(learnSkill(s,'auction'),false);
 });
 test('repair discounts reduce cash cost but not building value improvement',()=>{
- const s=fundedEstate();s.cash=100000000;s.transactions=2;
+ const s=fundedEstate();s.cash=100000000;s.experience=10;
  assert.ok(learnSkill(s,'repair'));
  const p=propertyMarket(t).listings.find(p=>p.type==='원룸'&&p.renovationCost>0);
  assert.ok(buyProperty(s,p.id,t));const before=s.cash;assert.ok(renovate(s,p.id,t));

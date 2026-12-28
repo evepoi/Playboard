@@ -18,7 +18,22 @@ export const SKILLS=[
  {id:'bank',name:'금융',description:'은행 대출 및 부채 분석',max:0}
 ];
 export const skillRank=(s,id)=>Math.max(0,Math.min(SKILLS.find(x=>x.id===id)?.max??0,Number.isSafeInteger(s?.skills?.[id])?s.skills[id]:0));
-export const personalLevel=s=>1+Math.floor(Math.max(0,Number.isFinite(s?.transactions)?s.transactions:0)/2+Math.max(0,Number.isFinite(s?.jobsCompleted)?s.jobsCompleted:0)/5);
+export const XP_PER_LEVEL=10;
+export const JOB_XP=2;
+export const TRADE_XP=5;
+const nonNegative=n=>Number.isSafeInteger(n)&&n>=0?n:0;
+export const growthExperience=s=>Number.isSafeInteger(s?.experience)&&s.experience>=0?s.experience:nonNegative(s?.transactions)*TRADE_XP+nonNegative(s?.jobsCompleted)*JOB_XP;
+export function normalizeGrowth(s){
+ if(!s||typeof s!=='object')return false;
+ const experience=growthExperience(s),independent=!!s.independent||nonNegative(s.transactions)>0||!!s.owned?.length;
+ let changed=s.experience!==experience||s.independent!==independent;
+ s.experience=experience;s.independent=independent;
+ for(const k of ['transactions','jobsCompleted','jobEarnings','lastJob'])if(Object.hasOwn(s,k)){delete s[k];changed=true}
+ return changed;
+}
+export function addExperience(s,xp){normalizeGrowth(s);s.experience+=xp}
+export const personalLevel=s=>1+Math.floor(growthExperience(s)/XP_PER_LEVEL);
+export const xpProgress=s=>growthExperience(s)%XP_PER_LEVEL;
 export const skillPoints=s=>Math.max(0,personalLevel(s)-1-SKILLS.reduce((n,k)=>n+skillRank(s,k.id),0));
 export const ownedLimit=s=>Math.min(50,3+2*skillRank(s,'capacity'));
 export function canBuyType(s,type){return ['원룸','소규모 토지'].includes(type)||SKILLS.some(k=>k.types?.includes(type)&&skillRank(s,k.id)>0)}

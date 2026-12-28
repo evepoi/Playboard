@@ -1,5 +1,5 @@
 // All prices and dates below are fictional gameplay data.
-import {canBuyType,ownedLimit,skillRank,repairPrice} from './property-skills.mjs';
+import {canBuyType,ownedLimit,skillRank,repairPrice,normalizeGrowth,addExperience,TRADE_XP} from './property-skills.mjs';
 import {settleJobs} from './property-jobs.mjs';
 export const MARKET_MS=6*60*60*1000;
 export const RENT_MS=30*60*1000;
@@ -31,7 +31,7 @@ export function propertyMarket(at){
  }
  return {cycle,serverTime:at,nextAt:(cycle+1)*MARKET_MS,listings};
 }
-export function freshEstate(){return {cash:START_CAPITAL,skills:{},jobsActive:[],jobsCompleted:0,jobEarnings:0,jobCycle:null,jobClaims:[],lastJob:null,owned:[],claimedCycle:null,claimed:[],rentTotal:0,saleTotal:0,renovated:0,transactions:0}}
+export function freshEstate(){return {cash:START_CAPITAL,skills:{},experience:0,independent:false,jobsActive:[],jobCycle:null,jobClaims:[],owned:[],claimedCycle:null,claimed:[],rentTotal:0,saleTotal:0,renovated:0}}
 export const purchaseCost=p=>Math.ceil(p.asking*1.01);
 export const saleNet=price=>Math.floor(price*.95);
 export const sellAmount=p=>saleNet(p.appraisal);
@@ -60,12 +60,12 @@ export function buyProperty(s,id,at){
  s.claimed.push(id);const price=purchaseCost(p);
  s.cash-=price;
  s.owned.push({...p,paid:price,renovationEnd:null,rentSince:null,sale:null});
- s.transactions++;
+ s.independent=true;addExperience(s,TRADE_XP);
  return true;
 }
 export function settleEstate(s,at){
  if(!s)return false;
- let changed=settleJobs(s,at);const sold=[];
+ const migrated=normalizeGrowth(s);let changed=settleJobs(s,at)||migrated;const sold=[];
  for(const p of s.owned){
   const end=p.sale?Math.min(at,p.sale.closeAt):at;
   if(Number.isFinite(p.renovationEnd)&&p.renovationEnd<=at){
@@ -80,7 +80,7 @@ export function settleEstate(s,at){
   }
   if(p.sale&&p.sale.closeAt<=at){
    const proceeds=saleNet(p.sale.price);
-   s.cash+=proceeds;s.saleTotal+=proceeds;s.transactions++;
+   s.cash+=proceeds;s.saleTotal+=proceeds;addExperience(s,TRADE_XP);
    const sale={name:p.region+' '+p.type,proceeds,at:p.sale.closeAt};
    if(!s.lastSale||s.lastSale.at<=sale.at)s.lastSale=sale;
    sold.push(p.id);changed=true;
@@ -125,7 +125,7 @@ export function purchasePlayerListing(s,listing,at){
  const id='asset-'+listing.id;
  if(s.owned.some(p=>p.id===id))return false;
  const paid=purchaseCost(listing);
- s.cash-=paid;s.transactions++;
+ s.cash-=paid;s.independent=true;addExperience(s,TRADE_XP);
  const {source,asking,npcAt,...p}=listing;
  s.owned.push({...p,id,paid,renovationEnd:null,rentSince:null,sale:null});return true;
 }
