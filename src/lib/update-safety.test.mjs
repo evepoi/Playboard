@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {canApplyUpdate,beginProtectedRequest,setPendingSave} from './update-safety.mjs';
+test('automatic update waits for both network actions and queued save',()=>{assert.ok(canApplyUpdate());const a=beginProtectedRequest(),b=beginProtectedRequest();assert.equal(canApplyUpdate(),false);a();a();assert.equal(canApplyUpdate(),false);setPendingSave(true);b();assert.equal(canApplyUpdate(),false);setPendingSave(false);assert.ok(canApplyUpdate())});

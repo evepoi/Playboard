@@ -1,3 +1,4 @@
+import {versionAssets} from './lib/version-assets.mjs'
 export function watchUpdates({onStatus,canReload,getPage,restorePage}) {
  const current=document.querySelector('meta[name="playboard-revision"]')?.content||''
  const valid=x=>/^[a-f0-9]{40}$/.test(x)
@@ -24,16 +25,21 @@ export function watchUpdates({onStatus,canReload,getPage,restorePage}) {
      if(!valid(value))throw Error()
      latest=value;checked=new Date().toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'})
      if(latest===current){publish('최신 상태');return}
-     if(document.hidden||!canReload()){publish('업데이트 대기 · 작성 완료 후 적용');return}
+     if(document.hidden){publish('업데이트 대기');return}
      const next=new URL(location.href)
      const tries=target===latest&&Date.now()-Number(url.searchParams.get('pb-t'))<300000?Number(url.searchParams.get('pb-try'))||0:0
      if(tries>=3){publish('업데이트 재시도 대기');return}
      next.searchParams.set('pb-update',latest);next.searchParams.set('pb-try',String(tries+1));next.searchParams.set('pb-t',String(Date.now()))
-     const html=await fetch(next,opts)
-     if(!html.ok||!(await html.text()).includes('<meta name="playboard-revision" content="'+latest+'">')){publish('서버 반영 대기');return}
+     publish('새 버전 준비 중');const html=await fetch(next,opts)
+     const buildHtml=await html.text();if(!html.ok||!buildHtml.includes('<meta name="playboard-revision" content="'+latest+'">')){publish('서버 반영 대기');return}
+     const assets=versionAssets(buildHtml,next.href);if(!assets.length){publish('서버 반영 대기');return}
+     publish('새 버전 내려받는 중');
+     await Promise.all(assets.map(async asset=>{const response=await fetch(asset,{cache:'force-cache',signal:controller.signal});if(!response.ok)throw Error('asset');await response.arrayBuffer()}))
      if(stopped||document.hidden||!canReload()){publish('업데이트 대기');return}
      try{sessionStorage.setItem(key,JSON.stringify({target:latest,page:getPage()}))}catch{if(getPage()){publish('홈에서 업데이트 가능');return}}
-     publish('업데이트 적용 중');location.replace(next.href)
+     publish('업데이트 적용 중');await new Promise(resolve=>setTimeout(resolve,900));
+     if(stopped||document.hidden||!canReload()){publish('업데이트 대기');return}
+     location.replace(next.href)
    }catch{publish('확인 실패 · 자동 재시도')}
    finally{clearTimeout(timeout);busy=false}
  }

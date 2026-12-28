@@ -543,3 +543,6 @@ button:disabled {
     margin-top: 10px;
   }
 }
+
+/* Match the initial/update shell to the current game instead of the legacy purple gradient. */
+html,body,main#app{background:#101722!important}main#app{max-width:none}

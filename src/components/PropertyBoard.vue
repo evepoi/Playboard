@@ -11,10 +11,11 @@ const listings=computed(()=>visibleListings(estate.value,market.value,props.now)
 const playerLevel=computed(()=>personalLevel(estate.value)),points=computed(()=>skillPoints(estate.value)),capacity=computed(()=>ownedLimit(estate.value))
 const appraisalUnlocked=computed(()=>skillRank(estate.value,'appraisal')>0)
 const tradableOnly=ref(true)
-const tab=ref('owned'),panel=ref(null),jobBoard=ref(null),jobLoading=ref(false),jobError=ref(false)
+const tabKey='playboard.property.tab';let restoredTab=null;try{const saved=sessionStorage.getItem(tabKey);if(['owned','market','skills','jobs'].includes(saved))restoredTab=saved}catch{}
+const tab=ref(restoredTab??'owned'),panel=ref(null),jobBoard=ref(null),jobLoading=ref(false),jobError=ref(false)
 const ongoing=computed(()=>activeJobs(estate.value)),jobOffers=computed(()=>visibleJobs(estate.value,jobBoard.value,props.now))
-function setTab(value){tab.value=value;if(panel.value)panel.value.scrollTop=0;if(value==='market')loadMarket();if(value==='jobs')loadJobs()}
-let selectedInitial=false
+function setTab(value){tab.value=value;try{sessionStorage.setItem(tabKey,value)}catch{}if(panel.value)panel.value.scrollTop=0;if(value==='market')loadMarket();if(value==='jobs')loadJobs()}
+let selectedInitial=!!restoredTab
 watch(()=>props.state,s=>{if(!selectedInitial&&s){selectedInitial=true;if(s.cash===0&&!s.owned.length&&!s.transactions)setTab('jobs')}},{immediate:true})
 const sort=ref('price'),sorted=computed(()=>listings.value.filter(p=>!tradableOnly.value||canBuyType(estate.value,p.type)).sort((a,b)=>sort.value==='value'&&appraisalUnlocked.value?(sellAmount(b)-purchaseCost(b))-(sellAmount(a)-purchaseCost(a)):purchaseCost(a)-purchaseCost(b)))
 const money=n=>n.toLocaleString('ko-KR')+'원'
@@ -62,7 +63,7 @@ function act(action,p){
 }
 function progress(p){return Math.max(0,Math.min(100,(1-(p.renovationEnd-props.now)/((p.work?.minutes??p.renovationMinutes)*60000))*100))}
 let timer
-onMounted(()=>{timer=setInterval(()=>{loadMarket();loadJobs()},30000);if(tab.value==='jobs')loadJobs()})
+onMounted(()=>{timer=setInterval(()=>{loadMarket();loadJobs()},30000);if(tab.value==='jobs')loadJobs();if(tab.value==='market')loadMarket()})
 onUnmounted(()=>clearInterval(timer))
 watch(()=>marketCycle(props.now),loadMarket)
 watch(()=>props.message,()=>{loadMarket();loadJobs()})

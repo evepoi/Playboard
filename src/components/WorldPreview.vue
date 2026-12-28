@@ -8,7 +8,7 @@ import {TIME_MODEL} from '../../worker/src/time-model.mjs'
 import {learnSkill} from '../../worker/src/property-skills.mjs'
 import {acceptJob} from '../../worker/src/property-jobs.mjs'
 const KEY='playboard-world-v1'
-const props=defineProps({readOnly:Boolean,accountMode:Boolean,initialSave:Object,serverClock:Function,propertyRequest:Function})
+const props=defineProps({readOnly:Boolean,accountMode:Boolean,initialSave:Object,initialProperty:Object,serverClock:Function,propertyRequest:Function})
 const emit=defineEmits(['save'])
 const clockNow=()=>props.serverClock()
 const now=ref(clockNow()),world=ref(null)
@@ -16,6 +16,7 @@ const propertyMessage=ref(''),serverEstate=ref(null),propertyBusy=ref(false)
 const propertyFetching=ref(false)
 let lastPropertyFetch=0,propertyRevision=-1
 function applyEstate(data){if(shouldApplyRevision(propertyRevision,data)){serverEstate.value=data.state;propertyRevision=data.revision}}
+if(props.initialProperty)applyEstate(props.initialProperty)
 const propertyState=computed(()=>props.accountMode?serverEstate.value:world.value?.propertyGame)
 async function refreshEstate(){
  if(!props.accountMode||propertyFetching.value||propertyBusy.value)return
@@ -56,6 +57,7 @@ async function propertyAction(action,id,price){
 const gameTime=computed(()=>now.value)
 function fresh(){return {timeModel:TIME_MODEL}}
 function persist(w){if(props.readOnly)return;const save=propertyOnlySave(JSON.parse(JSON.stringify(w)),clockNow());if(props.accountMode)emit('save',save);else localStorage.setItem(KEY,JSON.stringify(save))}
+watch(()=>props.initialProperty,data=>{if(data)applyEstate(data)})
 watch(()=>props.initialSave,(save)=>{if(props.accountMode&&save){now.value=clockNow();world.value=propertyOnlySave(JSON.parse(JSON.stringify(save)),now.value)}},{flush:'sync'})
 function reset(){
  if(props.readOnly||!world.value||!confirm('부동산 진행 데이터만 초기화할까요? 서버 시간은 유지됩니다.'))return
@@ -68,7 +70,7 @@ function updateClock(){now.value=clockNow();estateTick()}
 function onVisible(){if(!document.hidden){updateClock();refreshEstate()}}
 onMounted(()=>{
  try{
-  if(props.accountMode){world.value=props.initialSave?propertyOnlySave(JSON.parse(JSON.stringify(props.initialSave)),clockNow()):fresh();refreshEstate()}
+  if(props.accountMode){world.value=props.initialSave?propertyOnlySave(JSON.parse(JSON.stringify(props.initialSave)),clockNow()):fresh();if(!serverEstate.value)refreshEstate();else lastPropertyFetch=clockNow()}
   else{
    const oldKey='playboard-projects-v1',old=JSON.parse(localStorage.getItem(oldKey)||'null')
    world.value=propertyOnlySave(JSON.parse(localStorage.getItem(KEY)||'null')||old?.world||fresh(),clockNow())
