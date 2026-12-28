@@ -1,8 +1,9 @@
 // All prices and dates below are fictional gameplay data.
 import {canBuyType,ownedLimit,skillRank,repairPrice} from './property-skills.mjs';
+import {settleJobs} from './property-jobs.mjs';
 export const MARKET_MS=6*60*60*1000;
 export const RENT_MS=30*60*1000;
-export const START_CAPITAL=30000000;
+export const START_CAPITAL=0;
 export const MAX_PROPERTIES=50;
 const MINUTE=60000;
 const REGIONS=['중앙 허브','세라 물류단지','노바 항만','루멘 농업지구','아르카 산업도시','오르비스 기술지구','벨라 주거지구','카이론 자원기지'];
@@ -30,7 +31,7 @@ export function propertyMarket(at){
  }
  return {cycle,serverTime:at,nextAt:(cycle+1)*MARKET_MS,listings};
 }
-export function freshEstate(){return {cash:START_CAPITAL,skills:{},owned:[],claimedCycle:null,claimed:[],rentTotal:0,saleTotal:0,renovated:0,transactions:0}}
+export function freshEstate(){return {cash:START_CAPITAL,skills:{},jobsActive:[],jobsCompleted:0,jobEarnings:0,jobCycle:null,jobClaims:[],lastJob:null,owned:[],claimedCycle:null,claimed:[],rentTotal:0,saleTotal:0,renovated:0,transactions:0}}
 export const purchaseCost=p=>Math.ceil(p.asking*1.01);
 export const saleNet=price=>Math.floor(price*.95);
 export const sellAmount=p=>saleNet(p.appraisal);
@@ -64,7 +65,7 @@ export function buyProperty(s,id,at){
 }
 export function settleEstate(s,at){
  if(!s)return false;
- let changed=false;const sold=[];
+ let changed=settleJobs(s,at);const sold=[];
  for(const p of s.owned){
   const end=p.sale?Math.min(at,p.sale.closeAt):at;
   if(Number.isFinite(p.renovationEnd)&&p.renovationEnd<=at){

@@ -1,5 +1,6 @@
 import {freshEstate,propertyMarket,buyProperty,renovate,upgradeProperty,gradeFor,toggleRent,listProperty,cancelSale,settleEstate,purchasePlayerListing} from './property-market.mjs';
 import {learnSkill} from './property-skills.mjs';
+import {acceptJob} from './property-jobs.mjs';
 const encode=JSON.stringify;
 const decode=JSON.parse;
 const statement=(db,sql,args=[])=>args.length?db.prepare(sql).bind(...args):db.prepare(sql);
@@ -79,6 +80,7 @@ export async function propertyAction(db,id,holder,action,assetId,price,at){
     }
    }
   }else if(action==='learn')ok=learnSkill(state,assetId);
+  else if(action==='job')ok=acceptJob(state,assetId,at);
   else if(action==='list'){
    const p=state.owned.find(x=>x.id===assetId),saleId='sale-'+crypto.randomUUID();
    if(p&&listProperty(state,assetId,price,at,saleId)){

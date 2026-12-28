@@ -1,5 +1,8 @@
 // Free-choice personal progression. Each completed purchase or sale earns one transaction.
 export const SKILLS=[
+ {id:'jobPay',name:'외주 전문성',description:'랭크마다 외주 보수 +10%',max:10},
+ {id:'jobSpeed',name:'업무 효율',description:'랭크마다 외주 소요시간 5% 단축',max:5},
+ {id:'jobSlots',name:'외주 관리',description:'랭크마다 동시 업무 +1건',max:2},
  {id:'capacity',name:'보유 한도',description:'보유 가능 매물 +2건',max:24},
  {id:'residential',name:'주거용 거래',description:'빌라·아파트 거래 자격',max:1,types:['빌라','아파트']},
  {id:'commercial',name:'상업용 거래',description:'상가·상가 건물 거래 자격',max:1,types:['상가','상가 건물']},
@@ -15,7 +18,7 @@ export const SKILLS=[
  {id:'bank',name:'금융',description:'은행 대출 및 부채 분석',max:0}
 ];
 export const skillRank=(s,id)=>Math.max(0,Math.min(SKILLS.find(x=>x.id===id)?.max??0,Number.isSafeInteger(s?.skills?.[id])?s.skills[id]:0));
-export const personalLevel=s=>1+Math.floor(Math.max(0,Number.isFinite(s?.transactions)?s.transactions:0)/2);
+export const personalLevel=s=>1+Math.floor(Math.max(0,Number.isFinite(s?.transactions)?s.transactions:0)/2+Math.max(0,Number.isFinite(s?.jobsCompleted)?s.jobsCompleted:0)/5);
 export const skillPoints=s=>Math.max(0,personalLevel(s)-1-SKILLS.reduce((n,k)=>n+skillRank(s,k.id),0));
 export const ownedLimit=s=>Math.min(50,3+2*skillRank(s,'capacity'));
 export function canBuyType(s,type){return ['원룸','소규모 토지'].includes(type)||SKILLS.some(k=>k.types?.includes(type)&&skillRank(s,k.id)>0)}

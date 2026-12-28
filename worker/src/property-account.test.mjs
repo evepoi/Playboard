@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {accountState,propertyAction,sharedMarket} from './property-account.mjs';
+import {starterJobs} from './property-jobs.mjs';
 import {MARKET_MS,RENT_MS,propertyMarket,freshEstate,purchaseCost,saleNet,upgradeQuote,gradeFor} from './property-market.mjs';
-function database(){
+const TEST_CASH=30000000;
+function database(funded=true){
  const sql=new DatabaseSync(':memory:');
  sql.exec('CREATE TABLE playboard_saves(user_id TEXT PRIMARY KEY,payload TEXT); CREATE TABLE playboard_control(user_id TEXT PRIMARY KEY,holder TEXT,expires_at INTEGER);');
  sql.exec(readFileSync(new URL('../migrations/0090_property_market.sql',import.meta.url),'utf8'));
  const db={prepare(query){let args=[];return {bind(...values){args=values;return this},first(){return sql.prepare(query).get(...args)},all(){return {results:sql.prepare(query).all(...args)}},run(){return sql.prepare(query).run(...args)}}},async batch(stmts){sql.exec('BEGIN');try{for(const s of stmts)s.run();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};
- for(const id of ['seller','buyer','other'])sql.prepare('INSERT INTO playboard_control VALUES(?,?,?)').run(id,id+'-holder',Number.MAX_SAFE_INTEGER);
+ for(const id of ['seller','buyer','other']){sql.prepare('INSERT INTO playboard_control VALUES(?,?,?)').run(id,id+'-holder',Number.MAX_SAFE_INTEGER);if(funded)sql.prepare('INSERT INTO property_accounts VALUES(?,?,0)').run(id,JSON.stringify({...freshEstate(),cash:TEST_CASH}));}
  return {db,sql};
 }
 const at=MARKET_MS*100000;
@@ -21,7 +23,7 @@ async function listing(db){
  return {p,sale:result.state.owned[0].sale};
 }
 test('legacy property game migrates exactly once, never resets transport save',async()=>{
- const {db,sql}=database(),legacy=freshEstate();legacy.cash=12345678;
+ const {db,sql}=database(false),legacy=freshEstate();legacy.cash=12345678;
  sql.prepare('INSERT INTO playboard_saves VALUES(?,?)').run('seller',JSON.stringify({logistics:{balance:765},propertyGame:legacy}));
  assert.equal((await accountState(db,'seller',at)).state.cash,12345678);
  sql.prepare('UPDATE playboard_saves SET payload=? WHERE user_id=?').run(JSON.stringify({logistics:{balance:100},propertyGame:freshEstate()}),'seller');
@@ -36,7 +38,7 @@ test('listed building visible anonymously, one buyer only and seller paid once o
  assert.equal((await propertyAction(db,'seller','seller-holder','buy',sale.id,null,at+2)).ok,false);
  const outcomes=await Promise.all([propertyAction(db,'buyer','buyer-holder','buy',sale.id,null,at+3),propertyAction(db,'other','other-holder','buy',sale.id,null,at+3)]);
  assert.equal(outcomes.filter(x=>x.ok).length,1);
- assert.equal(outcomes.find(x=>x.ok).state.cash,freshEstate().cash-purchaseCost(entry));
+ assert.equal(outcomes.find(x=>x.ok).state.cash,TEST_CASH-purchaseCost(entry));
  assert.equal((await sharedMarket(db,at+4)).listings.some(x=>x.id===sale.id),false);
  const settled=await accountState(db,'seller',at+4);assert.equal(settled.state.owned.length,0);assert.equal(settled.state.cash,before+saleNet(p.appraisal));
  assert.equal((await accountState(db,'seller',at+5)).state.cash,settled.state.cash);
@@ -58,7 +60,7 @@ test('bad device lease cannot debit a buyer or change a listing',async()=>{
  const {db}=database(),{sale}=await listing(db);
  const result=await propertyAction(db,'buyer','invalid','buy',sale.id,null,at+1);
  assert.equal(result.ok,false);
- assert.equal((await accountState(db,'buyer',at+1)).state.cash,freshEstate().cash);
+ assert.equal((await accountState(db,'buyer',at+1)).state.cash,TEST_CASH);
  assert.ok((await sharedMarket(db,at+1)).listings.some(x=>x.id===sale.id));
 });
 
@@ -95,4 +97,16 @@ test('server enforces property type skill before purchase and spends earned poin
  const learned=await propertyAction(db,'seller','seller-holder','learn','residential',null,at);assert.ok(learned.ok);
  assert.equal(learned.state.skills.residential,1);
  assert.equal((await propertyAction(db,'seller','seller-holder','learn','capacity',null,at)).ok,false);
+});
+
+test('new account begins with zero, server work completion pays once offline and cannot exceed slots',async()=>{
+ const {db}=database(false),initial=await accountState(db,'seller',at);assert.equal(initial.state.cash,0);
+ const jobs=starterJobs(at).jobs;
+ const accepted=await propertyAction(db,'seller','seller-holder','job',jobs[0].id,null,at);assert.ok(accepted.ok);assert.equal(accepted.state.cash,0);
+ assert.equal((await propertyAction(db,'seller','seller-holder','job',jobs[1].id,null,at)).ok,false);
+ const j=accepted.state.jobsActive[0],done=await accountState(db,'seller',j.end);
+ assert.equal(done.state.cash,j.pay);assert.equal(done.state.jobsCompleted,1);
+ assert.equal((await accountState(db,'seller',j.end+1)).state.cash,j.pay);
+ assert.equal((await propertyAction(db,'seller','seller-holder','job',jobs[0].id,null,j.end)).ok,false);
+ assert.equal((await accountState(db,'buyer',at)).state.cash,0);
 });

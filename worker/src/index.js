@@ -1,6 +1,7 @@
 import {TIME_MODEL,CUTOVER} from './time-model.mjs';
 import {propertyOnlySave} from './property-only-save.mjs';
 import {sharedMarket,accountState,propertyAction} from './property-account.mjs';
+import {starterJobs} from './property-jobs.mjs';
 const CLIENT_ID = "180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com";
 const ORIGIN = "https://evepoi.github.io";
 const decode = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")), c=>c.charCodeAt(0));
@@ -30,6 +31,7 @@ export default {
   const headers={"Cache-Control":"no-store","Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Headers":"Content-Type, Authorization, X-Playboard-Device","Access-Control-Allow-Methods":"GET, POST, PUT, OPTIONS","Vary":"Origin"};
   const json=(body,status=200)=>Response.json(body,{status,headers});
   if(method==="OPTIONS") return new Response(null,{status:204,headers});
+  if(method==="GET" && path==="/api/property/jobs")return json(starterJobs(Date.now()));
   if(method==="GET" && path==="/api/properties"){try{return json(await sharedMarket(env.DB,Date.now()))}catch{return json({error:"market_unavailable"},503)}}
   if(method==="GET" && path==="/api/time") return json({serverTime:Date.now()});
   if(method==="GET" && (path==="/" || path==="/api/health")){

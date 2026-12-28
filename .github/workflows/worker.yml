@@ -41,7 +41,8 @@ jobs:
             if curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/properties | jq -e '(.serverTime|type == "number") and (.cycle|type == "number") and (.nextAt > .serverTime) and (.listings|length >= 3) and all(.listings[]; .asking > 0 and .appraisal > 0 and .npcAt > 0)' >/dev/null; then
               test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' https://playboard-api.evepoi.workers.dev/api/property/state)" = 401
               if [ "$(curl --silent --show-error -o /dev/null -w '%{http_code}' https://playboard-api.evepoi.workers.dev/api/missions)" != 404 ]; then sleep 5; continue; fi
-              echo "Property market API verified"
+              curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/property/jobs | jq -e '(.jobs|length == 4) and all(.jobs[]; .pay > 0 and .minutes > 0)' >/dev/null || { sleep 5; continue; }
+              echo "Property market and jobs API verified"
               exit 0
             fi
             sleep 5

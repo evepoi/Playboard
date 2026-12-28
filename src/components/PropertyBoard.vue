@@ -1,6 +1,7 @@
 <script setup>
 import {computed,ref,onMounted,onUnmounted,watch} from 'vue'
 import {SKILLS,skillRank,personalLevel,skillPoints,ownedLimit,canBuyType,repairPrice} from '../../worker/src/property-skills.mjs'
+import {jobCycle,jobSlots,activeJobs,jobQuote,visibleJobs} from '../../worker/src/property-jobs.mjs'
 import {freshEstate,visibleListings,purchaseCost,sellAmount,rentPerPeriod,marketCycle,RENT_MS,MAX_PROPERTIES,saleWindow,saleNet,validSalePrice,gradeFor,upgradeQuote} from '../../worker/src/property-market.mjs'
 const props=defineProps({state:Object,now:Number,readOnly:Boolean,accountMode:Boolean,message:String})
 const emit=defineEmits(['action'])
@@ -10,8 +11,11 @@ const listings=computed(()=>visibleListings(estate.value,market.value,props.now)
 const playerLevel=computed(()=>personalLevel(estate.value)),points=computed(()=>skillPoints(estate.value)),capacity=computed(()=>ownedLimit(estate.value))
 const appraisalUnlocked=computed(()=>skillRank(estate.value,'appraisal')>0)
 const tradableOnly=ref(true)
-const tab=ref('owned'),panel=ref(null)
-function setTab(value){tab.value=value;if(panel.value)panel.value.scrollTop=0;if(value==='market')loadMarket()}
+const tab=ref('owned'),panel=ref(null),jobBoard=ref(null),jobLoading=ref(false),jobError=ref(false)
+const ongoing=computed(()=>activeJobs(estate.value)),jobOffers=computed(()=>visibleJobs(estate.value,jobBoard.value,props.now))
+function setTab(value){tab.value=value;if(panel.value)panel.value.scrollTop=0;if(value==='market')loadMarket();if(value==='jobs')loadJobs()}
+let selectedInitial=false
+watch(()=>props.state,s=>{if(!selectedInitial&&s){selectedInitial=true;if(s.cash===0&&!s.owned.length&&!s.transactions)setTab('jobs')}},{immediate:true})
 const sort=ref('price'),sorted=computed(()=>listings.value.filter(p=>!tradableOnly.value||canBuyType(estate.value,p.type)).sort((a,b)=>sort.value==='value'&&appraisalUnlocked.value?(sellAmount(b)-purchaseCost(b))-(sellAmount(a)-purchaseCost(a)):purchaseCost(a)-purchaseCost(b)))
 const money=n=>n.toLocaleString('ko-KR')+'원'
 const conditions=['수리 필요','보통','양호']
@@ -31,6 +35,17 @@ async function loadMarket(){
  }catch{error.value=true}
  finally{loading.value=false}
 }
+async function loadJobs(){
+ if(tab.value!=='jobs'||jobLoading.value)return
+ jobLoading.value=true
+ try{
+  const response=await fetch('https://playboard-api.evepoi.workers.dev/api/property/jobs',{cache:'no-store'})
+  if(!response.ok)throw Error('jobs')
+  const data=await response.json();if(!Array.isArray(data.jobs)||!Number.isInteger(data.cycle))throw Error('jobs')
+  jobBoard.value=data;jobError.value=false
+ }catch{jobError.value=true}
+ finally{jobLoading.value=false}
+}
 function act(action,p){
  if(props.readOnly)return
  if(action==='buy'&&!confirm(p.region+' '+p.type+' 매입\n총 비용 '+money(purchaseCost(p))+'\n매입할까요?'))return
@@ -47,15 +62,17 @@ function act(action,p){
 }
 function progress(p){return Math.max(0,Math.min(100,(1-(p.renovationEnd-props.now)/((p.work?.minutes??p.renovationMinutes)*60000))*100))}
 let timer
-onMounted(()=>{timer=setInterval(loadMarket,30000)})
+onMounted(()=>{timer=setInterval(()=>{loadMarket();loadJobs()},30000);if(tab.value==='jobs')loadJobs()})
 onUnmounted(()=>clearInterval(timer))
 watch(()=>marketCycle(props.now),loadMarket)
-watch(()=>props.message,loadMarket)
+watch(()=>props.message,()=>{loadMarket();loadJobs()})
+watch(()=>jobCycle(props.now),loadJobs)
 </script>
 <template>
 <section class="estate-wrap" aria-label="부동산">
  <div class="estate-funds"><span>부동산 투자자금</span><strong>{{money(estate.cash)}}</strong></div>
  <nav class="estate-tabs" aria-label="부동산 메뉴">
+  <button :class="{chosen:tab==='jobs'}" :aria-pressed="tab==='jobs'" @click="setTab('jobs')">외주 업무</button>
   <button :class="{chosen:tab==='owned'}" :aria-pressed="tab==='owned'" @click="setTab('owned')">보유 부동산 · {{estate.owned.length}}</button>
   <button :class="{chosen:tab==='market'}" :aria-pressed="tab==='market'" @click="setTab('market')">서버 매물</button>
   <button :class="{chosen:tab==='skills'}" :aria-pressed="tab==='skills'" @click="setTab('skills')">성장 · {{points}}P</button>
@@ -96,9 +113,18 @@ watch(()=>props.message,loadMarket)
   <div class="estate-actions"><span>임대 {{money(rentPerPeriod(p))}} / 30분</span><button :disabled="readOnly||estate.cash<purchaseCost(p)||estate.owned.length>=capacity||!canBuyType(estate,p.type)||ownListing(p)||(p.source==='player'&&!accountMode)" @click="act('buy',p)">{{ownListing(p)?'내 매물':!canBuyType(estate,p.type)?'자격 필요':p.source==='player'&&!accountMode?'로그인 필요':'매입'}}</button></div>
  </article>
  <p class="estate-empty">매입 1% · 매각 5% 비용 포함 / 게임 내 가상 매물</p>
+ </template><template v-else-if="tab==='jobs'">
+  <div class="estate-title"><strong>{{estate.transactions>0?'부동산 외주':'부동산 실무 보조'}}</strong><span>작업 {{ongoing.length}} / {{jobSlots(estate)}}</span></div>
+  <div class="estate-row"><span>완료 {{estate.jobsCompleted??0}}건</span><span>누적 보수 {{money(estate.jobEarnings??0)}}</span></div>
+  <div v-if="estate.lastJob" class="estate-message">최근 업무 완료 · {{estate.lastJob.name}} +{{money(estate.lastJob.pay)}}</div>
+  <article v-for="j in ongoing" :key="j.id" class="estate-card"><div class="estate-row"><strong>{{j.name}}</strong><span>{{money(j.pay)}}</span></div><div class="estate-job">{{countdown(j.end-now)}} 남음</div><div class="estate-progress"><i :style="{width:Math.max(0,Math.min(100,(now-j.start)/(j.end-j.start)*100))+'%'}"></i></div></article>
+  <div class="estate-title"><strong>서버 외주 업무</strong><span v-if="jobBoard">신규 업무 {{countdown(jobBoard.nextAt-now)}}</span></div>
+  <p v-if="jobError" class="estate-empty">업무 서버 연결 재시도 중</p><p v-else-if="!jobOffers.length" class="estate-empty">{{jobLoading?'업무 불러오는 중':'새로운 업무를 기다리는 중'}}</p>
+  <article v-for="j in jobOffers" :key="j.id" class="estate-card"><div class="estate-row"><strong>{{j.name}}</strong><span>{{countdown(jobQuote(estate,j).minutes*60000)}}</span></div><div class="estate-job">{{j.description}}</div><div class="estate-actions"><strong class="positive">{{money(jobQuote(estate,j).pay)}}</strong><button :disabled="readOnly||ongoing.length>=jobSlots(estate)" @click="emit('action','job',j.id)">수락</button></div></article>
+  <p class="estate-empty">접속하지 않아도 진행 · 완료 시 보수 및 경험 획득</p>
  </template><template v-else>
   <div class="estate-title"><strong>개인 성장 Lv.{{playerLevel}}</strong><span>사용 가능 {{points}}P</span></div>
-  <p class="estate-empty">매입·매각 완료 2건마다 1포인트 · 자유 선택</p>
+  <p class="estate-empty">매입·매각 2건 또는 외주 5건마다 1포인트</p>
   <article v-for="skill in SKILLS" :key="skill.id" class="estate-card">
    <div class="estate-row"><strong>{{skill.name}}</strong><span v-if="skill.max">{{skillRank(estate,skill.id)}} / {{skill.max}}</span><span v-else>준비 중</span></div>
    <div class="estate-actions"><span>{{skill.description}}</span><button v-if="skill.max" :disabled="readOnly||points<1||skillRank(estate,skill.id)>=skill.max" @click="emit('action','learn',skill.id)">{{skillRank(estate,skill.id)>=skill.max?'완료':skillRank(estate,skill.id)>0?'강화 1P':'습득 1P'}}</button></div>
@@ -110,4 +136,5 @@ watch(()=>props.message,loadMarket)
 .estate-wrap{display:flex;flex-direction:column;min-height:0;flex:1;overflow:auto;scrollbar-width:none;gap:6px;color:#aab8ca;font-size:12px;padding-bottom:8px}.estate-wrap::-webkit-scrollbar{display:none}
 .estate-funds,.estate-title,.estate-row,.estate-stats,.estate-actions{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}.estate-funds{border-bottom:1px solid #36465a;padding:3px 0 8px}.estate-funds strong{color:#f2e3c2;font-size:20px}.estate-stats{font-size:11px}.estate-title{margin:5px 0 1px}.estate-title strong{color:#e8edf5;font-size:14px}.estate-card{padding:9px;background:#192332;border-radius:6px;display:flex;flex-direction:column;gap:5px;flex-shrink:0}.estate-row strong{color:#e8edf5}.estate-row .estate-price{color:#f2e3c2}.estate-job{font-size:11px;color:#aab8ca;margin:3px 0}.estate-progress{height:5px;background:#344358;border-radius:5px;overflow:hidden;margin-top:5px}.estate-progress i{display:block;height:100%;background:#d9bd83}.estate-actions button,.estate-controls button{padding:7px 10px;border:0;border-radius:4px;background:#d9bd83;color:#18202b;font-size:12px;cursor:pointer;white-space:nowrap}.estate-actions button:disabled,.estate-controls button:disabled{background:#293345;color:#8492a5;cursor:default}.estate-actions button{margin-left:auto}.estate-controls{display:flex;gap:5px}.estate-controls button{background:#293345;color:#aab8ca}.estate-controls .chosen{background:#d9bd83;color:#18202b}.estate-empty{margin:5px;text-align:center;color:#aab8ca;font-size:12px}.estate-message{background:#25453b;color:#a7dfb7;padding:7px;border-radius:5px}.positive{color:#83c9a2}.negative{color:#e2a0a0}
 .estate-wrap{overflow:hidden}.estate-funds,.estate-tabs,.estate-message{flex-shrink:0}.estate-tabs{display:flex;gap:6px}.estate-tabs button{flex:1;min-height:38px;border:1px solid #36465a;border-radius:5px;background:#192332;color:#aab8ca;font:600 13px system-ui;cursor:pointer}.estate-tabs button.chosen{border-color:#d9bd83;background:#d9bd83;color:#18202b}.estate-panel{display:flex;flex-direction:column;flex:1;min-height:0;gap:6px;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}.estate-panel::-webkit-scrollbar{display:none}
+@media(max-width:420px){.estate-tabs{gap:4px}.estate-tabs button{font-size:11px;padding:4px 2px;min-width:0;white-space:nowrap}}
 </style>
