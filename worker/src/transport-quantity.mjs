@@ -34,19 +34,20 @@ export function npcTakenTons(offer,now){
  return Math.min(remainingTons(offer),count*offer.npcLoadTons);
 }
 export function availableTons(offer,now){return remainingTons(offer)-npcTakenTons(offer,now)}
-export function nextLoadTons(offer,now){return Math.min(MAX_LOAD_TONS,availableTons(offer,now))}
-export function tripGross(mission,now){
- const load=Number.isSafeInteger(mission.loadTons)?Math.max(0,Math.min(MAX_LOAD_TONS,mission.loadTons)):nextLoadTons(mission,now);
+function validCapacity(tons){return Number.isSafeInteger(tons)&&tons>=MAX_LOAD_TONS&&tons<=30?tons:MAX_LOAD_TONS}
+export function nextLoadTons(offer,now,capacity=MAX_LOAD_TONS){return Math.min(validCapacity(capacity),availableTons(offer,now))}
+export function tripGross(mission,now,capacity=MAX_LOAD_TONS){
+ const load=Number.isSafeInteger(mission.loadTons)?Math.max(0,Math.min(validCapacity(mission.vehicleCapacityTons),mission.loadTons)):nextLoadTons(mission,now,capacity);
  return mission.total*load/MAX_LOAD_TONS;
 }
-export function claimLoad(logistics,index,start){
+export function claimLoad(logistics,index,start,vehicle=null){
  const offer=logistics.offers[index];
  if(!offer)return null;
- const left=remainingTons(offer),load=nextLoadTons(offer,start);
+ const capacity=validCapacity(vehicle?.tons),left=remainingTons(offer),load=nextLoadTons(offer,start,capacity);
  if(load<=0){logistics.offers.splice(index,1);return null}
  const {remainingTons:unused,expires,npcStartAt,npcIntervalSeconds,npcLoadTons,...trip}=offer;
  // Every dispatch has a unique ID, while the offer retains its own ID.
- const dispatched={...trip,id:++logistics.seq,offerId:offer.id,quantityTons:offerTons(offer),loadTons:load,start,end:start+offer.minutes*MINUTE};
+ const dispatched={...trip,id:++logistics.seq,offerId:offer.id,quantityTons:offerTons(offer),loadTons:load,...(vehicle?{vehicleId:vehicle.id,vehicleCapacityTons:capacity}:{}),start,end:start+offer.minutes*MINUTE};
  offer.quantityTons=offerTons(offer);
  offer.remainingTons=left-load;
  if(availableTons(offer,start)===0)logistics.offers.splice(index,1);

@@ -1,6 +1,13 @@
+import {claimLoad} from '../../worker/src/transport-quantity.mjs';
 // Prototype: start with one outsourcing vehicle, each dispatch uses one vehicle.
 export const MAX_FLEET=100;
 export const FIRST_LOAD_TONS=10;
+export const VEHICLE_MODELS=Object.freeze([
+ {id:'platform10',name:'기본 플랫폼',tons:10,level:2,multiplier:1},
+ {id:'platform20',name:'확장 플랫폼',tons:20,level:3,multiplier:3},
+ {id:'platform30',name:'대형 플랫폼',tons:30,level:5,multiplier:6}
+]);
+export const vehicleModel=(id)=>VEHICLE_MODELS.find(m=>m.id===id);
 export const levelThreshold=(level)=>5*(level-1)*level;
 export function personalLevelFor(tons){
  const n=Number.isFinite(tons)?Math.max(0,tons):0;
@@ -9,24 +16,47 @@ export function personalLevelFor(tons){
  return level;
 }
 export function vehicleCountFor(l){
+ if(Array.isArray(l?.fleet)&&l.fleet.length)return Math.min(MAX_FLEET,l.fleet.length);
  return Number.isSafeInteger(l?.vehicleCount)?Math.max(1,Math.min(MAX_FLEET,l.vehicleCount)):1;
 }
 export function initializeGrowth(l){
  let changed=false;
- if(!Number.isSafeInteger(l.vehicleCount)||l.vehicleCount<1||l.vehicleCount>MAX_FLEET){l.vehicleCount=vehicleCountFor(l);changed=true}
+ if(!Array.isArray(l.fleet)||!l.fleet.length){l.fleet=Array.from({length:vehicleCountFor(l)},(_,i)=>({id:i+1,modelId:'platform10'}));changed=true}
+ if(l.vehicleCount!==l.fleet.length){l.vehicleCount=l.fleet.length;changed=true}
  if(!Number.isSafeInteger(l.completedTons)||l.completedTons<0){l.completedTons=0;changed=true}
  return changed;
 }
-export function vehicleCostFor(l){return 10000*vehicleCountFor(l)**2}
-export function canBuyVehicle(l){
+export function vehicleCostFor(l,modelId='platform10'){
+ return 10000*vehicleCountFor(l)**2*(vehicleModel(modelId)?.multiplier??1);
+}
+export function requiredVehicleLevel(l,modelId='platform10'){return Math.max(vehicleCountFor(l)+1,vehicleModel(modelId)?.level??MAX_FLEET+1)}
+export function canBuyVehicle(l,modelId='platform10'){
  const n=vehicleCountFor(l);
- return !!l&&n<MAX_FLEET&&n<personalLevelFor(l.completedTons)&&Number.isFinite(l.balance)&&l.balance>=vehicleCostFor(l);
+ return !!l&&!!vehicleModel(modelId)&&n<MAX_FLEET&&personalLevelFor(l.completedTons)>=requiredVehicleLevel(l,modelId)&&Number.isFinite(l.balance)&&l.balance>=vehicleCostFor(l,modelId);
 }
-export function buyVehicle(l){
- if(!canBuyVehicle(l))return false;
- l.balance-=vehicleCostFor(l);l.vehicleCount=vehicleCountFor(l)+1;return true;
+export function buyVehicle(l,modelId='platform10'){
+ if(!canBuyVehicle(l,modelId))return false;
+ initializeGrowth(l);
+ l.balance-=vehicleCostFor(l,modelId);
+ const id=Math.max(0,...l.fleet.map(v=>v.id))+1;
+ l.fleet.push({id,modelId});l.vehicleCount=l.fleet.length;return true;
 }
-export function freeVehicles(l){return Math.max(0,vehicleCountFor(l)-(l?.active?.length??0))}
+export function vehiclesFor(l){
+ const fleet=Array.isArray(l?.fleet)&&l.fleet.length?l.fleet:Array.from({length:vehicleCountFor(l)},(_,i)=>({id:i+1,modelId:'platform10'}));
+ return fleet.map(v=>({...v,...{tons:vehicleModel(v.modelId)?.tons??FIRST_LOAD_TONS,name:vehicleModel(v.modelId)?.name??'기본 플랫폼'}}));
+}
+export function availableVehicles(l){
+ const fleet=vehiclesFor(l),active=l?.active??[],ids=new Set(fleet.map(v=>v.id));
+ const busy=new Set(active.filter(m=>ids.has(m.vehicleId)).map(m=>m.vehicleId));
+ const legacy=active.length-busy.size;
+ return fleet.filter(v=>!busy.has(v.id)).sort((a,b)=>b.tons-a.tons||a.id-b.id).slice(Math.max(0,legacy));
+}
+export function freeVehicles(l){return availableVehicles(l).length}
+export function dispatchVehicle(l,index,at,id){
+ if(!l)return null;
+ const vehicle=availableVehicles(l).find(v=>v.id===id);
+ return vehicle?claimLoad(l,index,at,vehicle):null;
+}
 export function settleCompleted(l,at,reward,maximumEarned){
  const done=l.active.filter(m=>m.end<=at);
  if(!done.length)return false;

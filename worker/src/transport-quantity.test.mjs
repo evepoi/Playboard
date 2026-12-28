@@ -72,3 +72,10 @@ test('old deadline is ignored; only zero remaining ends an offer',()=>{
  assert.equal(npcTakenTons(m,NPC_CUTOVER+600000),250);
  assert.equal(availableTons(m,NPC_CUTOVER+120000),170);assert.equal(availableTons(m,NPC_CUTOVER+600000),0);assert.equal(l.balance,1234);assert.equal(l.active.length,0);
 });
+
+test('larger platform dispatch uses capacity, actual remaining amount and proportional reward',()=>{
+ const l=create(25),a=claimLoad(l,0,0,{id:2,tons:20});
+ assert.equal(a.loadTons,20);assert.equal(a.vehicleId,2);assert.equal(tripGross(a),200000);
+ const b=claimLoad(l,0,0,{id:3,tons:30});assert.equal(b.loadTons,5);assert.equal(tripGross(b),50000);
+ assert.equal(l.offers.length,0);
+});

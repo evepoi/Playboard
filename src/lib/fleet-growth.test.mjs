@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initializeGrowth,vehicleCountFor,personalLevelFor,vehicleCostFor,buyVehicle,freeVehicles,settleCompleted} from './fleet-growth.mjs';
+import {initializeGrowth,vehicleCountFor,personalLevelFor,vehicleCostFor,buyVehicle,freeVehicles,settleCompleted,availableVehicles,dispatchVehicle,vehiclesFor} from './fleet-growth.mjs';
 test('new and legacy games initialize to one vehicle, retaining old money and dispatched missions',()=>{
  const legacy={balance:35000,level:15,active:[{id:1},{id:2}],rewardRate:40};
  assert.ok(initializeGrowth(legacy));assert.equal(legacy.vehicleCount,1);assert.equal(legacy.completedTons,0);
@@ -27,4 +27,26 @@ test('settle completed trip once with actual load; no credit for in-progress or 
  assert.equal(l.completedTons,5);assert.equal(l.balance,1000);
  assert.equal(settleCompleted(l,20,()=>1000,100000),true);assert.equal(l.completedTons,15);
  assert.equal(personalLevelFor(l.completedTons),2);
+});
+
+test('tier purchase unlocks larger platform; no purchase for insufficient level',()=>{
+ const l={balance:1000000,vehicleCount:1,completedTons:10,active:[]};initializeGrowth(l);
+ assert.equal(buyVehicle(l,'platform20'),false);
+ l.completedTons=30;
+ assert.equal(buyVehicle(l,'platform20'),true);
+ assert.equal(l.balance,970000);assert.equal(vehiclesFor(l)[1].tons,20);
+ assert.equal(buyVehicle(l,'platform30'),false);
+});
+test('legacy fleet migrates all bought vehicles and preserves active reservations',()=>{
+ const l={balance:10,vehicleCount:3,active:[{id:1},{id:2}],completedTons:100};initializeGrowth(l);
+ assert.equal(vehiclesFor(l).length,3);assert.equal(freeVehicles(l),1);
+ assert.equal(l.balance,10);assert.equal(l.active.length,2);
+});
+test('dispatch assigns distinct available vehicles and reserves capacity',()=>{
+ const l={balance:1000000,completedTons:100,vehicleCount:1,active:[],seq:1,offers:[{id:1,quantityTons:105,remainingTons:105,minutes:30,total:10000}]};initializeGrowth(l);buyVehicle(l,'platform20');
+ const larger=availableVehicles(l)[0];assert.equal(larger.tons,20);
+ const a=dispatchVehicle(l,0,100,larger.id);assert.equal(a.loadTons,20);
+ assert.equal(dispatchVehicle(l,0,100,larger.id),null);
+ const b=dispatchVehicle(l,0,100,availableVehicles(l)[0].id);assert.equal(b.loadTons,10);
+ assert.equal(freeVehicles(l),0);assert.equal(l.offers[0].remainingTons,75);
 });
