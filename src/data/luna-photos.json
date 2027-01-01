@@ -8,5 +8,15 @@
     "image": "npc/park-min-young-hline.webp",
     "capturedAt": "2027-01-01T23:33:00+09:00",
     "fictional": true
+  },
+  {
+    "id": "minyoung-fashion-2027-01-02",
+    "npcId": "park-min-young",
+    "projectId": null,
+    "kind": "profile",
+    "title": "민영의 라이트블루 오피스룩",
+    "image": "npc/album/minyoung-fashion-2027-01-02.webp",
+    "capturedAt": "2027-01-02T04:35:10+09:00",
+    "fictional": true
   }
 ]
