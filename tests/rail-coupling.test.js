@@ -49,3 +49,26 @@ test('random traffic uses single and double for checked formations and never dou
  }}
  assert.ok(single&&double)
 })
+test('checked different formations can couple; unchecked partners never join and direction order stays intact',()=>{
+ const make=(id,speed,enabled,count)=>({id,name:id,speedKmh:speed,couplingEnabled:enabled,forward:Array.from({length:count},(_,i)=>row(id+'F'+i,'middle')),reverse:Array.from({length:count},(_,i)=>row(id+'R'+i,'middle'))})
+ const fleet=[make('A',300,true,3),make('B',160,true,4),make('C',80,false,5)]
+ let seed=83;const rng=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
+ const e=createRandomTraffic(fleet,{width:820,zoom:2,metersPerPixel:.4,random:rng})
+ let mixedLeft=false,mixedRight=false,same=false,single=false
+ for(let i=0;i<24000;i++){e.step(.05);for(const train of e.trains){
+  if(!train.coupled){single=true;assert.equal(train.partnerId,null);continue}
+  assert.notEqual(train.formationId,'C');assert.notEqual(train.partnerId,'C')
+  const a=fleet.find(f=>f.id===train.formationId),b=fleet.find(f=>f.id===train.partnerId)
+  const side=train.direction==='left'?'forward':'reverse',left=train.direction==='left'?a:b,right=train.direction==='left'?b:a
+  assert.deepEqual(train.vehicles.map(v=>v.name),[...left[side],...right[side]].map(v=>v.name))
+  assert.equal(train.vehicles[left[side].length-1].lampOffEnd,'right')
+  assert.equal(train.vehicles[left[side].length].lampOffEnd,'left')
+  assert.equal(train.vehicles.filter(v=>v.lampOffEnd).length,2)
+  assert.equal(train.speedKmh,Math.min(a.speedKmh,b.speedKmh))
+  if(a.id===b.id)same=true
+  else if(train.direction==='left')mixedLeft=true
+  else mixedRight=true
+ }}
+ assert.ok(single&&same&&mixedLeft&&mixedRight)
+ assert.ok(fleet.every(f=>[...f.forward,...f.reverse].every(v=>!v.lampOffEnd)))
+})

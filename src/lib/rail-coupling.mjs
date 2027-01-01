@@ -1,11 +1,11 @@
-// A saved fixed consist remains immutable. Double only its original spatial
-// order, independently for each direction; suppress only the two facing cabs.
+// Saved fixed consists remain immutable. Join original spatial orders and
+// suppress only the two facing cabs. Default partner is the same consist.
 export function canCouple(rows){
  return Array.isArray(rows)&&rows.length>0&&rows.reduce((n,r)=>n+r.count,0)>=2
 }
-export function coupledVehicles(rows){
- if(!canCouple(rows))return rows
- const a=rows.map(r=>({...r})),b=rows.map(r=>({...r}))
+export function coupledVehicles(rows,partner=rows){
+ if(!canCouple(rows)||!canCouple(partner))return rows
+ const a=rows.map(r=>({...r})),b=partner.map(r=>({...r}))
  const last=a.pop(),first=b.shift()
  if(last.count>1)a.push({...last,count:last.count-1})
  a.push({...last,count:1,lampOffEnd:'right'})

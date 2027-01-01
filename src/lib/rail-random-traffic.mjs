@@ -28,8 +28,16 @@ export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math
   const formation=choose(lane)
   if(!formation){lane.nextAt=time+5;return null}
   const original=formation[side(lane.direction)],coupled=formation.couplingEnabled===true&&canCouple(original)&&random()<.45
-  const vehicles=coupled?coupledVehicles(original):original,length=vehicles.reduce((sum,row)=>sum+row.crop.w*zoom*row.count,0)
-  const t={id:++serial,formationId:formation.id,name:formation.name+(coupled?' · 중련':''),coupled,direction:lane.direction,kind,vehicles,speedKmh:validRunSpeed(formation.speedKmh)?formation.speedKmh:DEFAULT_RUN_SPEED_KMH,width:length,x:0,phase:kind==='stop'?'entering':'passing',elapsed:0,distance:0}
+  // Checked consists are eligible as either unit. The edit preview has only
+  // its own draft in the fleet, so its partner is always itself.
+  const partners=coupled?fleet.filter(f=>f.couplingEnabled===true&&canCouple(f[side(lane.direction)])):[]
+  const partner=partners.length>1?partners[Math.min(partners.length-1,Math.floor(random()*partners.length))]:formation
+  const partnerRows=partner[side(lane.direction)]
+  const vehicles=coupled?(lane.direction==='left'?coupledVehicles(original,partnerRows):coupledVehicles(partnerRows,original)):original
+  const length=vehicles.reduce((sum,row)=>sum+row.crop.w*zoom*row.count,0)
+  const limit=f=>validRunSpeed(f.speedKmh)?f.speedKmh:DEFAULT_RUN_SPEED_KMH
+  const name=coupled?(partner.id===formation.id?formation.name:formation.name+' + '+partner.name)+' · 중련':formation.name
+  const t={id:++serial,formationId:formation.id,partnerId:coupled?partner.id:null,name,coupled,direction:lane.direction,kind,vehicles,speedKmh:coupled?Math.min(limit(formation),limit(partner)):limit(formation),width:length,x:0,phase:kind==='stop'?'entering':'passing',elapsed:0,distance:0}
   t.x=startX(t);lane[kind]=t;version++;return t
  }
  function phase(t,next){t.phase=next;t.elapsed=0;version++}
