@@ -88,7 +88,9 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       </div>
      </section>
      <div v-if="!projectEntries.length" class="project-empty"><p>등록된 프로젝트가 없습니다.</p></div>
-     <LunaProjectCard v-for="project in projectEntries" :key="project.id" :project="project" :now="now" />
+     <div v-else class="luna-project-grid">
+      <LunaProjectCard v-for="project in projectEntries" :key="project.id" :project="project" :now="now" />
+     </div>
     </template>
     <div v-else-if="currentMenu==='rail-editor'" class="project-empty"><p>차량 그래픽 및 편성 자료 에디터 준비 중</p></div>
     <div v-else class="project-empty"><p>준비 중</p></div>
@@ -173,4 +175,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
  .luna-dialogue{max-width:none;box-sizing:border-box}
  .project-empty{padding:44px 0}
 }
+.luna-project-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;align-items:start}
+.luna-project-grid > *{min-width:0;box-sizing:border-box}
+@media(min-width:1024px) and (hover:hover) and (pointer:fine){.luna-project-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}}
 </style>
