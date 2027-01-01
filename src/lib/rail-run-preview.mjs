@@ -97,3 +97,32 @@ export function stationSidingPaths(width,backMain,frontMain,backStop,frontStop){
  const path=(main,stop)=>`M ${a} ${main} C ${a+delta} ${main} ${b-delta} ${stop} ${b} ${stop} H ${c} C ${c+delta} ${stop} ${d-delta} ${main} ${d} ${main}`
  return [path(backMain,backStop),path(frontMain,frontStop)]
 }
+
+// Independent train choices for all four station positions.
+export function chooseStationTrip(fleet,random=Math.random){
+ const used=[]
+ const pick=side=>{
+  const eligible=fleet.filter(f=>Array.isArray(f[side])&&f[side].length)
+  const distinct=eligible.filter(f=>!used.includes(f.id)),options=distinct.length?distinct:eligible
+  if(!options.length)return null
+  const choice=options[Math.min(options.length-1,Math.floor(random()*options.length))]
+  used.push(choice.id);return choice
+ }
+ return {leftStop:pick('forward'),rightStop:pick('reverse'),forward:pick('forward'),reverse:pick('reverse')}
+}
+// A small arrival stagger gives each platform its own movement. Through trains
+// travel at their configured constant speed and clear before either departure.
+export function dualStationTiming({width,metersPerPixel=PREVIEW_METERS_PER_PIXEL,leftStopWidth,rightStopWidth,forwardPassWidth,reversePassWidth,leftStopSpeed,rightStopSpeed,forwardPassSpeed,reversePassSpeed}){
+ const left=leftStopWidth>0,right=rightStopWidth>0
+ const travel=(speed,length)=>length>0?passTravelSeconds(speed,width,length,metersPerPixel):0
+ const leftTravel=travel(leftStopSpeed,leftStopWidth),rightTravel=travel(rightStopSpeed,rightStopWidth)
+ const forwardDuration=travel(forwardPassSpeed,forwardPassWidth),reverseDuration=travel(reversePassSpeed,reversePassWidth)
+ const longest=Math.max(forwardDuration,reverseDuration),staggerArrival=left&&right ? .65 : 0
+ const leftDelay=2,rightDelay=2+staggerArrival
+ const duration=Math.max(Math.max(leftTravel,rightTravel)*3+3,(longest+staggerArrival+1)/.4)
+ const dwellStart=2+staggerArrival+duration*.30,dwellEnd=2+duration*.70
+ const center=(dwellStart+dwellEnd)/2,stagger=Math.min(.5,Math.max(0,(dwellEnd-dwellStart-longest)/4))
+ return {duration,leftDelay,rightDelay,dwellStart,dwellEnd,forwardDuration,reverseDuration,
+  forwardDelay:center-forwardDuration/2-stagger,
+  reverseDelay:center-reverseDuration/2+stagger}
+}
