@@ -7,8 +7,8 @@ import {TIME_MODEL} from '../../worker/src/time-model.mjs'
 import {learnSkill} from '../../worker/src/property-skills.mjs'
 import {acceptJob} from '../../worker/src/property-jobs.mjs'
 const KEY='playboard-world-v1'
-const props=defineProps({deviceClock:{type:Function,required:true},syncBusy:Boolean})
-const clockNow=()=>props.deviceClock()
+const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
+const clockNow=()=>props.standardClock()
 const now=ref(clockNow()),world=ref(null)
 const propertyMessage=ref('')
 const propertyState=computed(()=>world.value?.propertyGame)
@@ -56,7 +56,7 @@ onMounted(()=>{
 onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible)})
 </script>
 <template>
-<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row standard-row"><span>기기시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div></div></header><slot name="account"/><main><PropertyBoard :state="propertyState" :now="gameTime" :read-only="syncBusy" :message="propertyMessage" @action="propertyAction"/></main><footer><button :disabled="syncBusy" class="reset" @click="reset">부동산 초기화</button></footer></div>
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row standard-row"><span>{{clockMode==='server'?'표준시간 :':clockMode==='loading'?'시간 확인 중 :':'기기시간 :'}}</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div></div></header><slot name="account"/><main><PropertyBoard :state="propertyState" :now="gameTime" :read-only="syncBusy" :message="propertyMessage" @action="propertyAction"/></main><footer><button :disabled="syncBusy" class="reset" @click="reset">부동산 초기화</button></footer></div>
 </template>
 <style scoped>
 .board{position:fixed;inset:0;background:#101722;color:#e8edf5;display:flex;flex-direction:column;font:14px/1.45 system-ui,sans-serif}

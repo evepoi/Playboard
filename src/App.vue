@@ -3,8 +3,15 @@ import {ref,onMounted,onUnmounted,nextTick,computed,watch} from 'vue'
 import WorldPreview from './components/WorldPreview.vue'
 import {beginProtectedRequest,setPendingSave} from './lib/update-safety.mjs'
 import {decideLoginSync,saveDigest,validRemote} from './lib/login-sync.mjs'
-const deviceClock=()=>Date.now()
+import {createStandardClock} from './lib/standard-clock.mjs'
 const API='https://playboard-api.evepoi.workers.dev'
+const clock=window.__playboardStandardClock??=createStandardClock({fetchTime:async()=>{
+ const res=await fetch(API+'/api/time',{cache:'no-store',signal:AbortSignal.timeout(6000)})
+ if(!res.ok)throw Error('time unavailable')
+ return res.json()
+}})
+const clockMode=ref(clock.mode)
+const standardClock=()=>clock.now()
 const GOOGLE_CLIENT='180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com'
 const SESSION='playboard.sync.session.v1',OWNER='playboard.sync.owner.v1',BACKUP='playboard.sync.backup.v1'
 const metaKey=id=>'playboard.sync.meta.v1:'+id
@@ -58,7 +65,7 @@ async function synchronizeLogin(){
 async function signIn(response){
  if(busy.value)return
  busy.value=true;error.value='';notice.value='로그인 및 세이브 비교 중';const done=beginProtectedRequest()
- try{const data=await request('/api/auth/google',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({credential:response.credential})});setSession(data);await synchronizeLogin()}
+ try{await clock.sync();const data=await request('/api/auth/google',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({credential:response.credential})});setSession(data);await synchronizeLogin()}
  catch(e){if(e.status===409){try{conflict.value=await remoteSave();notice.value='서버 기록이 변경됨 · 선택 필요'}catch(err){fail(err)}}else fail(e)}
  finally{busy.value=false;done()}
 }
@@ -103,11 +110,11 @@ async function continueLocal(){
  try{if(token)await request('/api/auth/logout',{method:'POST'})}catch{}
  finally{conflict.value=null;clearSession();notice.value='기기 기록 유지';busy.value=false;done()}
 }
-onMounted(()=>{if(!token)loadGoogle();else notice.value='로그인 상태 · 기기에서 플레이'})
+onMounted(()=>{clock.sync().then(mode=>{if(alive)clockMode.value=mode});if(!token)loadGoogle();else notice.value='로그인 상태 · 기기에서 플레이'})
 onUnmounted(()=>{alive=false})
 </script>
 <template>
- <WorldPreview ref="view" :device-clock="deviceClock" :sync-busy="busy||!!conflict">
+ <WorldPreview ref="view" :standard-clock="standardClock" :clock-mode="clockMode" :sync-busy="busy||!!conflict||clockMode==='loading'">
   <template #account>
    <section class="sync-strip" aria-label="세이브 동기화">
     <div v-if="readySession" class="sync-row"><span>{{user.name}} · 기기 플레이</span><button :disabled="busy||!!conflict" @click="saveRemote()">서버 저장</button><button :disabled="busy||!!conflict" @click="saveRemote({logout:true})">로그아웃</button></div>
