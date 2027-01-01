@@ -1,5 +1,7 @@
 export const TRAIN_TYPES=[{id:'ultra',label:'초고속열차'},{id:'highspeed',label:'고속열차'},{id:'conventional',label:'일반열차'},{id:'metro',label:'지하철'},{id:'freight',label:'화물열차'}]
-export const trainTypeLabel=value=>TRAIN_TYPES.find(t=>t.id===value)?.label??''
+export const STOCK_TYPES=[{id:'locomotive',label:'기관차'},{id:'coach',label:'객차'},{id:'wagon',label:'화차'}]
+export const isRollingStockType=value=>STOCK_TYPES.some(t=>t.id===value)
+export const trainTypeLabel=value=>[...TRAIN_TYPES,...STOCK_TYPES].find(t=>t.id===value)?.label??''
 const norm=value=>String(value??'').toLowerCase().replace(/[^a-z0-9]/g,'')
 const stem=path=>norm(path.split('/').at(-1).replace(/\.png$/i,''))
 export function sameLiveryFolder(base,target){return !!base&&!!target&&base!==target&&base.slice(0,base.lastIndexOf('/'))===target.slice(0,target.lastIndexOf('/'))}

@@ -1,4 +1,4 @@
-const trainTypes=new Set(['ultra','highspeed','conventional','metro','freight'])
+const trainTypes=new Set(['ultra','highspeed','conventional','metro','freight','locomotive','coach','wagon'])
 const roles=new Set(['lead','middle','tail','engine','wagon'])
 const shortText=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=max&&!/[\x00-\x1f\x7f]/.test(v)?v.trim():null
 const integer=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max
@@ -9,6 +9,7 @@ export function normalizeRailFormation(input){
  if(input.couplingEnabled!==undefined&&typeof input.couplingEnabled!=='boolean')return null
  if(input.formationMode!==undefined&&input.formationMode!=='free'&&input.formationMode!=='fixed')return null
  if(input.trainType!==undefined&&!trainTypes.has(input.trainType))return null
+ if(['locomotive','coach','wagon'].includes(input.trainType)&&input.couplingEnabled===true)return null
  const baseLiveryName=input.baseLiveryName===undefined?undefined:shortText(input.baseLiveryName,80)
  if(baseLiveryName===null)return null
  const speed=input.speedKmh

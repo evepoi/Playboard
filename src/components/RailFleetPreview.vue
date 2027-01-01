@@ -5,14 +5,14 @@ import published from '../data/rail-formations.json'
 import RailRandomTraffic from './RailRandomTraffic.vue'
 import {trafficGroup} from '../lib/rail-random-traffic.mjs'
 import {cachedViewerFleet,rememberViewerFleet,clearViewerCache} from '../lib/rail-viewer-cache.mjs'
-import {resolveLiverySides} from '../lib/rail-livery.mjs'
+import {resolveLiverySides,isRollingStockType} from '../lib/rail-livery.mjs'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {DEFAULT_RUN_SPEED_KMH,validRunSpeed,mergeFleetRecords} from '../lib/rail-run-preview.mjs'
 const props=defineProps({signedIn:Boolean,viewerKey:String,cloudList:Function,savedVersion:{type:Number,default:0},active:{type:Boolean,default:true}})
 const resolver=createDtsResolver(catalog)
 const fleet=ref(cachedViewerFleet(props.viewerKey)),loading=ref(false),notice=ref('')
 const viewerStarted=ref(fleet.value.length>0)
-const unclassified=computed(()=>fleet.value.filter(f=>!trafficGroup(f)).length)
+const unclassified=computed(()=>fleet.value.filter(f=>!trafficGroup(f)&&!isRollingStockType(f.trainType)).length)
 let requestId=0
 async function resolveCar(vehicle,revision){
  try{return await resolver.resolve(vehicle,revision)}catch{return resolver.resolve(vehicle,revision,{latest:false})}
@@ -21,7 +21,7 @@ async function load(force=false){
  const request=++requestId,owner=props.viewerKey;loading.value=true;notice.value=''
  let staged=[]
  if(props.signedIn&&props.cloudList){try{const data=await props.cloudList(force);staged=Array.isArray(data.formations)?data.formations:[]}catch{if(request===requestId){notice.value=fleet.value.length?'목록 갱신 실패 · 기존 운행을 유지합니다.':'클라우드 편성을 불러오지 못해 발행된 자료만 표시합니다.';if(fleet.value.length){loading.value=false;return}}}}
- const records=mergeFleetRecords(published,staged),previous=new Map(fleet.value.map(f=>[f.id,f]));let failed=0
+ const records=mergeFleetRecords(published,staged).filter(record=>!isRollingStockType(record.formation.trainType)),previous=new Map(fleet.value.map(f=>[f.id,f]));let failed=0
  const resolved=await Promise.all(records.map(async record=>{
   const f=record.formation
   if(f.source.repository!==catalog.repository)return null

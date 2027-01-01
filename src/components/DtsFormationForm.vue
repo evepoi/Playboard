@@ -2,10 +2,11 @@
 import {computed,ref,watch} from 'vue'
 import DtsSprite from './DtsSprite.vue'
 import RailRandomTraffic from './RailRandomTraffic.vue'
-import {DEFAULT_RUN_SPEED_KMH,validRunSpeed} from '../lib/rail-run-preview.mjs'
+import {DEFAULT_RUN_SPEED_KMH,validRunSpeed,mergeFleetRecords} from '../lib/rail-run-preview.mjs'
 import catalog from '../data/dts-graphics.json'
+import published from '../data/rail-formations.json'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
-import {TRAIN_TYPES,sameLiveryFolder,matchLiveryFrames,liveryFits,resolveLiverySides} from '../lib/rail-livery.mjs'
+import {TRAIN_TYPES,STOCK_TYPES,isRollingStockType,trainTypeLabel,sameLiveryFolder,matchLiveryFrames,liveryFits,resolveLiverySides} from '../lib/rail-livery.mjs'
 import {parseSideSpriteSets,relatedGraphicScripts} from '../lib/dts-side-sprites.mjs'
 import {dtsRawUrl} from '../lib/dts-resolver.mjs'
 import {formationDraftKey,formationsForMode} from '../lib/dts-file-formations.mjs'
@@ -32,11 +33,13 @@ let uid=0
 const movingId=ref(null),dropAt=ref(null),formRoot=ref(null)
 const cloudBusy=ref(false),cloudNotice=ref(''),cloudRows=ref([]),cloudOpen=ref(false)
 const fileRows=computed(()=>formationsForMode(cloudRows.value,props.mode,props.sourcePath))
+const stockRows=computed(()=>mergeFleetRecords(published,cloudRows.value).filter(row=>isRollingStockType(row.formation.trainType)).map(row=>({formationId:row.id,formation:row.formation})))
+const stockOpen=ref(false)
 const drafts=new Map(),touched=ref(false)
 let fileSequence=0,cloudFetched=false,listPromise=null
 const hasDraft=()=>touched.value||!!name.value.trim()||!!formations.value[7].length||!!formations.value[3].length
 let rowPointer=null
-const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value,speedKmh.value,couplingEnabled.value,{formationMode:props.mode,trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value.map(l=>({...l,frames:Object.fromEntries(baseRows.value.filter(r=>Object.hasOwn(l.frames,r.spriteSet)).map(r=>[r.spriteSet,l.frames[r.spriteSet]]))}))}),null,2))
+const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value,speedKmh.value,couplingEnabled.value&&!isRollingStockType(trainType.value),{formationMode:props.mode,trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value.map(l=>({...l,frames:Object.fromEntries(baseRows.value.filter(r=>Object.hasOwn(l.frames,r.spriteSet)).map(r=>[r.spriteSet,l.frames[r.spriteSet]]))}))}),null,2))
 
 const liveryScriptCache=new Map()
 async function readLiveryScript(path){
@@ -138,13 +141,37 @@ async function autoRestore(sequence){
  if(!props.sourcePath||!props.signedIn||!props.cloudList||hasDraft())return
  try{await refreshCloudRows();if(sequence===fileSequence&&!hasDraft()&&fileRows.value[0])await restoreCloud(fileRows.value[0],true,sequence)}catch{if(sequence===fileSequence)cloudNotice.value='저장 편성 목록을 불러오지 못했습니다.'}
 }
+async function toggleStock(){
+ if(!props.signedIn||!props.cloudList||cloudBusy.value)return
+ if(stockOpen.value){stockOpen.value=false;return}
+ const sequence=fileSequence;cloudBusy.value=true;cloudNotice.value=''
+ try{await refreshCloudRows(true);if(sequence===fileSequence)stockOpen.value=true}catch(error){if(sequence===fileSequence)cloudNotice.value=error.message||'등록 차량을 불러오지 못했습니다.'}
+ finally{cloudBusy.value=false}
+}
+async function addRegisteredStock(record,direction){
+ if(props.mode!=='free'||cloudBusy.value)return
+ const stored=record?.formation,side=direction===7?'forward':'reverse',sequence=fileSequence
+ if(!isRollingStockType(stored?.trainType)||stored?.source?.repository!==props.repository)return
+ const rows=stored.formations?.[side]?.vehicles
+ if(!rows?.length)return
+ if(countDirection(direction)+rows.reduce((n,row)=>n+row.count,0)>100){notice.value='한 방향에 최대 100량까지 편성할 수 있습니다.';return}
+ if(draftRevision.value!==props.revision&&baseRows.value.length){notice.value='이전 원본 편성입니다. 새 차량을 추가하려면 기존 차량을 모두 제거하세요.';return}
+ cloudBusy.value=true;cloudNotice.value=''
+ try{
+  const resolved=await Promise.all(rows.map(async row=>({...await resolver.resolve(row,stored.source.revision),id:++uid})))
+  if(sequence!==fileSequence)return
+  draftRevision.value=props.revision;formations.value[direction].push(...resolved);selectTrack(direction);touched.value=true
+  notice.value=stored.name+' 차량을 '+(direction===7?'순방향':'역방향')+' 편성에 추가했습니다.'
+ }catch(error){if(sequence===fileSequence)cloudNotice.value=error.message||'등록 차량을 추가하지 못했습니다.'}
+ finally{cloudBusy.value=false}
+}
 function newFreeFormation(){
  if(props.mode!=='free'||(hasDraft()&&!confirm('새 자유편성을 시작할까요? 현재 초안만 비워지며 저장 자료는 유지됩니다.')))return
  fileSequence++;cancelRowDrag();drafts.delete('free:');name.value='';formations.value={7:[],3:[]};draftRevision.value=props.revision;speedKmh.value=DEFAULT_RUN_SPEED_KMH;couplingEnabled.value=false;trainType.value='';baseLiveryName.value='';liveries.value=[];previewLivery.value=null;activeDirection.value=7;touched.value=true;notice.value='새 자유편성을 시작했습니다.';cloudNotice.value=''
 }
 function switchFile(next,previous){
  if(previous&&hasDraft())drafts.set(previous,{name:name.value,formations:formations.value,revision:draftRevision.value,speed:speedKmh.value,couplingEnabled:couplingEnabled.value,trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value,active:activeDirection.value,touched:touched.value})
- fileSequence++;cancelRowDrag();notice.value='';cloudNotice.value='';cloudOpen.value=false
+ fileSequence++;cancelRowDrag();notice.value='';cloudNotice.value='';cloudOpen.value=false;stockOpen.value=false
  const draft=drafts.get(next)
  name.value=draft?.name??'';formations.value=draft?.formations??{7:[],3:[]};draftRevision.value=draft?.revision??props.revision;speedKmh.value=draft?.speed??DEFAULT_RUN_SPEED_KMH;couplingEnabled.value=draft?.couplingEnabled===true;trainType.value=draft?.trainType??'';baseLiveryName.value=draft?.baseLiveryName??'';liveries.value=draft?.liveries??[];liveryPath.value='';liveryName.value='';liveryNotice.value='';previewLivery.value=null;activeDirection.value=draft?.active??7;touched.value=draft?.touched??false
  if(!draft)void autoRestore(fileSequence)
@@ -178,16 +205,18 @@ async function restoreCloud(row,automatic=false,sequence=fileSequence){
 async function copyJson(){try{await navigator.clipboard.writeText(json.value);notice.value='편성 JSON을 복사했습니다.'}catch{notice.value='아래 JSON을 직접 선택해서 복사해 주세요.'}}
 function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(name.value.trim()||'formation').replace(/[^\p{L}\p{N}_-]+/gu,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 watch(()=>formationDraftKey(props.mode,props.sourcePath),switchFile,{immediate:true})
-watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=false;fileSequence++}else void autoRestore(fileSequence)})
+watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=false;stockOpen.value=false;fileSequence++}else void autoRestore(fileSequence)})
 </script>
 <template>
  <section ref="formRoot" class="formation-form" aria-label="편성 세팅">
   <div class="form-heading"><h2>{{mode==='free'?'자유편성 세팅':'편성 세팅'}}</h2><span>← {{countDirection(7)}}량 · {{countDirection(3)}}량 →</span></div>
   <div v-if="mode==='free'" class="free-header"><p class="selection-note">원본 파일을 바꿔도 현재 편성은 유지됩니다. 기관차·객차·화차를 순서대로 연결하세요.</p><button type="button" @click="newFreeFormation">새 편성</button></div>
+  <div v-if="mode==='free'" class="stock-picker"><button type="button" :disabled="!signedIn||cloudBusy" @click="toggleStock">{{stockOpen?'등록 차량 접기':'등록 차량 추가'}}</button><div v-if="stockOpen" class="cloud-list"><p v-if="!stockRows.length" class="selection-note">등록된 기관차·객차·화차가 없습니다.</p><div v-for="record in stockRows" :key="record.formationId" class="cloud-row"><div><strong>{{record.formation.name}}</strong><small>{{trainTypeLabel(record.formation.trainType)}}</small></div><button type="button" :disabled="cloudBusy" @click="addRegisteredStock(record,7)">← 추가</button><button type="button" :disabled="cloudBusy" @click="addRegisteredStock(record,3)">추가 →</button></div></div></div>
   <div class="formation-basics"><label class="form-name">편성명<input v-model="name" @input="touched=true" placeholder="예: KTX-이음 6량" /></label><label class="speed-field">최고속도 (km/h)<input v-model.number="speedKmh" @input="touched=true" type="number" min="10" max="600" step="1" /></label></div>
-  <label>열차 종류<select v-model="trainType" @change="touched=true"><option value="">미분류</option><option v-for="kind in TRAIN_TYPES" :key="kind.id" :value="kind.id">{{kind.label}}</option></select></label>
+  <label>열차·차량 종류<select v-model="trainType" @change="touched=true;if(isRollingStockType(trainType))couplingEnabled=false"><option value="">미분류</option><optgroup label="운행 열차"><option v-for="kind in TRAIN_TYPES" :key="kind.id" :value="kind.id">{{kind.label}}</option></optgroup><optgroup label="차량 단품"><option v-for="kind in STOCK_TYPES" :key="kind.id" :value="kind.id">{{kind.label}}</option></optgroup></select></label>
   <p v-if="!trainType" class="selection-note">미분류 편성은 저장할 수 있지만 랜덤 운행 관람에는 등장하지 않습니다.</p>
-  <label class="coupling-field"><input v-model="couplingEnabled" @change="touched=true" type="checkbox" /> 복합열차 허용 (단독·중련)</label>
+  <p v-if="isRollingStockType(trainType)" class="selection-note">차량 단품으로 저장됩니다. 자유편성에서 불러와 순서대로 연결할 수 있습니다.</p>
+  <label v-else class="coupling-field"><input v-model="couplingEnabled" @change="touched=true" type="checkbox" /> 복합열차 허용 (단독·중련)</label>
   <div v-for="track in tracks" :key="track.id" class="track-block">
    <button type="button" class="track-heading" :aria-pressed="activeDirection===track.id" @click="selectTrack(track.id)"><strong>{{track.label}}</strong><span>{{countDirection(track.id)}}량</span></button>
    <div class="formation-track" :class="{'track-active':activeDirection===track.id}" role="list" :aria-label="track.label" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click.self="selectTrack(track.id)">
@@ -228,7 +257,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
 .formation-form label{display:grid;gap:5px;min-width:0;color:#b9c7d8;font-size:12px}
 .formation-form :is(input,select,button,textarea){font:inherit;color:#e8edf5;background:#202c3d;border:1px solid #39485c;border-radius:6px;padding:8px;min-width:0;box-sizing:border-box}
 .formation-form input,.formation-form select{width:100%}.formation-basics{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,150px);gap:8px}.speed-field input{text-align:right;font-variant-numeric:tabular-nums}
-.free-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.formation-form .coupling-field{display:flex;align-items:center;gap:8px;color:#d8b97e}.formation-form .coupling-field input{width:16px;height:16px;margin:0;accent-color:#c5a56b;cursor:pointer}
+.stock-picker{display:grid;gap:8px}.stock-picker>button{justify-self:end}.free-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.formation-form .coupling-field{display:flex;align-items:center;gap:8px;color:#d8b97e}.formation-form .coupling-field input{width:16px;height:16px;margin:0;accent-color:#c5a56b;cursor:pointer}
 .livery-section{display:grid;gap:8px;padding:10px;border:1px solid #344154;border-radius:8px}.livery-add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:8px}.livery-row{display:flex;align-items:center;gap:6px}.livery-row span{flex:1;min-width:0;overflow-wrap:anywhere}.livery-row small{color:#d8b97e}.formation-form button{cursor:pointer;white-space:nowrap}.formation-form button:disabled{opacity:.45;cursor:default}
 .selection-note{margin:0;color:#aab8ca;font-size:12px;line-height:1.5}
 .export-buttons{justify-content:flex-end}.formation-form summary{cursor:pointer;color:#d8b97e;font-size:12px}
