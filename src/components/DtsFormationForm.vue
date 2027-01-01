@@ -1,7 +1,8 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
+import DtsSprite from './DtsSprite.vue'
 import {validSpriteCrop,formationExport} from '../lib/dts-formation.mjs'
-const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String,direction:Number,spriteSet:String,directions:Object})
+const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String,direction:Number,spriteSet:String,directions:Object,chromaKey:{type:Boolean,default:true}})
 
 const name=ref(''),vehicleName=ref(''),role=ref('lead'),count=ref(1),vehicles=ref([]),notice=ref('')
 const roles=[{id:'lead',label:'선두차'},{id:'middle',label:'중간차'},{id:'tail',label:'후미차'},{id:'engine',label:'기관차'},{id:'wagon',label:'객차·화차'}]
@@ -11,11 +12,11 @@ watch(()=>[props.sourcePath,props.spriteSet],([path,set])=>{vehicleName.value=se
 const valid=computed(()=>!!props.sourcePath&&validSpriteCrop(props.crop,props.width,props.height)&&Number.isInteger(count.value)&&count.value>0&&count.value<=100&&vehicleName.value.trim().length>0)
 const total=computed(()=>vehicles.value.reduce((sum,row)=>sum+row.count,0))
 const json=computed(()=>JSON.stringify(formationExport(name.value,props.repository,props.revision,vehicles.value),null,2))
-const cropPreview=computed(()=>validSpriteCrop(props.crop,props.width,props.height)?{width:props.crop.w+'px',height:props.crop.h+'px',backgroundImage:'url("'+props.sourceUrl+'")',backgroundPosition:-props.crop.x+'px '+(-props.crop.y)+'px'}:null)
+const cropPreview=computed(()=>validSpriteCrop(props.crop,props.width,props.height))
 
 function addVehicle(){
  if(!valid.value)return
- vehicles.value.push({id:++uid,name:vehicleName.value.trim(),role:role.value,count:count.value,sourcePath:props.sourcePath,crop:{...props.crop},direction:props.direction,spriteSet:props.spriteSet,directions:Object.fromEntries(Object.entries(props.directions||{}).map(([n,frame])=>[n,{...frame}]))})
+ vehicles.value.push({id:++uid,name:vehicleName.value.trim(),role:role.value,count:count.value,sourcePath:props.sourcePath,crop:{...props.crop},chromaKey:props.chromaKey,direction:props.direction,spriteSet:props.spriteSet,directions:Object.fromEntries(Object.entries(props.directions||{}).map(([n,frame])=>[n,{...frame}]))})
  notice.value='편성에 차량을 추가했습니다.'
 }
 function move(index,direction){const target=index+direction;if(target<0||target>=vehicles.value.length)return;const rows=vehicles.value;[rows[index],rows[target]]=[rows[target],rows[index]]}
@@ -38,7 +39,7 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
     <label v-for="field in [{id:'x',label:'X'},{id:'y',label:'Y'},{id:'w',label:'폭'},{id:'h',label:'높이'}]" :key="field.id">{{field.label}}<input type="number" :value="crop[field.id]" readonly /></label>
    </div>
    <div class="vehicle-add">
-    <div class="sprite-preview" aria-label="선택 그래픽 미리보기"><div v-if="cropPreview" class="sprite-cell" :style="cropPreview"></div><span v-else>차량 영역 미선택</span></div>
+    <div class="sprite-preview" aria-label="선택 그래픽 미리보기"><DtsSprite v-if="cropPreview" :source-url="sourceUrl" :crop="crop" :source-width="width" :source-height="height" :zoom="2" :chroma-key="chromaKey" /><span v-else>차량 영역 미선택</span></div>
     <button type="button" :disabled="!valid" @click="addVehicle">차량 추가</button>
    </div>
   </div>

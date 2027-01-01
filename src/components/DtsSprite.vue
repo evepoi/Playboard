@@ -1,0 +1,50 @@
+<script>
+// Reuse the fetched source sheet for every visible sprite.
+const sheets=new Map()
+function loadSheet(url){
+ if(!sheets.has(url)){
+  const image=new Image();image.crossOrigin='anonymous'
+  const promise=new Promise((resolve,reject)=>{image.onload=()=>resolve(image);image.onerror=()=>reject(Error('source image unavailable'));image.src=url}).catch(error=>{sheets.delete(url);throw error})
+  sheets.set(url,promise)
+  if(sheets.size>16)sheets.delete(sheets.keys().next().value)
+ }
+ return sheets.get(url)
+}
+</script>
+<script setup>
+import {computed,ref,watch,nextTick,onBeforeUnmount} from 'vue'
+import {removeBlueBackground} from '../lib/dts-chroma-key.mjs'
+const props=defineProps({sourceUrl:{type:String,required:true},crop:{type:Object,required:true},sourceWidth:{type:Number,required:true},sourceHeight:{type:Number,required:true},zoom:{type:Number,default:1},chromaKey:{type:Boolean,default:true}})
+const canvas=ref(null),fallback=ref(false),keyed=ref(0)
+let renderId=0
+const size=computed(()=>({width:props.crop.w*props.zoom+'px',height:props.crop.h*props.zoom+'px'}))
+const rawStyle=computed(()=>({...size.value,backgroundImage:'url("'+props.sourceUrl+'")',backgroundSize:props.sourceWidth*props.zoom+'px '+props.sourceHeight*props.zoom+'px',backgroundPosition:-props.crop.x*props.zoom+'px '+(-props.crop.y*props.zoom)+'px'}))
+async function render(){
+ const id=++renderId;fallback.value=false;keyed.value=0
+ if(!props.sourceUrl||!props.crop.w||!props.crop.h)return
+ try{
+  const image=await loadSheet(props.sourceUrl)
+  await nextTick()
+  if(id!==renderId||!canvas.value)return
+  const c=props.crop,el=canvas.value;el.width=c.w;el.height=c.h
+  const context=el.getContext('2d',{willReadFrequently:true})
+  context.imageSmoothingEnabled=false
+  context.clearRect(0,0,c.w,c.h)
+  context.drawImage(image,c.x,c.y,c.w,c.h,0,0,c.w,c.h)
+  if(props.chromaKey){
+   const data=context.getImageData(0,0,c.w,c.h);keyed.value=removeBlueBackground(data.data,c.w,c.h)
+   if(keyed.value)context.putImageData(data,0,0)
+  }
+ }catch{if(id===renderId)fallback.value=true}
+}
+watch(()=>[props.sourceUrl,props.crop.x,props.crop.y,props.crop.w,props.crop.h,props.chromaKey],render,{immediate:true,flush:'post'})
+onBeforeUnmount(()=>{renderId++})
+</script>
+<template>
+ <canvas v-if="!fallback" ref="canvas" class="dts-rendered-sprite" :style="size" :data-keyed-pixels="keyed" aria-hidden="true"></canvas>
+ <i v-else class="dts-rendered-sprite raw-sprite" :style="rawStyle" :title="chromaKey?'크로마키 적용 불가 · 원본 표시':'원본 표시'" aria-hidden="true"></i>
+</template>
+<style scoped>
+.dts-rendered-sprite{display:block;flex:none;max-width:none;image-rendering:pixelated;image-rendering:crisp-edges}
+.raw-sprite{background-repeat:no-repeat}
+</style>

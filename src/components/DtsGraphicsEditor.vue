@@ -2,12 +2,14 @@
 import {computed,ref,watch} from 'vue'
 import catalog from '../data/dts-graphics.json'
 import DtsFormationForm from './DtsFormationForm.vue'
+import DtsSprite from './DtsSprite.vue'
 import {validSpriteCrop} from '../lib/dts-formation.mjs'
 import {parseSideSpriteSets,relatedGraphicScripts} from '../lib/dts-side-sprites.mjs'
 const categories=[{id:'locomotive',label:'기관차·일반열차'},{id:'metro',label:'도시철도'},{id:'wagon',label:'객차·화차'}]
 const entries=catalog.entries.map(entry=>{const parts=entry.path.split('/');return {...entry,category:parts[1],family:parts[2],name:parts.at(-1)}})
 const category=ref('locomotive'),family=ref('KTX'),query=ref('')
 const selectedPath=ref('src/locomotive/KTX/KTX_Eum/KTX_Eum.png')
+const chromaKey=ref(true)
 const zoom=ref(2),width=ref(0),height=ref(0),imageError=ref(false),loading=ref(false),definitionError=ref(false)
 const sets=ref([]),selectedSetId=ref('')
 const families=computed(()=>[...new Set(entries.filter(e=>e.category===category.value).map(e=>e.family))].sort((a,b)=>a.localeCompare(b)))
@@ -25,7 +27,6 @@ const scriptCache=new Map();let lookup=0
 function chooseCategory(value){category.value=value;family.value='';query.value=''}
 function onLoad(event){width.value=event.target.naturalWidth;height.value=event.target.naturalHeight;imageError.value=false}
 function selectSide(set){selectedSetId.value=set.id}
-function spriteStyle(frame){return {width:frame.w*zoom.value+'px',height:frame.h*zoom.value+'px',backgroundImage:'url("'+sourceUrl.value+'")',backgroundSize:width.value*zoom.value+'px '+height.value*zoom.value+'px',backgroundPosition:-frame.x*zoom.value+'px '+(-frame.y*zoom.value)+'px'}}
 async function fetchScript(path){
  if(!scriptCache.has(path)){
   const promise=fetch(rawUrl(path)).then(r=>{if(!r.ok)throw Error('PNML unavailable');return r.text()}).catch(error=>{scriptCache.delete(path);throw error})
@@ -76,7 +77,7 @@ watch(selected,async entry=>{
    <div class="dts-detail">
     <template v-if="selected">
      <div class="dts-detail-head"><h2 :title="selected.path">{{selected.name}}</h2><a :href="githubUrl" target="_blank" rel="noopener noreferrer">원본 파일</a></div>
-     <div class="dts-controls"><span>← 7번 방향</span><div><button v-for="factor in [1,2,3]" :key="factor" type="button" :aria-pressed="zoom===factor" @click="zoom=factor">{{factor}}×</button></div></div>
+     <div class="dts-controls"><span>← 7번 방향</span><div><label class="chroma-toggle"><input v-model="chromaKey" type="checkbox" /> 파란 배경 제거</label><button v-for="factor in [1,2,3]" :key="factor" type="button" :aria-pressed="zoom===factor" @click="zoom=factor">{{factor}}×</button></div></div>
      <img class="source-probe" :key="selected.path" :src="sourceUrl" alt="" aria-hidden="true" @load="onLoad" @error="imageError=true" />
      <div class="dts-canvas" aria-label="7번 왼쪽 진행 차량 스프라이트 선택">
       <p v-if="loading">원본 PNML 방향 정의 불러오는 중…</p>
@@ -85,14 +86,14 @@ watch(selected,async entry=>{
       <p v-else-if="!visibleSets.length">선택 가능한 7번 방향 정의가 없습니다. 로고·마스크 등 보조 그래픽일 수 있습니다.</p>
       <div v-else class="side-list">
        <button v-for="set in visibleSets" :key="set.id" type="button" class="side-option" :title="set.id" :aria-label="set.id+' 7번 선택'" :aria-pressed="activeSet?.id===set.id" @click="selectSide(set)">
-        <i class="side-sprite" :style="spriteStyle(set.directions[7])"></i>
+        <DtsSprite :source-url="sourceUrl" :crop="set.directions[7]" :source-width="width" :source-height="height" :zoom="zoom" :chroma-key="chromaKey" />
        </button>
       </div>
      </div>
      <p class="dts-note">이미지를 선택하면 아래 편성 폼에 적용됩니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
-    <DtsFormationForm  :crop="crop" :direction="activeDirection" :sprite-set="activeSet?.id" :directions="activeSet?.directions" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />
+    <DtsFormationForm :chroma-key="chromaKey" :crop="crop" :direction="activeDirection" :sprite-set="activeSet?.id" :directions="activeSet?.directions" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />
    </div>
   </div>
   <footer>DTS-NewGRF / DTS_World · <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 3.0</a> · 원본 리비전 {{catalog.revision.slice(0,7)}}</footer>
@@ -131,4 +132,5 @@ watch(selected,async entry=>{
 .side-list{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.side-option{display:grid;place-items:center;padding:8px;min-height:42px;flex:none}
 .side-sprite{display:block;background-repeat:no-repeat;image-rendering:pixelated;max-width:none}
 
+.chroma-toggle{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px}.chroma-toggle input{margin:0;width:14px;height:14px;accent-color:#d8b97e;padding:0}
 </style>
