@@ -195,7 +195,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .luna-project-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;align-items:start}
 .luna-project-grid > *{min-width:0;box-sizing:border-box}
 @media(min-width:1024px) and (hover:hover) and (pointer:fine){.luna-project-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}}
-.luna-photo-album{width:100%;min-width:0;box-sizing:border-box;padding:12px;border:1px solid #344154;border-radius:10px;background:#172131}
+.luna-photo-album{width:100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid #344154;border-radius:10px;background:#172131}
 .luna-photo-album summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;min-height:28px}
 .luna-photo-album summary::-webkit-details-marker{display:none}
 .luna-photo-album summary strong{font-size:14px;color:#e8edf5}
@@ -203,10 +203,10 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .luna-photo-album summary::after{content:'▾';color:#d8b97e}
 .luna-photo-album[open] summary::after{content:'▴'}
 .album-empty{margin:12px 0 3px;font-size:12px;color:#aab8ca}
-.album-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
-.album-photo{display:grid;gap:4px;text-align:left;padding:6px;min-width:0;background:#202c3d;border:1px solid #344154;border-radius:8px;color:#e8edf5;cursor:zoom-in}
+.album-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:7px;align-items:start}
+.album-photo{display:grid;align-content:start;gap:3px;text-align:left;padding:3px;min-width:0;background:#202c3d;border:1px solid #344154;border-radius:8px;color:#e8edf5;cursor:zoom-in}
 .album-photo img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;display:block;border-radius:5px}
-.album-photo-full img{object-fit:contain;background:#c8c8c8}
+.album-photo-full img{aspect-ratio:3/4;object-fit:contain;background:transparent}
 .album-photo span{font-size:12px;font-weight:650;overflow-wrap:anywhere}.album-photo small{font-size:10px;color:#aab8ca}
 @media(min-width:1024px) and (hover:hover) and (pointer:fine){.album-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .content-view,.content-menu,.npc-lightbox{scrollbar-width:none;-ms-overflow-style:none}
