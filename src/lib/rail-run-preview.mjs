@@ -31,10 +31,10 @@ export function runTiming(speed,stageWidth=700,mainWidth=384,passingWidth=384){
 
 // The siding train stays centered from 30% to 70% of its cycle.
 // Both through trains clear their own main lines before the siding departure.
-export function sidingRunTiming(speed,stageWidth,mainWidth,forwardWidth,reverseWidth,metersPerPixel=PREVIEW_METERS_PER_PIXEL){
+export function sidingRunTiming(speed,stageWidth,mainWidth,forwardWidth,reverseWidth,metersPerPixel=PREVIEW_METERS_PER_PIXEL,forwardSpeed=speed,reverseSpeed=speed){
  const mainTravel=passTravelSeconds(speed,stageWidth,mainWidth,metersPerPixel)
- const forwardDuration=forwardWidth>0?passTravelSeconds(speed,stageWidth,forwardWidth,metersPerPixel):0
- const reverseDuration=reverseWidth>0?passTravelSeconds(speed,stageWidth,reverseWidth,metersPerPixel):0
+ const forwardDuration=forwardWidth>0?passTravelSeconds(forwardSpeed,stageWidth,forwardWidth,metersPerPixel):0
+ const reverseDuration=reverseWidth>0?passTravelSeconds(reverseSpeed,stageWidth,reverseWidth,metersPerPixel):0
  const longest=Math.max(forwardDuration,reverseDuration),entryDelay=2
  const duration=Math.max(mainTravel*3+3,(longest+1)/.4)
  const dwellStart=entryDelay+duration*.30,dwellEnd=entryDelay+duration*.70
@@ -63,4 +63,29 @@ export function sidingPaths(width,backY,centerY,frontY){
 export function fittedPreviewZoom(stageWidth,longestRawWidth){
  if(!(longestRawWidth>0))return 2
  return Math.min(2,Math.max(.05,stageWidth*(1-2*SIDING_JOIN-.02)/longestRawWidth))
+}
+
+// Choose independent saved fixed formations for each role, avoiding duplicate
+// consists when the fleet has enough eligible trains.
+export function chooseFleetTrip(fleet,direction,random=Math.random){
+ const choose=(side,excluded)=>{
+  const eligible=fleet.filter(f=>Array.isArray(f[side])&&f[side].length)
+  const distinct=eligible.filter(f=>!excluded.includes(f.id)),options=distinct.length?distinct:eligible
+  return options.length?options[Math.min(options.length-1,Math.floor(random()*options.length))]:null
+ }
+ const main=choose(direction==='right'?'reverse':'forward',[])
+ const forward=choose('forward',main?[main.id]:[])
+ const reverse=choose('reverse',[main?.id,forward?.id].filter(Boolean))
+ return {main,forward,reverse}
+}
+export function mergeFleetRecords(published,staged){
+ const records=new Map()
+ const add=(id,formation,savedAt)=>{
+  if(!id||!formation?.source||!formation?.formations)return
+  const time=Number(savedAt)||0
+  if(!records.has(id)||records.get(id).savedAt<=time)records.set(id,{id,formation,savedAt:time})
+ }
+ for(const row of published)add(row.id,row,row.savedAt)
+ for(const row of staged)add(row.formationId,row.formation,row.savedAt)
+ return [...records.values()]
 }

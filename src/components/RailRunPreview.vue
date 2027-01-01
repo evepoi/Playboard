@@ -1,13 +1,21 @@
 <script setup>
 import {computed,ref,watch,onBeforeUnmount} from 'vue'
 import DtsSprite from './DtsSprite.vue'
-import {nextRunDirection,sidingRunTiming,DEFAULT_RUN_SPEED_KMH,CATENARY_SPAN_METERS,PREVIEW_METERS_PER_PIXEL,sidingBlend,sidingPaths,fittedPreviewZoom} from '../lib/rail-run-preview.mjs'
-const props=defineProps({forward:{type:Array,default:()=>[]},reverse:{type:Array,default:()=>[]},speedKmh:{type:Number,default:DEFAULT_RUN_SPEED_KMH}})
-const direction=ref(null),cycle=ref(0),paused=ref(false)
-const vehicles=computed(()=>direction.value==='left'?props.forward:direction.value==='right'?props.reverse:[])
+import {nextRunDirection,sidingRunTiming,DEFAULT_RUN_SPEED_KMH,CATENARY_SPAN_METERS,PREVIEW_METERS_PER_PIXEL,sidingBlend,sidingPaths,fittedPreviewZoom,chooseFleetTrip} from '../lib/rail-run-preview.mjs'
+const props=defineProps({forward:{type:Array,default:()=>[]},reverse:{type:Array,default:()=>[]},speedKmh:{type:Number,default:DEFAULT_RUN_SPEED_KMH},fleet:{type:Array,default:()=>[]}})
+const direction=ref(null),cycle=ref(0),paused=ref(false),trip=ref(null)
+const fleetMode=computed(()=>props.fleet.length>0)
+const availableForward=computed(()=>fleetMode.value?props.fleet.some(f=>f.forward.length):props.forward.length>0)
+const availableReverse=computed(()=>fleetMode.value?props.fleet.some(f=>f.reverse.length):props.reverse.length>0)
+const forwardVehicles=computed(()=>fleetMode.value?trip.value?.forward?.forward??[]:props.forward)
+const reverseVehicles=computed(()=>fleetMode.value?trip.value?.reverse?.reverse??[]:props.reverse)
+const vehicles=computed(()=>{const source=fleetMode.value?trip.value?.main:props;return direction.value==='left'?source?.forward??[]:direction.value==='right'?source?.reverse??[]:[]})
+const mainSpeed=computed(()=>fleetMode.value?trip.value?.main?.speedKmh??DEFAULT_RUN_SPEED_KMH:props.speedKmh)
+const forwardSpeed=computed(()=>fleetMode.value?trip.value?.forward?.speedKmh??DEFAULT_RUN_SPEED_KMH:props.speedKmh)
+const reverseSpeed=computed(()=>fleetMode.value?trip.value?.reverse?.speedKmh??DEFAULT_RUN_SPEED_KMH:props.speedKmh)
 const stageEl=ref(null),mainEl=ref(null),forwardEl=ref(null),reverseEl=ref(null),stageWidth=ref(700),stageHeight=ref(96),mainWidth=ref(0),forwardWidth=ref(0),reverseWidth=ref(0)
 const rawWidth=rows=>rows.reduce((sum,v)=>sum+v.crop.w*v.count,0)
-const previewZoom=computed(()=>fittedPreviewZoom(stageWidth.value,Math.max(rawWidth(props.forward),rawWidth(props.reverse))))
+const previewZoom=computed(()=>fittedPreviewZoom(stageWidth.value,Math.max(rawWidth(vehicles.value),rawWidth(forwardVehicles.value),rawWidth(reverseVehicles.value))))
 const estimatedWidth=rows=>rawWidth(rows)*previewZoom.value
 const metersPerPixel=computed(()=>PREVIEW_METERS_PER_PIXEL*2/previewZoom.value)
 const middleY=66,trackGap=computed(()=>9*previewZoom.value/2)
@@ -15,7 +23,7 @@ const backY=computed(()=>middleY-trackGap.value),frontY=computed(()=>middleY+tra
 const branchPaths=computed(()=>sidingPaths(stageWidth.value,backY.value,middleY,frontY.value))
 const branchWires=computed(()=>sidingPaths(stageWidth.value,backY.value-28*previewZoom.value/2,middleY-28*previewZoom.value/2,frontY.value-28*previewZoom.value/2))
 let resizeObserver=null
-function measure(){stageWidth.value=stageEl.value?.clientWidth||700;stageHeight.value=stageEl.value?.clientHeight||96;mainWidth.value=mainEl.value?.offsetWidth||estimatedWidth(vehicles.value);forwardWidth.value=forwardEl.value?.offsetWidth||estimatedWidth(props.forward);reverseWidth.value=reverseEl.value?.offsetWidth||estimatedWidth(props.reverse)}
+function measure(){stageWidth.value=stageEl.value?.clientWidth||700;stageHeight.value=stageEl.value?.clientHeight||96;mainWidth.value=mainEl.value?.offsetWidth||estimatedWidth(vehicles.value);forwardWidth.value=forwardEl.value?.offsetWidth||estimatedWidth(forwardVehicles.value);reverseWidth.value=reverseEl.value?.offsetWidth||estimatedWidth(reverseVehicles.value)}
 watch([stageEl,mainEl,forwardEl,reverseEl],()=>{resizeObserver?.disconnect();measure();if(typeof ResizeObserver!=='undefined'){resizeObserver=new ResizeObserver(measure);for(const el of [stageEl.value,mainEl.value,forwardEl.value,reverseEl.value])if(el)resizeObserver.observe(el)}},{flush:'post'})
 let frameId=0
 function paintSiding(){
@@ -31,14 +39,16 @@ function paintSiding(){
 }
 watch([mainEl,stageEl],()=>{cancelAnimationFrame(frameId);if(mainEl.value&&stageEl.value)frameId=requestAnimationFrame(paintSiding)},{flush:'post'})
 onBeforeUnmount(()=>{resizeObserver?.disconnect();cancelAnimationFrame(frameId)})
-const timings=computed(()=>{const t=sidingRunTiming(props.speedKmh,stageWidth.value,mainWidth.value||estimatedWidth(vehicles.value),forwardWidth.value||estimatedWidth(props.forward),reverseWidth.value||estimatedWidth(props.reverse),metersPerPixel.value);return {'--mast-spacing':CATENARY_SPAN_METERS/metersPerPixel.value+'px','--back-main-y':backY.value+'px','--front-main-y':frontY.value+'px','--wire-height':-28*previewZoom.value/2+'px','--mast-height':-36*previewZoom.value/2+'px','--run-duration':t.duration+'s','--entry-delay':t.entryDelay+'s','--forward-duration':t.forwardDuration+'s','--forward-delay':t.forwardDelay+'s','--reverse-duration':t.reverseDuration+'s','--reverse-delay':t.reverseDelay+'s'}})
-function restart(){direction.value=nextRunDirection(null,props.forward.length,props.reverse.length);cycle.value++}
-function advance(){direction.value=nextRunDirection(direction.value,props.forward.length,props.reverse.length);cycle.value++}
-watch(()=>[props.speedKmh,props.forward.map(v=>[v.id,v.count,v.sourceUrl,v.crop]),props.reverse.map(v=>[v.id,v.count,v.sourceUrl,v.crop])],restart,{immediate:true,deep:true})
+const timings=computed(()=>{const t=sidingRunTiming(mainSpeed.value,stageWidth.value,mainWidth.value||estimatedWidth(vehicles.value),forwardWidth.value||estimatedWidth(forwardVehicles.value),reverseWidth.value||estimatedWidth(reverseVehicles.value),metersPerPixel.value,forwardSpeed.value,reverseSpeed.value);return {'--mast-spacing':CATENARY_SPAN_METERS/metersPerPixel.value+'px','--back-main-y':backY.value+'px','--front-main-y':frontY.value+'px','--wire-height':-28*previewZoom.value/2+'px','--mast-height':-36*previewZoom.value/2+'px','--run-duration':t.duration+'s','--entry-delay':t.entryDelay+'s','--forward-duration':t.forwardDuration+'s','--forward-delay':t.forwardDelay+'s','--reverse-duration':t.reverseDuration+'s','--reverse-delay':t.reverseDelay+'s'}})
+function selectCycle(previous){direction.value=nextRunDirection(previous,availableForward.value?1:0,availableReverse.value?1:0);trip.value=fleetMode.value&&direction.value?chooseFleetTrip(props.fleet,direction.value):null;cycle.value++}
+function restart(){selectCycle(null)}
+function advance(){selectCycle(direction.value)}
+watch(()=>[props.speedKmh,props.forward.map(v=>[v.id,v.count,v.sourceUrl,v.crop]),props.reverse.map(v=>[v.id,v.count,v.sourceUrl,v.crop]),props.fleet],restart,{immediate:true,deep:true})
 </script>
 <template>
  <section class="run-preview" aria-label="편성 운행 미리보기">
-  <header class="run-heading"><strong>운행 미리보기</strong><button v-if="direction" type="button" :aria-pressed="paused" @click="paused=!paused">{{paused?'재생':'일시정지'}}</button></header>
+  <header class="run-heading"><strong>{{fleetMode?'랜덤 운행 관람':'운행 미리보기'}}</strong><button v-if="direction" type="button" :aria-pressed="paused" @click="paused=!paused">{{paused?'재생':'일시정지'}}</button></header>
+  <div v-if="fleetMode&&trip" class="fleet-trip-label"><span>정차 {{trip.main?.name}}</span><span>← {{trip.forward?.name}} · → {{trip.reverse?.name}}</span></div>
   <div ref="stageEl" class="run-stage" :style="timings">
    <div v-for="lane in [1,2]" :key="lane" class="track-scene" :class="'track-scene-'+lane" :data-main-direction="lane===1?'right':'left'" aria-hidden="true">
     <div class="power-masts"></div><div class="power-wire"></div><div class="rail-line"></div>
@@ -50,13 +60,13 @@ watch(()=>[props.speedKmh,props.forward.map(v=>[v.id,v.count,v.sourceUrl,v.crop]
      <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" /></div>
     </template>
    </div>
-   <div v-if="props.forward.length" :key="'forward-'+cycle" ref="forwardEl" class="running-train passing-train forward-pass pass-left" :class="{'run-paused':paused}" data-pass-direction="left" aria-label="순방향 본선 통과 열차">
-    <template v-for="(vehicle,index) in props.forward" :key="vehicle.id??index">
+   <div v-if="forwardVehicles.length" :key="'forward-'+cycle" ref="forwardEl" class="running-train passing-train forward-pass pass-left" :class="{'run-paused':paused}" data-pass-direction="left" aria-label="순방향 본선 통과 열차">
+    <template v-for="(vehicle,index) in forwardVehicles" :key="vehicle.id??index">
      <DtsSprite v-for="n in vehicle.count" :key="n" :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" />
     </template>
    </div>
-   <div v-if="props.reverse.length" :key="'reverse-'+cycle" ref="reverseEl" class="running-train passing-train reverse-pass pass-right" :class="{'run-paused':paused}" data-pass-direction="right" aria-label="역방향 본선 통과 열차">
-    <template v-for="(vehicle,index) in props.reverse" :key="vehicle.id??index">
+   <div v-if="reverseVehicles.length" :key="'reverse-'+cycle" ref="reverseEl" class="running-train passing-train reverse-pass pass-right" :class="{'run-paused':paused}" data-pass-direction="right" aria-label="역방향 본선 통과 열차">
+    <template v-for="(vehicle,index) in reverseVehicles" :key="vehicle.id??index">
      <DtsSprite v-for="n in vehicle.count" :key="n" :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" />
     </template>
    </div>
@@ -65,7 +75,7 @@ watch(()=>[props.speedKmh,props.forward.map(v=>[v.id,v.count,v.sourceUrl,v.crop]
 </template>
 <style scoped>
 .run-preview{display:grid;gap:5px;min-width:0}.run-heading{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#d8b97e}.run-heading button{white-space:nowrap;flex:none;width:auto;font:inherit;color:#b9c7d8;background:transparent;border:1px solid #39485c;border-radius:5px;padding:3px 8px;cursor:pointer}
-.run-stage{--back-main-y:57px;--front-main-y:75px;--wire-height:-28px;--mast-height:-36px;height:96px;position:relative;background:#101722;border:1px solid #344154;border-radius:8px;overflow:hidden;isolation:isolate}.run-empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;margin:0;color:#aab8ca;font-size:12px;background:#101722a0;z-index:10}
+.fleet-trip-label{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px;color:#aab8ca}.fleet-trip-label span{overflow-wrap:anywhere}.run-stage{--back-main-y:57px;--front-main-y:75px;--wire-height:-28px;--mast-height:-36px;height:96px;position:relative;background:#101722;border:1px solid #344154;border-radius:8px;overflow:hidden;isolation:isolate}.run-empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;margin:0;color:#aab8ca;font-size:12px;background:#101722a0;z-index:10}
 .track-scene{position:absolute;left:0;right:0;top:var(--rail-y);height:0;pointer-events:none}.track-scene-1{--rail-y:var(--back-main-y);z-index:1}.track-scene-2{--rail-y:var(--front-main-y);z-index:5}.siding-rail{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}.siding-car{display:flex;align-items:flex-end;flex:none;will-change:transform}
 .rail-line{position:absolute;left:0;right:0;top:0;height:3px;border-top:1px solid #8c9aab;border-bottom:1px solid #44566b;background:#263448;box-sizing:border-box}
 .power-wire{position:absolute;left:0;right:0;top:var(--wire-height);height:1px;background:#607288}.power-wire::before{content:"";position:absolute;left:0;right:0;top:-4px;height:1px;background:#394b60}

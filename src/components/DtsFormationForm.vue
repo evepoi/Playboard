@@ -7,7 +7,7 @@ import catalog from '../data/dts-graphics.json'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {formationsForFile} from '../lib/dts-file-formations.mjs'
 import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
-const props=defineProps({repository:String,revision:String,sourcePath:String,signedIn:Boolean,cloudSave:Function,cloudList:Function})
+const props=defineProps({repository:String,revision:String,sourcePath:String,active:{type:Boolean,default:true},signedIn:Boolean,cloudSave:Function,cloudList:Function})
 
 const draftRevision=ref(props.revision)
 const resolver=createDtsResolver(catalog)
@@ -147,7 +147,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
     <div v-if="formations[track.id].length" class="track-end" :class="{'drop-highlight':isDrop(track.id,formations[track.id].length)}" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click="selectTrack(track.id)">＋</div>
    </div>
   </div>
-  <RailRunPreview :forward="formations[7]" :reverse="formations[3]" :speed-kmh="speedKmh" />
+  <RailRunPreview v-if="active" :forward="formations[7]" :reverse="formations[3]" :speed-kmh="speedKmh" />
   <div class="cloud-actions"><button type="button" class="cloud-save" :disabled="!canExport||!signedIn||cloudBusy" @click="saveCloud">{{cloudBusy?'처리 중…':'클라우드 임시 저장'}}</button><button type="button" :disabled="!signedIn||cloudBusy" @click="openCloud">{{cloudOpen?'저장 목록 접기':'클라우드 저장 목록'}}</button></div>
   <p class="selection-note" v-if="!signedIn">구글 로그인 후 클라우드 임시 저장을 이용할 수 있어요.</p>
   <p class="selection-note">저장한 편성은 매일 한국시간 자정에 공개 GitHub 자료로 발행됩니다.</p>
