@@ -3,6 +3,7 @@ import {ref,computed,onMounted,onUnmounted,nextTick} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import projectEntries from '../data/project-entries.json'
 import LunaProjectCard from './LunaProjectCard.vue'
+import DtsGraphicsEditor from './DtsGraphicsEditor.vue'
 import {visibleProjectQueue} from '../lib/luna-project-schedule.mjs'
 import lunaNpcs from '../data/luna-npcs.json'
 import lunaDialogues from '../data/luna-dialogues.json'
@@ -106,7 +107,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <LunaProjectCard v-for="(project,index) in visibleProjects" :key="project.id" :project="project" :now="now" :number="index+1" />
      </div>
     </template>
-    <div v-else-if="currentMenu==='rail-editor'" class="project-empty"><p>차량 그래픽 및 편성 자료 에디터 준비 중</p></div>
+    <DtsGraphicsEditor v-else-if="currentMenu==='rail-editor'" />
     <div v-else class="project-empty"><p>준비 중</p></div>
     </div>
    </section>
