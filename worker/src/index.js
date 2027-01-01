@@ -2,7 +2,7 @@ import {TIME_MODEL,CUTOVER} from './time-model.mjs';
 import {propertyOnlySave} from './property-only-save.mjs';
 import {sharedMarket,accountState,propertyAction} from './property-account.mjs';
 import {starterJobs} from './property-jobs.mjs';
-import {normalizeRailFormation,normalizedOwnerEmail,isVerifiedRailOwner} from './rail-formation-stage.mjs';
+import {normalizeRailFormation,normalizedOwnerEmail,isVerifiedRailOwner,sameFixedFormationBase} from './rail-formation-stage.mjs';
 const CLIENT_ID = "180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com";
 const ORIGIN = "https://evepoi.github.io";
 const decode = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")), c=>c.charCodeAt(0));
@@ -119,6 +119,7 @@ export default {
       const formation=normalizeRailFormation(input);if(!formation)return json({error:"invalid_formation"},400);
       const formationId=await hash((formation.formationMode==="free"?"rail-free-formation:":"rail-formation:")+session.user_id+":"+formation.name.normalize("NFKC").toLowerCase()),payload=JSON.stringify(formation);
       const last=await env.DB.prepare("SELECT save_id,payload,saved_at,published_at FROM rail_formation_staging WHERE formation_id=? AND user_id=? ORDER BY saved_at DESC,save_id DESC LIMIT 1").bind(formationId,session.user_id).first();
+      if(last&&!sameFixedFormationBase(JSON.parse(last.payload),formation))return json({error:'formation_parent_exists'},409);
       if(last?.payload===payload)return json({formationId,saveId:last.save_id,savedAt:last.saved_at,publishedAt:last.published_at,unchanged:true});
       const saveId=crypto.randomUUID(),now=Math.max(Date.now(),(last?.saved_at??0)+1);
       await env.DB.prepare("INSERT INTO rail_formation_staging(save_id,formation_id,user_id,payload,saved_at) VALUES(?,?,?,?,?)").bind(saveId,formationId,session.user_id,payload,now).run();

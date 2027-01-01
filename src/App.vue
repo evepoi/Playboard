@@ -43,6 +43,7 @@ async function railCloudRequest(method,formation){
    if(data.error==='publish_owner_required')throw Error('발행 권한이 확인되지 않았어요. 지정 구글 계정으로 로그아웃 후 다시 로그인해 주세요.')
    if(data.error==='publisher_not_configured')throw Error('발행 계정 연결이 아직 준비되지 않았어요.')
    if(data.error==='invalid_formation')throw Error('순·역방향 편성 데이터가 올바르지 않아요.')
+   if(data.error==='formation_parent_exists')throw Error('같은 이름의 기본형이 있어요. 전체 저장 목록에서 해당 열차의 도색·개조 추가를 선택하세요.')
    if(data.error==='formation_conflict')throw Error('다른 기기에서 편성이 변경됐어요. 목록을 갱신한 뒤 다시 시도해 주세요.')
    if(data.error==='formation_not_found')throw Error('클라우드에서 편성을 찾지 못했어요.')
    throw Error('클라우드 요청을 확인하지 못했어요.')

@@ -7,7 +7,7 @@ import catalog from '../data/dts-graphics.json'
 import published from '../data/rail-formations.json'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {TRAIN_TYPES,STOCK_TYPES,isRollingStockType,trainTypeLabel,liveryKey,liveryRows,liveryFitsSides,resolveLiverySides} from '../lib/rail-livery.mjs'
-import {formationDraftKey,formationsForMode} from '../lib/dts-file-formations.mjs'
+import {formationDraftKey,formationsForMode,formationFile} from '../lib/dts-file-formations.mjs'
 import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
 const props=defineProps({repository:String,revision:String,sourcePath:String,mode:{type:String,default:'fixed'},active:{type:Boolean,default:true},signedIn:Boolean,cloudSave:Function,cloudList:Function,cloudDelete:Function,savedVersion:Number})
 
@@ -17,7 +17,7 @@ const resolver=createDtsResolver(catalog)
 const speedKmh=ref(DEFAULT_RUN_SPEED_KMH),couplingEnabled=ref(false)
 const name=ref(''),formations=ref({7:[],3:[]}),notice=ref('')
 const trainType=ref(''),baseLiveryName=ref(''),liveries=ref([]),liveryBusy=ref(false),liveryNotice=ref(''),previewLivery=ref(null)
-const editingVariant=ref(false),variantBasePath=ref(''),variantBaseKey=ref(''),variantName=ref(''),variantType=ref('livery'),variantSpeed=ref(DEFAULT_RUN_SPEED_KMH),variantId=ref(''),variantFormations=ref({7:[],3:[]})
+const openingParent=ref(false),editingVariant=ref(false),variantBasePath=ref(''),variantBaseKey=ref(''),variantName=ref(''),variantType=ref('livery'),variantSpeed=ref(DEFAULT_RUN_SPEED_KMH),variantId=ref(''),variantFormations=ref({7:[],3:[]})
 const workingFormations=computed(()=>editingVariant.value?variantFormations.value:formations.value)
 const baseRows=computed(()=>[...formations.value[7],...formations.value[3]])
 const validLiveries=computed(()=>liveries.value.every(l=>liveryFitsSides(formations.value[7],formations.value[3],l)))
@@ -43,7 +43,7 @@ const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,p
 const countRows=rows=>rows.reduce((n,row)=>n+row.count,0)
 const canRegisterVariant=computed(()=>editingVariant.value&&!!variantName.value.trim()&&validRunSpeed(variantSpeed.value)&&variantFormations.value[7].length>0&&variantFormations.value[3].length>0&&(variantType.value==='refit'||countRows(variantFormations.value[7])===countRows(formations.value[7])&&countRows(variantFormations.value[3])===countRows(formations.value[3])))
 async function startVariant(existing=null){
- if(editingVariant.value||liveryBusy.value||!formations.value[7].length||!formations.value[3].length||(!existing&&liveries.value.length>=12))return
+ if(editingVariant.value||liveryBusy.value||!name.value.trim()||!formations.value[7].length||!formations.value[3].length||(!existing&&liveries.value.length>=12))return
  const sequence=fileSequence,base=props.sourcePath
  liveryBusy.value=true;liveryNotice.value=''
  try{
@@ -67,7 +67,7 @@ async function saveVariant(){
  const value={name:variant.name,key:id,speedKmh:variant.speedKmh,forward:variantFormations.value[7],reverse:variantFormations.value[3]}
  const index=liveries.value.findIndex(l=>l.id===id)
  if(index>=0)liveries.value.splice(index,1,variant);else liveries.value.push(variant)
- touched.value=true;await leaveVariant();previewLivery.value=value;liveryNotice.value='도색·개조 편성을 등록했습니다. 기본 편성의 클라우드 임시 저장을 누르세요.'
+ touched.value=true;await leaveVariant();previewLivery.value=value;liveryNotice.value='같은 열차 이름 아래 도색·개조형을 등록했습니다. 클라우드 임시 저장을 누르세요.'
 }
 async function cancelVariant(){if(!editingVariant.value)return;await leaveVariant();liveryNotice.value='도색·개조 편성 작성을 취소했습니다.'}
 async function showLivery(livery){
@@ -102,7 +102,19 @@ function dropFromPalette(data,x,y){
  if(target)insertVehicle({...data,role:vehicleRole(data),count:1},target.direction,target.index)
  clearDrop()
 }
-defineExpose({previewDrop,clearDrop,dropFromPalette,addFromPalette})
+defineExpose({previewDrop,clearDrop,dropFromPalette,addFromPalette,openSavedVariant})
+async function openSavedVariant(row,variant=null){
+ if(!props.signedIn||cloudBusy.value||editingVariant.value||openingParent.value||liveryBusy.value)return
+ const stored=row?.formation,path=formationFile(row)
+ if(!stored||stored.formationMode==='free'||!path){cloudNotice.value='고정편성으로 저장된 열차를 선택하세요.';return}
+ openingParent.value=true
+ try{
+  if(props.sourcePath!==path){emit('select-source',path);await nextTick()}
+  if(props.sourcePath!==path){cloudNotice.value='기본형 원본을 찾을 수 없습니다.';return}
+  if(!await restoreCloud(row,false,fileSequence))return
+  await startVariant(variant)
+ }finally{openingParent.value=false}
+}
 function startRowDrag(event,row,direction){
  if(event.button!==0||event.target.closest('button,input,select,textarea'))return
  selectTrack(direction);rowPointer={id:row.id,direction,pointerId:event.pointerId,x:event.clientX,y:event.clientY}
@@ -146,8 +158,8 @@ async function refreshCloudRows(force=false){
  try{await promise}finally{if(listPromise===promise)listPromise=null}
 }
 async function autoRestore(sequence){
- if(!props.sourcePath||!props.signedIn||!props.cloudList||hasDraft())return
- try{await refreshCloudRows();if(sequence===fileSequence&&!hasDraft()&&fileRows.value[0])await restoreCloud(fileRows.value[0],true,sequence)}catch{if(sequence===fileSequence)cloudNotice.value='저장 편성 목록을 불러오지 못했습니다.'}
+ if(!props.sourcePath||!props.signedIn||!props.cloudList||hasDraft()||openingParent.value)return
+ try{await refreshCloudRows();if(sequence===fileSequence&&!hasDraft()&&!openingParent.value&&fileRows.value[0])await restoreCloud(fileRows.value[0],true,sequence)}catch{if(sequence===fileSequence)cloudNotice.value='저장 편성 목록을 불러오지 못했습니다.'}
 }
 async function toggleStock(){
  if(!props.signedIn||!props.cloudList||cloudBusy.value)return
@@ -215,6 +227,7 @@ async function restoreCloud(row,automatic=false,sequence=fileSequence){
   if(sequence!==fileSequence||automatic&&hasDraft())return
   formations.value={7:forward,3:reverse};name.value=stored.name;draftRevision.value=usedLatest?props.revision:stored.source.revision;speedKmh.value=validRunSpeed(stored.speedKmh)?stored.speedKmh:DEFAULT_RUN_SPEED_KMH;couplingEnabled.value=stored.couplingEnabled===true;trainType.value=stored.trainType??'';baseLiveryName.value=stored.baseLiveryName??'';liveries.value=stored.liveries??[];previewLivery.value=null;touched.value=true
   cloudNotice.value=usedLatest?'클라우드 편성을 불러왔습니다.':'변경된 원본에서 일부 차량을 찾지 못해 저장 당시 그래픽으로 복원했습니다.'
+  return true
  }catch(error){if(sequence===fileSequence)cloudNotice.value=error.message||'편성을 불러오지 못했습니다.'}
  finally{if(!automatic)cloudBusy.value=false}
 }
@@ -229,9 +242,9 @@ watch(()=>props.signedIn,signed=>{if(!signed){listGeneration++;listPromise=null;
   <div class="form-heading"><h2>{{editingVariant?'도색·개조 편성 세팅':mode==='free'?'자유편성 세팅':'편성 세팅'}}</h2><span>← {{countDirection(7)}}량 · {{countDirection(3)}}량 →</span></div>
   <div v-if="mode==='free'&&!editingVariant" class="free-header"><p class="selection-note">원본 파일을 바꿔도 현재 편성은 유지됩니다. 기관차·객차·화차를 순서대로 연결하세요.</p><button type="button" @click="newFreeFormation">새 편성</button></div>
   <div v-if="mode==='free'&&!editingVariant" class="stock-picker"><button type="button" :disabled="!signedIn||cloudBusy" @click="toggleStock">{{stockOpen?'등록 차량 접기':'등록 차량 추가'}}</button><div v-if="stockOpen" class="cloud-list"><p v-if="!stockRows.length" class="selection-note">등록된 기관차·객차·화차가 없습니다.</p><div v-for="record in stockRows" :key="record.formationId" class="cloud-row"><div><strong>{{record.formation.name}}</strong><small>{{trainTypeLabel(record.formation.trainType)}}</small></div><button type="button" :disabled="cloudBusy" @click="addRegisteredStock(record,7)">← 추가</button><button type="button" :disabled="cloudBusy" @click="addRegisteredStock(record,3)">추가 →</button></div></div></div>
-  <div v-if="editingVariant" class="variant-form"><p class="selection-note">{{name||'기본 편성'}}의 도색·개조형 · 원본 파일을 바꿔도 현재 편성이 유지됩니다.</p><div class="formation-basics"><label>도색·개조명<input v-model="variantName" maxlength="80" placeholder="예: 후기형, 신도색" /></label><label>구분<select v-model="variantType"><option value="livery">도색변경</option><option value="refit">개조형</option></select></label></div><label>최고속도 (km/h)<input v-model.number="variantSpeed" type="number" min="10" max="600" step="1" /></label><p v-if="variantType==='livery'" class="selection-note">도색변경은 기본 편성과 같은 차량 수로 구성하세요. 다른 차량 수는 개조형으로 등록할 수 있습니다.</p></div>
+  <div v-if="editingVariant" class="variant-form"><p class="selection-note">{{name}} → 도색·개조형 · 원본 파일을 바꿔도 기본형은 유지됩니다.</p><div class="formation-basics"><label>도색·개조명<input v-model="variantName" maxlength="80" placeholder="예: 후기형, 신도색" /></label><label>구분<select v-model="variantType"><option value="livery">도색변경</option><option value="refit">개조형</option></select></label></div><label>최고속도 (km/h)<input v-model.number="variantSpeed" type="number" min="10" max="600" step="1" /></label><p v-if="variantType==='livery'" class="selection-note">도색변경은 기본 편성과 같은 차량 수로 구성하세요. 다른 차량 수는 개조형으로 등록할 수 있습니다.</p></div>
   <template v-else>
-  <div class="formation-basics"><label class="form-name">편성명<input v-model="name" @input="touched=true" placeholder="예: KTX-이음 6량" /></label><label class="speed-field">최고속도 (km/h)<input v-model.number="speedKmh" @input="touched=true" type="number" min="10" max="600" step="1" /></label></div>
+  <div class="formation-basics"><label class="form-name">기관차·열차 이름<input v-model="name" @input="touched=true" placeholder="예: KTX-이음" /></label><label class="speed-field">최고속도 (km/h)<input v-model.number="speedKmh" @input="touched=true" type="number" min="10" max="600" step="1" /></label></div>
   <label>열차·차량 종류<select v-model="trainType" @change="touched=true;if(isRollingStockType(trainType))couplingEnabled=false"><option value="">미분류</option><optgroup label="운행 열차"><option v-for="kind in TRAIN_TYPES" :key="kind.id" :value="kind.id">{{kind.label}}</option></optgroup><optgroup label="차량 단품"><option v-for="kind in STOCK_TYPES" :key="kind.id" :value="kind.id">{{kind.label}}</option></optgroup></select></label>
   <p v-if="!trainType" class="selection-note">미분류 편성은 저장할 수 있지만 랜덤 운행 관람에는 등장하지 않습니다.</p>
   <p v-if="isRollingStockType(trainType)" class="selection-note">차량 단품으로 저장되며 관람 대상에서는 제외됩니다.</p>
@@ -250,10 +263,10 @@ watch(()=>props.signedIn,signed=>{if(!signed){listGeneration++;listPromise=null;
   </div>
   <div v-if="editingVariant" class="cloud-actions"><button type="button" class="cloud-save" :disabled="!canRegisterVariant" @click="saveVariant">도색·개조 등록</button><button type="button" @click="cancelVariant">취소</button></div>
   <div v-else class="livery-section">
-   <div class="form-heading"><h2>도색·개조 설정</h2><span>{{1+liveries.length}}개 유형</span></div>
-   <label>기본형 이름<input v-model="baseLiveryName" @input="touched=true" maxlength="80" placeholder="기본형" /></label>
-   <button type="button" :disabled="liveryBusy||!formations[7].length||!formations[3].length||liveries.length>=12" @click="startVariant()">도색·개조 추가</button>
-   <div v-for="livery in liveries" :key="liveryKey(livery)" class="livery-row"><span>{{livery.name}}<small> · {{livery.kind==='custom'?'이전 색상 변경':livery.variantType==='refit'?'개조형':'도색변경'}}</small><small v-if="!liveryFitsSides(formations[7],formations[3],livery)"> · 차량 불일치</small></span><button type="button" :disabled="liveryBusy||!liveryFitsSides(formations[7],formations[3],livery)" @click="showLivery(livery)">미리보기</button><button v-if="livery.kind==='manual'" type="button" :disabled="liveryBusy" @click="startVariant(livery)">편집</button><button type="button" :aria-label="livery.name+' 삭제'" @click="removeLivery(liveryKey(livery))">×</button></div>
+   <div class="form-heading"><h2>{{name.trim()||'기관차·열차'}}</h2><span>기본형 + 도색·개조 {{liveries.length}}개</span></div>
+   <label>└ 기본형 이름<input v-model="baseLiveryName" @input="touched=true" maxlength="80" placeholder="기본형" /></label>
+   <button type="button" :disabled="liveryBusy||!name.trim()||!formations[7].length||!formations[3].length||liveries.length>=12" @click="startVariant()">도색·개조 추가</button>
+   <div v-for="livery in liveries" :key="liveryKey(livery)" class="livery-row"><span>└ {{livery.name}}<small> · {{livery.kind==='custom'?'이전 색상 변경':livery.variantType==='refit'?'개조형':'도색변경'}}</small><small v-if="!liveryFitsSides(formations[7],formations[3],livery)"> · 차량 불일치</small></span><button type="button" :disabled="liveryBusy||!liveryFitsSides(formations[7],formations[3],livery)" @click="showLivery(livery)">미리보기</button><button v-if="livery.kind==='manual'" type="button" :disabled="liveryBusy" @click="startVariant(livery)">편집</button><button type="button" :aria-label="livery.name+' 삭제'" @click="removeLivery(liveryKey(livery))">×</button></div>
    <p v-if="liveryNotice" class="selection-note" role="status">{{liveryNotice}}</p>
    <p v-if="previewLivery" class="selection-note">{{previewLivery.name}} 미리보기 <button type="button" @click="previewLivery=null">기본형</button></p>
    <p v-if="!validLiveries" class="selection-note">편성 구성이 변경되었습니다. 일치하지 않는 도색을 수정하거나 제거하세요.</p>

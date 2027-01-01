@@ -73,3 +73,12 @@ export function isVerifiedRailOwner(email,verified,configured){
  const expected=normalizedOwnerEmail(configured)
  return !!expected&&(verified===true||verified==='true')&&normalizedOwnerEmail(email)===expected
 }
+
+// An existing fixed train name owns its base sprite source; other source
+// graphics are added as named variants, never implicitly replacing that base.
+export function sameFixedFormationBase(previous,next){
+ if(!previous||previous.deleted===true||next?.formationMode==='free'||previous.formationMode==='free')return true
+ const source=f=>f?.formations?.forward?.vehicles?.[0]?.sourcePath??f?.formations?.reverse?.vehicles?.[0]?.sourcePath
+ const before=source(previous),after=source(next)
+ return !before||before===after
+}

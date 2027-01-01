@@ -103,7 +103,7 @@ watch(selected,async entry=>{
   <div class="dts-tabs" role="group" aria-label="차량 분류">
    <button v-for="item in categories" :key="item.id" type="button" :aria-pressed="category===item.id" @click="chooseCategory(item.id)">{{item.label}} <small>{{entries.filter(e=>e.category===item.id).length}}</small></button>
   </div>
-  <RailFleetPreview :signed-in="props.signedIn" :viewer-key="props.viewerKey" :cloud-list="listSaved" :cloud-delete="props.cloudDelete?deleteSaved:undefined" :saved-version="savedVersion" />
+  <RailFleetPreview :signed-in="props.signedIn" :viewer-key="props.viewerKey" :cloud-list="listSaved" :cloud-delete="props.cloudDelete?deleteSaved:undefined" :saved-version="savedVersion" @edit-variant="(row,variant)=>formationForm?.openSavedVariant(row,variant)" />
   <div class="dts-workspace">
    <div class="dts-picker">
     <label>차량 계열<select v-model="family"><option value="">전체 계열</option><option v-for="item in families" :key="item" :value="item">{{item}}</option></select></label>

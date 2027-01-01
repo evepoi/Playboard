@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {liveryFitsSides,resolveLiverySides,chooseTrainLivery,liveryKey} from '../src/lib/rail-livery.mjs'
 import {bidirectionalFormationExport} from '../src/lib/dts-formation.mjs'
-import {normalizeRailFormation} from '../worker/src/rail-formation-stage.mjs'
+import {normalizeRailFormation,sameFixedFormationBase} from '../worker/src/rail-formation-stage.mjs'
 import {createRandomTraffic} from '../src/lib/rail-random-traffic.mjs'
 const rev='a'.repeat(40),base='src/locomotive/KTX/KTX_Eum/KTX_Eum.png',alt='src/locomotive/KTX/KTX_Eum/KTX_Eum_2nd.png'
 const row=(id,path)=>({name:id,spriteSet:id,sourcePath:path,role:'middle',direction:7,count:1,crop:{x:1,y:1,w:32,h:14}})
@@ -25,4 +25,13 @@ test('random operation selects a base or manually authored variant with the corr
  let seen=false
  for(let i=0;i<1000;i++){engine.step(.1);for(const t of engine.trains){seen=true;assert.equal(t.speedKmh,280);assert.equal(t.vehicles.length,3);assert.equal(t.liveryName,'개조형')}}
  assert.ok(seen)
+})
+
+test('fixed train name retains base graphics while accepting variants on another original PNG',()=>{
+ const make=(a,b,variants=[])=>normalizeRailFormation(bidirectionalFormationExport('KTX','DTS-NewGRF/DTS_World',rev,{7:a,3:b},260,false,{trainType:'highspeed',liveries:variants}))
+ const original=make(f,r),withVariant=make(f,r,[variant]),differentBase=make(vf,vr)
+ assert.equal(sameFixedFormationBase(original,withVariant),true)
+ assert.equal(sameFixedFormationBase(original,differentBase),false)
+ assert.equal(sameFixedFormationBase({deleted:true},differentBase),true)
+ assert.equal(withVariant.name,'KTX');assert.equal(withVariant.liveries[0].name,'개조형')
 })
