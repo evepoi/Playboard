@@ -183,7 +183,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
  .content-menu button.sub-menu svg{width:18px;height:18px}
  .content-menu button:hover{background:#202d3f;color:#e8edf5}
  .content-menu button[aria-pressed="true"]{background:#29384c;color:#f2e3c2;border-color:#39485c;box-shadow:inset 3px 0 #d8b97e}
- .content-view{height:100%;overflow:auto;padding:22px 30px 30px;gap:16px;scrollbar-width:thin}
+ .content-view{height:100%;overflow:auto;padding:22px 30px 30px;gap:16px;scrollbar-width:none}
  .project-heading{padding:5px 0 15px}
  .project-heading h1{font-size:22px}
  .luna-dialogue{max-width:none;box-sizing:border-box}
@@ -206,4 +206,6 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .album-photo-full img{object-fit:contain;background:#c8c8c8}
 .album-photo span{font-size:12px;font-weight:650;overflow-wrap:anywhere}.album-photo small{font-size:10px;color:#aab8ca}
 @media(min-width:1024px) and (hover:hover) and (pointer:fine){.album-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.content-view,.content-menu,.npc-lightbox{scrollbar-width:none;-ms-overflow-style:none}
+.content-view::-webkit-scrollbar,.content-menu::-webkit-scrollbar,.npc-lightbox::-webkit-scrollbar{display:none}
 </style>
