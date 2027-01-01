@@ -24,14 +24,14 @@ const label={upcoming:'예정',active:'진행 중',ended:'일정 종료',unsched
    <div class="progress-track" role="progressbar" aria-label="프로젝트 일정 진행률" :aria-valuenow="Math.floor(state.progress)" aria-valuemin="0" aria-valuemax="100"><span :style="{width:state.progress+'%'}"></span></div>
   </div>
   <div v-if="state.rows.length" class="schedule-list" aria-label="세부 일정">
-   <div v-for="row in state.rows.slice(0,3)" :key="row.id" class="schedule-row">
+   <div v-for="row in state.rows.slice(0,state.rows.length>3?2:3)" :key="row.id" class="schedule-row">
     <div class="schedule-info"><strong>{{row.title}}</strong><span>{{range(row.start,row.end)}}</span></div>
     <span class="schedule-status" :class="row.status">{{label[row.status]}}</span>
    </div>
    <details v-if="state.rows.length>3" class="schedule-more">
-    <summary><span class="more-closed">일정 더보기 (+{{state.rows.length-3}})</span><span class="more-open">일정 접기</span></summary>
+    <summary><span class="more-closed">일정 더보기 (+{{state.rows.length-2}})</span><span class="more-open">일정 접기</span></summary>
     <div class="schedule-extra">
-     <div v-for="row in state.rows.slice(3)" :key="row.id" class="schedule-row">
+     <div v-for="row in state.rows.slice(2)" :key="row.id" class="schedule-row">
       <div class="schedule-info"><strong>{{row.title}}</strong><span>{{range(row.start,row.end)}}</span></div>
       <span class="schedule-status" :class="row.status">{{label[row.status]}}</span>
      </div>
@@ -62,8 +62,8 @@ const label={upcoming:'예정',active:'진행 중',ended:'일정 종료',unsched
 .schedule-list{display:grid;border-top:1px solid #344154}
 .schedule-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #344154}
 .schedule-row:last-child{border-bottom:0;padding-bottom:0}
-.schedule-more{min-width:0;border-top:1px solid #344154;margin-top:8px}
-.schedule-more summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 0 3px;font-size:12px;font-weight:650;color:#d8b97e}
+.schedule-more{min-width:0;border-top:0;margin-top:0}
+.schedule-more summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:center;gap:6px;padding:12px 0 2px;font-size:12px;font-weight:650;color:#d8b97e}
 .schedule-more summary::-webkit-details-marker{display:none}
 .schedule-more summary::after{content:'▾'}
 .schedule-more[open] summary::after{content:'▴'}

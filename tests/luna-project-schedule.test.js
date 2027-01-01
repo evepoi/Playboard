@@ -63,8 +63,8 @@ test('multi-day photo project includes all detailed tasks in its progress calcul
  assert.equal(scheduleProgress(photo.schedule,state.end).progress,100)
 })
 
-test('project card shows first three schedules and keeps remaining rows in disclosure',async()=>{
+test('project card uses third row as disclosure when more than three schedules exist',async()=>{
  const card=await readFile(new URL('../src/components/LunaProjectCard.vue',import.meta.url),'utf8')
- assert.ok(card.includes('state.rows.slice(0,3)'));assert.ok(card.includes('state.rows.slice(3)'))
+ assert.ok(card.includes('state.rows.slice(0,state.rows.length>3?2:3)'));assert.ok(card.includes('state.rows.slice(2)'))
  assert.ok(card.includes('<details v-if="state.rows.length>3"'))
 })
