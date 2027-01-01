@@ -6,6 +6,7 @@ const props=defineProps({standardClock:{type:Function,required:true},clockMode:{
 const now=ref(props.standardClock()),world=ref(null)
 const menus=[
  {id:'rail',label:'철도',icon:'M6 19l-2 2m14-2 2 2M7 3h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-3 9h16M8 15h.01M16 15h.01'},
+ {id:'rail-editor',label:'편성 에디터',title:'철도 편성 에디터',desktopOnly:true,icon:'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4'},
  {id:'air',label:'항공',icon:'M12 2v20M12 7 3 13v3l9-3 9 3v-3l-9-6ZM12 18l-4 3m4-3 4 3'},
  {id:'ship',label:'선박',icon:'M4 13V8h16v5M8 8V4h8v4M3 17l-1-3 10-4 10 4-1 3M2 19c2 0 2 2 5 2s3-2 5-2 2 2 5 2 3-2 5-2'},
  {id:'luna',label:'루나 프로젝트',icon:'M6 5h3m6 0h3a2 2 0 0 1 2 2v13H4V7a2 2 0 0 1 2-2Zm3-2h6v4H9ZM8 11h8m-8 4h8'}
@@ -13,7 +14,12 @@ const menus=[
 const MENU_KEY='playboard.menu.v1'
 function savedMenu(){try{const id=sessionStorage.getItem(MENU_KEY);return menus.some(m=>m.id===id)?id:'rail'}catch{return 'rail'}}
 const activeMenu=ref(savedMenu())
-const activeLabel=computed(()=>menus.find(m=>m.id===activeMenu.value)?.label||'철도')
+const desktopMedia=window.matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine)')
+const desktopMode=ref(desktopMedia.matches)
+const updateDesktop=e=>{desktopMode.value=e.matches}
+const visibleMenus=computed(()=>menus.filter(menu=>!menu.desktopOnly||desktopMode.value))
+const currentMenu=computed(()=>visibleMenus.value.some(menu=>menu.id===activeMenu.value)?activeMenu.value:'rail')
+const activeLabel=computed(()=>{const menu=menus.find(m=>m.id===currentMenu.value);return menu?.title||menu?.label||'철도'})
 function selectMenu(id){activeMenu.value=id;try{sessionStorage.setItem(MENU_KEY,id)}catch{}}
 
 function exportSave(){return exportBoardSave(world.value,props.standardClock())}
@@ -32,9 +38,10 @@ function updateClock(){now.value=props.standardClock()}
 function onVisible(){if(!document.hidden)updateClock()}
 onMounted(()=>{
  world.value=readBoardSave(localStorage)
+ desktopMedia.addEventListener('change',updateDesktop)
  updateClock();timer=setInterval(updateClock,1000);document.addEventListener('visibilitychange',onVisible)
 })
-onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible)})
+onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);desktopMedia.removeEventListener('change',updateDesktop)})
 </script>
 <template>
  <div class="board">
@@ -43,17 +50,18 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
   <main data-pb-scroll>
    <section class="project-home" aria-label="프로젝트 보드">
     <nav class="content-menu" aria-label="콘텐츠 메뉴">
-     <button v-for="menu in menus" :key="menu.id" type="button" :aria-pressed="activeMenu===menu.id" @click="selectMenu(menu.id)">
+     <button v-for="menu in visibleMenus" :key="menu.id" type="button" :class="{'sub-menu':menu.desktopOnly}" :aria-label="menu.title||menu.label" :aria-pressed="currentMenu===menu.id" @click="selectMenu(menu.id)">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="menu.icon"/></svg>
       <span>{{menu.label}}</span>
      </button>
     </nav>
     <div class="content-view" data-pb-scroll>
     <div class="project-heading"><h1>{{activeLabel}}</h1></div>
-    <template v-if="activeMenu==='luna'">
+    <template v-if="currentMenu==='luna'">
      <div v-if="!projectEntries.length" class="project-empty"><p>등록된 프로젝트가 없습니다.</p></div>
      <article v-for="project in projectEntries" :key="project.id" class="project-entry"><h2>{{project.title}}</h2><p v-if="project.description">{{project.description}}</p></article>
     </template>
+    <div v-else-if="currentMenu==='rail-editor'" class="project-empty"><p>차량 그래픽 및 편성 자료 에디터 준비 중</p></div>
     <div v-else class="project-empty"><p>준비 중</p></div>
     </div>
    </section>
@@ -102,6 +110,8 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
  .content-menu{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:6px;padding:22px 14px;background:#172131;border-top:0;border-right:1px solid #344154;overflow:auto}
  .content-menu button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:48px;padding:11px 14px;font-size:14px;text-align:left;border-color:transparent;background:transparent}
  .content-menu button svg{width:22px;height:22px}
+ .content-menu button.sub-menu{margin-left:15px;width:calc(100% - 15px);min-height:42px;font-size:13px;padding-left:12px;border-left:1px solid #344154;border-radius:0 7px 7px 0}
+ .content-menu button.sub-menu svg{width:18px;height:18px}
  .content-menu button:hover{background:#202d3f;color:#e8edf5}
  .content-menu button[aria-pressed="true"]{background:#29384c;color:#f2e3c2;border-color:#39485c;box-shadow:inset 3px 0 #d8b97e}
  .content-view{height:100%;overflow:auto;padding:22px 30px 30px;gap:16px;scrollbar-width:thin}

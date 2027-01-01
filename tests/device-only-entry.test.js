@@ -23,6 +23,9 @@ test('the new project board does not advance, reset, or show old property gamepl
  assert.match(world,/max-width:none!important/)
  for(const label of ['철도','항공','선박','루나 프로젝트'])assert.ok(world.includes(label))
  assert.match(world,/sessionStorage.setItem\(MENU_KEY,id\)/)
+ assert.match(world,/id:'rail-editor'.*desktopOnly:true/)
+ assert.match(world,/!menu.desktopOnly\|\|desktopMode.value/)
+ assert.match(world,/currentMenu===\'rail-editor\'/)
  assert.doesNotMatch(world,/PropertyBoard|settleEstate|propertyAction|부동산 초기화/)
 })
 test('legacy user save is read without modifying storage or automatic progression',()=>{
