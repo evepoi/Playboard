@@ -6,7 +6,9 @@ const storage=entries=>{const map=new Map(entries);let writes=0;return {map,get 
 test('the new project board does not advance, reset, or show old property gameplay',async()=>{
  const app=await readFile(new URL('../src/App.vue',import.meta.url),'utf8')
  const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8')
- assert.match(app,/standardClock=\(\)=>clock.now\(\)/)
+ assert.match(app,/standardClock=\(\)=>\{if\(clock.hasDrift\(\)\)recoverClock\(\);return clock.now\(\)\}/)
+ assert.match(app,/clock.resume\(\).then\(updateClockMode\)/)
+ assert.match(app,/window.addEventListener\('pageshow',recoverClock\)/)
  assert.match(app,/API\+'\/api\/time'/)
  assert.match(world,/표준시간/)
  assert.match(app,/await synchronizeLogin\(\)/)
