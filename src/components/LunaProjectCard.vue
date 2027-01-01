@@ -1,8 +1,9 @@
 <script setup>
 import {computed} from 'vue'
-import {scheduleProgress} from '../lib/luna-project-schedule.mjs'
+import {scheduleProgress,projectCountdown} from '../lib/luna-project-schedule.mjs'
 const props=defineProps({project:{type:Object,required:true},now:{type:Number,required:true}})
 const state=computed(()=>scheduleProgress(props.project.schedule,props.now))
+const countdown=computed(()=>projectCountdown(state.value,props.now))
 const dateFmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'})
 const timeFmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const fmtDate=t=>dateFmt.format(t).replaceAll('-','.')
@@ -18,6 +19,7 @@ const label={upcoming:'예정',active:'진행 중',ended:'일정 종료',unsched
   </div>
   <p v-if="project.story" class="story">{{project.story}}</p>
   <div v-if="state.rows.length" class="progress-section">
+   <div v-if="countdown" class="project-countdown" :class="state.status"><span>{{countdown.label}}</span><strong>{{countdown.text}}</strong></div>
    <div class="progress-top"><span>{{range(state.start,state.end)}}</span><strong>{{Math.floor(state.progress)}}%</strong></div>
    <div class="progress-track" role="progressbar" aria-label="프로젝트 일정 진행률" :aria-valuenow="Math.floor(state.progress)" aria-valuemin="0" aria-valuemax="100"><span :style="{width:state.progress+'%'}"></span></div>
   </div>
@@ -41,6 +43,9 @@ const label={upcoming:'예정',active:'진행 중',ended:'일정 종료',unsched
 .project-status.ended,.schedule-status.ended{color:#8dc7a6}
 .story{margin:0;color:#b9c7d8;font:13px/1.55 system-ui,sans-serif;white-space:pre-wrap}
 .progress-section{display:grid;gap:6px}
+.project-countdown{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:7px;background:#202c3d;color:#b9c7d8;font-size:12px;font-weight:600}
+.project-countdown strong{font-size:20px;line-height:1.2;color:#e8edf5;font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
+.project-countdown.active strong{color:#f2d69d}
 .progress-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#aab8ca;font-variant-numeric:tabular-nums}
 .progress-top strong{font-size:13px;color:#f2e3c2}
 .progress-track{height:6px;background:#29384c;border-radius:4px;overflow:hidden}

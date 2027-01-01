@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {scheduleProgress} from '../src/lib/luna-project-schedule.mjs'
+import {scheduleProgress,projectCountdown} from '../src/lib/luna-project-schedule.mjs'
 const sample=JSON.parse(await readFile(new URL('../src/data/project-entries.json',import.meta.url),'utf8'))[0]
 const at=t=>Date.parse('2027-01-02T'+t+':00+09:00')
 test('fictional drama project has ordered realistic schedule, scheduled for Jan 2',()=>{
@@ -20,4 +20,23 @@ test('progress advances in scheduled intervals, pauses between them, ends at 100
 })
 test('invalid time entries are ignored safely',()=>{
  assert.equal(scheduleProgress([{startsAt:'bad',endsAt:'bad'}],0).status,'unscheduled')
+})
+
+test('countdown switches from start to deadline and stops at end',()=>{
+ const statusAt=now=>projectCountdown(scheduleProgress(sample.schedule,now),now)
+ assert.deepEqual(statusAt(at('09:00')),{label:'시작까지',text:'01:00:00'})
+ assert.deepEqual(statusAt(at('10:00')),{label:'마감까지',text:'07:00'})
+ assert.deepEqual(statusAt(at('13:00')),{label:'마감까지',text:'04:00'})
+ assert.deepEqual(statusAt(at('16:59')+59000),{label:'마감까지',text:'00:00:01'})
+ assert.equal(statusAt(at('17:00')),null)
+})
+test('countdown uses D-day for at least 24 hours and seconds inside two hours',()=>{
+ const start=at('10:00'),end=at('17:00')
+ const state={status:'upcoming',start,end}
+ assert.equal(projectCountdown(state,start-86400000).text,'D-1')
+ assert.equal(projectCountdown(state,start-90000000).text,'D-2')
+ assert.equal(projectCountdown(state,start-9*3600000).text,'09:00')
+ assert.equal(projectCountdown(state,start-7200000).text,'02:00:00')
+ assert.equal(projectCountdown(state,start-1000).text,'00:00:01')
+ assert.equal(projectCountdown({status:'unscheduled'},start),null)
 })

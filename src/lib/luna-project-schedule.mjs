@@ -6,3 +6,19 @@ export function scheduleProgress(schedule,now){
  const elapsed=rows.reduce((sum,r)=>sum+Math.max(0,Math.min(r.end-r.start,now-r.start)),0)
  return {start,end,progress:Math.min(100,Math.max(0,100*elapsed/total)),status:now<start?'upcoming':now>=end?'ended':'active',rows:rows.map(r=>({...r,status:now<r.start?'upcoming':now>=r.end?'ended':'active'}))}
 }
+
+export function projectCountdown(state,now){
+ if(!state||!Number.isFinite(now)||!['upcoming','active'].includes(state.status))return null
+ const upcoming=state.status==='upcoming'
+ const target=upcoming?state.start:state.end
+ if(!Number.isFinite(target))return null
+ const remaining=Math.max(0,target-now)
+ const label=upcoming?'시작까지':'마감까지'
+ if(remaining>=86400000)return {label,text:'D-'+Math.ceil(remaining/86400000)}
+ const showSeconds=remaining<=7200000
+ const units=Math.ceil(remaining/(showSeconds?1000:60000))
+ const pad=n=>String(n).padStart(2,'0')
+ const hours=Math.floor(units/(showSeconds?3600:60))
+ const minutes=Math.floor(units/(showSeconds?60:1))%60
+ return {label,text:pad(hours)+':'+pad(minutes)+(showSeconds?':'+pad(units%60):'')}
+}
