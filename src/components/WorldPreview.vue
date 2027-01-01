@@ -3,6 +3,8 @@ import {ref,computed,onMounted,onUnmounted,nextTick} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import projectEntries from '../data/project-entries.json'
 import lunaNpcs from '../data/luna-npcs.json'
+import lunaDialogues from '../data/luna-dialogues.json'
+import {resolveLunaDialogue} from '../lib/luna-dialogue.mjs'
 import {readBoardSave,writeBoardSave,exportBoardSave,isPristineBoardSave} from '../lib/board-save.mjs'
 const npcImage=path=>import.meta.env.BASE_URL+path
 const selectedNpc=ref(null),imageDialog=ref(null)
@@ -20,6 +22,7 @@ function onNpcImageClosed(){selectedNpc.value=null;releaseImagePreview?.();relea
 
 const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
 const now=ref(props.standardClock()),world=ref(null)
+const currentDialogue=computed(()=>resolveLunaDialogue(lunaDialogues,lunaNpcs,projectEntries,now.value))
 const menus=[
  {id:'rail',label:'철도',icon:'M6 19l-2 2m14-2 2 2M7 3h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-3 9h16M8 15h.01M16 15h.01'},
  {id:'rail-editor',label:'편성 에디터',title:'철도 편성 에디터',desktopOnly:true,icon:'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4'},
@@ -74,13 +77,13 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
     <div class="content-view" data-pb-scroll>
     <div class="project-heading"><h1>{{activeLabel}}</h1></div>
     <template v-if="currentMenu==='luna'">
-     <section class="luna-npcs" aria-label="가상 NPC">
-      <h2>NPC</h2>
-      <div class="npc-grid">
-       <figure v-for="npc in lunaNpcs" :key="npc.id" class="npc-profile">
-        <button type="button" class="npc-image-button" :aria-label="npc.name+' 이미지 확대'" @click="openNpcImage(npc)"><img :src="npcImage(npc.image)" :alt="npc.name+' AI 제작 가상 NPC 전신 디자인'" width="1086" height="1448" decoding="async" /><span class="npc-zoom-hint" aria-hidden="true">⤢ 확대</span></button>
-        <figcaption><strong>{{npc.name}}</strong><span>가상 NPC · AI 생성 디자인</span></figcaption>
-       </figure>
+     <section v-if="currentDialogue" class="luna-dialogue" aria-label="게임 속 NPC 대화">
+      <button type="button" class="npc-dialogue-profile" :aria-label="currentDialogue.npc.name+' 이미지 확대'" @click="openNpcImage(currentDialogue.npc)">
+       <img :src="npcImage(currentDialogue.npc.image)" :alt="currentDialogue.npc.name+' NPC 상반신 프로필'" width="1086" height="1448" decoding="async" />
+      </button>
+      <div class="npc-dialogue-text">
+       <strong>{{currentDialogue.npc.name}}</strong>
+       <p>{{currentDialogue.text}}</p>
       </div>
      </section>
      <div v-if="!projectEntries.length" class="project-empty"><p>등록된 프로젝트가 없습니다.</p></div>
@@ -93,7 +96,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
   </main>
   <dialog ref="imageDialog" class="npc-lightbox" aria-labelledby="npc-preview-title" @click.self="closeNpcImage" @close="onNpcImageClosed">
    <div v-if="selectedNpc" class="npc-lightbox-inner">
-    <div class="npc-lightbox-bar"><div><strong id="npc-preview-title">{{selectedNpc.name}}</strong><span>가상 NPC · AI 생성 디자인</span></div><button type="button" aria-label="이미지 닫기" @click="closeNpcImage" autofocus>✕</button></div>
+    <div class="npc-lightbox-bar"><div><strong id="npc-preview-title">{{selectedNpc.name}}</strong></div><button type="button" aria-label="이미지 닫기" @click="closeNpcImage" autofocus>✕</button></div>
     <img :src="npcImage(selectedNpc.image)" :alt="selectedNpc.name+' 전신 확대 이미지'" />
    </div>
   </dialog>
@@ -130,18 +133,15 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .project-heading h1{font:650 18px/1.4 system-ui,sans-serif;margin:0;color:#e8edf5;animation:none}
 .project-empty{padding:34px 0;text-align:center;color:#8fa0b6;font-size:13px}
 .project-empty p{margin:0;font:inherit;color:inherit}
-.luna-npcs{display:grid;gap:12px;min-width:0}
-.luna-npcs h2{font:650 16px/1.4 system-ui,sans-serif;margin:0;color:#e8edf5}
-.npc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),240px));gap:12px;align-items:start}
-.npc-profile{margin:0;min-width:0;border:1px solid #344154;border-radius:10px;overflow:hidden;background:#172131}
-.npc-image-button{position:relative;display:block;width:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;cursor:zoom-in;overflow:hidden}
-.npc-image-button:active{transform:none}
-.npc-image-button:focus-visible{outline:2px solid #d8b97e;outline-offset:-3px}
-.npc-zoom-hint{position:absolute;bottom:8px;right:8px;padding:4px 7px;border-radius:5px;color:#fff;background:#101722bf;font:600 11px/1.2 system-ui,sans-serif}
-.npc-profile img{display:block;width:100%;height:auto;aspect-ratio:3/4;object-fit:contain;background:#1e2938}
-.npc-profile figcaption{display:grid;gap:4px;padding:12px}
-.npc-profile figcaption strong{font-size:16px;color:#e8edf5}
-.npc-profile figcaption span{font-size:11px;color:#aab8ca}
+.luna-dialogue{display:flex;align-items:center;gap:16px;min-width:0;width:100%;max-width:780px;padding:12px;border:1px solid #344154;border-radius:10px;background:#172131}
+.npc-dialogue-profile{display:block;position:relative;overflow:hidden;flex:0 0 144px;width:144px;aspect-ratio:4/5;min-height:0;padding:0;border:0;border-radius:8px;background:#c8c8c8;cursor:zoom-in}
+.npc-dialogue-profile:active{transform:none}
+.npc-dialogue-profile:focus-visible{outline:2px solid #d8b97e;outline-offset:2px}
+.npc-dialogue-profile img{position:absolute;left:50%;top:0;transform:translateX(-50%);display:block;width:180%;max-width:none;height:auto}
+.npc-dialogue-text{align-self:center;min-width:0;display:grid;gap:10px;padding:4px 3px}
+.npc-dialogue-text strong{font-size:15px;font-weight:650;color:#f2e3c2}
+.npc-dialogue-text p{font:14px/1.6 system-ui,sans-serif;color:#e8edf5;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:600px){.luna-dialogue{gap:12px;padding:10px}.npc-dialogue-profile{flex-basis:108px;width:108px}.npc-dialogue-text{gap:6px}.npc-dialogue-text p{font-size:13px}}
 .npc-lightbox{padding:0;border:1px solid #526177;border-radius:12px;background:#172131;color:#e8edf5;max-width:96vw;max-height:94dvh;width:max-content;overflow:auto;box-shadow:0 16px 60px #0009}
 .npc-lightbox::backdrop{background:rgba(6,10,18,.82)}
 .npc-lightbox-inner{display:grid;justify-items:center}

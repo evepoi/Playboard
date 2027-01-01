@@ -1,0 +1,14 @@
+[
+  {
+    "id": "luna-start",
+    "npcId": "park-min-young",
+    "when": "no-projects",
+    "text": "안녕하세요. 어떤 프로젝트부터 시작할까요?"
+  },
+  {
+    "id": "luna-projects",
+    "npcId": "park-min-young",
+    "when": "has-projects",
+    "text": "등록된 프로젝트의 진행 상황을 확인해 볼까요?"
+  }
+]
