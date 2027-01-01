@@ -2,7 +2,7 @@
 import {ref,onMounted,watch,onBeforeUnmount} from 'vue'
 import catalog from '../data/dts-graphics.json'
 import published from '../data/rail-formations.json'
-import RailRunPreview from './RailRunPreview.vue'
+import RailRandomTraffic from './RailRandomTraffic.vue'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {DEFAULT_RUN_SPEED_KMH,validRunSpeed,mergeFleetRecords} from '../lib/rail-run-preview.mjs'
 const props=defineProps({signedIn:Boolean,cloudList:Function,savedVersion:{type:Number,default:0},active:{type:Boolean,default:true}})
@@ -41,7 +41,7 @@ onBeforeUnmount(()=>{requestId++})
   <header><div><h2>저장 편성 관람</h2><span>{{fleet.length}}개 편성</span></div><button type="button" :disabled="loading" @click="load(true)">목록 갱신</button></header>
   <p v-if="loading">저장한 열차 편성 불러오는 중…</p>
   <p v-else-if="!fleet.length">{{signedIn?'저장된 편성이 없습니다.':'발행된 편성이 없습니다. 임시 저장 편성은 로그인 후 관람할 수 있습니다.'}}</p>
-  <RailRunPreview v-else-if="active" :fleet="fleet" />
+  <RailRandomTraffic v-else-if="active" :fleet="fleet" />
   <p v-if="notice" role="status">{{notice}}</p>
  </section>
 </template>
