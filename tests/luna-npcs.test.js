@@ -15,6 +15,8 @@ test('Luna NPC uses a local AI-generated portrait asset with clear fictional des
  assert.match(world,/게임 속 NPC 대화/)
  assert.match(world,/v-if="currentDialogue"/)
  assert.match(world,/상반신 프로필/)
+ assert.match(world,/aria-label="NPC 전신 프로필"/)
+ assert.match(world,/@click="openNpcImage\(npc\)"/)
  assert.match(world,/@click="openNpcImage\(currentDialogue.npc\)"/)
  assert.match(world,/imageDialog.value.showModal\(\)/)
  assert.match(world,/@click.self="closeNpcImage"/)
