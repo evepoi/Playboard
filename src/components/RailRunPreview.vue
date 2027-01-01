@@ -62,7 +62,7 @@ function finishStop(side){
  completed.add(side)
  if((!leftStops.value.length||completed.has('left'))&&(!rightStops.value.length||completed.has('right')))restart()
 }
-watch(()=>[props.speedKmh,props.forward.map(v=>[v.id,v.count,v.sourceUrl,v.crop]),props.reverse.map(v=>[v.id,v.count,v.sourceUrl,v.crop]),props.fleet],restart,{immediate:true,deep:true})
+watch(()=>[props.speedKmh,props.forward.map(v=>[v.id,v.count,v.sourceUrl,v.crop,v.lampOffEnd]),props.reverse.map(v=>[v.id,v.count,v.sourceUrl,v.crop,v.lampOffEnd]),props.fleet],restart,{immediate:true,deep:true})
 </script>
 <template>
  <section class="run-preview" aria-label="편성 운행 미리보기">
@@ -76,23 +76,23 @@ watch(()=>[props.speedKmh,props.forward.map(v=>[v.id,v.count,v.sourceUrl,v.crop]
    <svg class="siding-rail" :viewBox="'0 0 '+stageWidth+' '+stageHeight" preserveAspectRatio="none" aria-hidden="true"><path v-for="(path,index) in branchWires" :key="'wire-'+index" :d="path" fill="none" stroke="#607288" stroke-width=".8"/><path v-for="(path,index) in branchPaths" :key="index" :d="path" fill="none" stroke="#526177" stroke-width="2.4"/><path v-for="(path,index) in branchPaths" :key="'top-'+index" :d="path" fill="none" stroke="#8c9aab" stroke-width="1"/></svg>
    <p v-if="!hasStop" class="run-empty">편성된 열차가 이곳에서 양방향 운행합니다.</p>
    <div v-if="leftStops.length" :key="'left-stop-'+cycle" ref="leftEl" class="running-train main-train run-left" :class="{'run-paused':paused}" data-run-direction="left" aria-label="순방향 대피 정차 열차" @animationend.self="finishStop('left')">
-    <template v-for="(vehicle,index) in leftStops" :key="vehicle.id??index">
-     <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" /></div>
+    <template v-for="(vehicle,index) in leftStops" :key="index">
+     <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" /></div>
     </template>
    </div>
    <div v-if="rightStops.length" :key="'right-stop-'+cycle" ref="rightEl" class="running-train main-train run-right" :class="{'run-paused':paused}" data-run-direction="right" aria-label="역방향 대피 정차 열차" @animationend.self="finishStop('right')">
-    <template v-for="(vehicle,index) in rightStops" :key="vehicle.id??index">
-     <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" /></div>
+    <template v-for="(vehicle,index) in rightStops" :key="index">
+     <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" /></div>
     </template>
    </div>
    <div v-if="forwardVehicles.length" :key="'forward-'+cycle" ref="forwardEl" class="running-train passing-train forward-pass pass-left" :class="{'run-paused':paused}" data-pass-direction="left" aria-label="순방향 본선 통과 열차">
-    <template v-for="(vehicle,index) in forwardVehicles" :key="vehicle.id??index">
-     <DtsSprite v-for="n in vehicle.count" :key="n" :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" />
+    <template v-for="(vehicle,index) in forwardVehicles" :key="index">
+     <DtsSprite v-for="n in vehicle.count" :key="n" :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" />
     </template>
    </div>
    <div v-if="reverseVehicles.length" :key="'reverse-'+cycle" ref="reverseEl" class="running-train passing-train reverse-pass pass-right" :class="{'run-paused':paused}" data-pass-direction="right" aria-label="역방향 본선 통과 열차">
-    <template v-for="(vehicle,index) in reverseVehicles" :key="vehicle.id??index">
-     <DtsSprite v-for="n in vehicle.count" :key="n" :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" />
+    <template v-for="(vehicle,index) in reverseVehicles" :key="index">
+     <DtsSprite v-for="n in vehicle.count" :key="n" :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" />
     </template>
    </div>
   </div>

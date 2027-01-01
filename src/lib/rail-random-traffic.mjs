@@ -1,5 +1,7 @@
 import {DEFAULT_RUN_SPEED_KMH,validRunSpeed} from './rail-run-preview.mjs'
 
+import {coupledVehicles,canCouple} from './rail-coupling.mjs'
+
 // Local, independent traffic queues. No server clock or saved train state is
 // mutated. Each direction reserves its main line until the train has cleared.
 export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math.random}){
@@ -25,8 +27,9 @@ export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math
  function spawn(lane,kind){
   const formation=choose(lane)
   if(!formation){lane.nextAt=time+5;return null}
-  const vehicles=formation[side(lane.direction)],length=vehicles.reduce((sum,row)=>sum+row.crop.w*zoom*row.count,0)
-  const t={id:++serial,formationId:formation.id,name:formation.name,direction:lane.direction,kind,vehicles,speedKmh:validRunSpeed(formation.speedKmh)?formation.speedKmh:DEFAULT_RUN_SPEED_KMH,width:length,x:0,phase:kind==='stop'?'entering':'passing',elapsed:0,distance:0}
+  const original=formation[side(lane.direction)],coupled=formation.couplingEnabled===true&&canCouple(original)&&random()<.45
+  const vehicles=coupled?coupledVehicles(original):original,length=vehicles.reduce((sum,row)=>sum+row.crop.w*zoom*row.count,0)
+  const t={id:++serial,formationId:formation.id,name:formation.name+(coupled?' · 중련':''),coupled,direction:lane.direction,kind,vehicles,speedKmh:validRunSpeed(formation.speedKmh)?formation.speedKmh:DEFAULT_RUN_SPEED_KMH,width:length,x:0,phase:kind==='stop'?'entering':'passing',elapsed:0,distance:0}
   t.x=startX(t);lane[kind]=t;version++;return t
  }
  function phase(t,next){t.phase=next;t.elapsed=0;version++}

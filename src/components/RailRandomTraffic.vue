@@ -1,13 +1,14 @@
 <script setup>
 import {computed,shallowRef,ref,watch,onMounted,onBeforeUnmount} from 'vue'
 import DtsSprite from './DtsSprite.vue'
+import {canCouple} from '../lib/rail-coupling.mjs'
 import {createRandomTraffic} from '../lib/rail-random-traffic.mjs'
 import {CATENARY_SPAN_METERS,PREVIEW_METERS_PER_PIXEL,sidingBlend,stationSidingPaths,fittedPreviewZoom} from '../lib/rail-run-preview.mjs'
 const props=defineProps({fleet:{type:Array,required:true}})
 const stageEl=ref(null),stageWidth=ref(700),stageHeight=ref(96),paused=ref(false),visibleTrains=shallowRef([])
 const elements=new Map()
 const rawWidth=rows=>rows.reduce((sum,v)=>sum+v.crop.w*v.count,0)
-const longest=computed(()=>Math.max(0,...props.fleet.flatMap(f=>[rawWidth(f.forward),rawWidth(f.reverse)])))
+const longest=computed(()=>Math.max(0,...props.fleet.flatMap(f=>[f.forward,f.reverse].map(rows=>rawWidth(rows)*(f.couplingEnabled&&canCouple(rows)?2:1)))))
 const previewZoom=computed(()=>fittedPreviewZoom(stageWidth.value,longest.value))
 const metersPerPixel=computed(()=>PREVIEW_METERS_PER_PIXEL*2/previewZoom.value)
 const middleY=66,trackGap=computed(()=>9*previewZoom.value/2)
@@ -64,8 +65,8 @@ onBeforeUnmount(()=>{observer?.disconnect();cancelAnimationFrame(frameId)})
    <svg class="station-platforms" :viewBox="'0 0 '+stageWidth+' '+stageHeight" preserveAspectRatio="none" aria-hidden="true"><rect :x="stageWidth*.14" :y="backStopY-4" :width="stageWidth*.72" height="4" rx="1"/><rect :x="stageWidth*.14" :y="frontStopY+3" :width="stageWidth*.72" height="4" rx="1"/></svg>
    <svg class="siding-rail" :viewBox="'0 0 '+stageWidth+' '+stageHeight" preserveAspectRatio="none" aria-hidden="true"><path v-for="(path,index) in branchWires" :key="'wire-'+index" :d="path" fill="none" stroke="#607288" stroke-width=".8"/><path v-for="(path,index) in branchPaths" :key="index" :d="path" fill="none" stroke="#526177" stroke-width="2.4"/><path v-for="(path,index) in branchPaths" :key="'top-'+index" :d="path" fill="none" stroke="#8c9aab" stroke-width="1"/></svg>
    <div v-for="train in visibleTrains" :key="train.id" :ref="el=>bindTrain(train.id,el)" class="running-train random-train" :class="[train.direction,train.kind]" :data-traffic-direction="train.direction" :data-traffic-kind="train.kind" :data-traffic-phase="train.phase" :style="{transform:'translate('+train.x+'px,-100%)'}" :aria-label="train.name">
-    <template v-for="(vehicle,index) in train.vehicles" :key="vehicle.id??index">
-     <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" /></div>
+    <template v-for="(vehicle,index) in train.vehicles" :key="index">
+     <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" /></div>
     </template>
    </div>
   </div>

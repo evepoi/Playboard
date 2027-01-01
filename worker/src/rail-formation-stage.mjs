@@ -5,6 +5,7 @@ const sourcePath=p=>typeof p==='string'&&p.length<=300&&/^src\/(locomotive|metro
 export function normalizeRailFormation(input){
  const name=shortText(input?.name,80),source=input?.source
  if(!name||source?.repository!=='DTS-NewGRF/DTS_World'||!(/^[a-f0-9]{40}$/.test(source.revision))||input.order!=='left-to-right')return null
+ if(input.couplingEnabled!==undefined&&typeof input.couplingEnabled!=='boolean')return null
  const speed=input.speedKmh
  if(speed!==undefined&&!integer(speed,10,600))return null
  const formations={}
@@ -22,7 +23,7 @@ export function normalizeRailFormation(input){
   }
   formations[key]={direction:7,travel,vehicles}
  }
- return {name,source:{repository:source.repository,revision:source.revision},order:'left-to-right',...(speed===undefined?{}:{speedKmh:speed}),formations}
+ return {name,source:{repository:source.repository,revision:source.revision},order:'left-to-right',...(speed===undefined?{}:{speedKmh:speed}),...(input.couplingEnabled===true?{couplingEnabled:true}:{}),formations}
 }
 export function normalizedOwnerEmail(value){
  return typeof value==='string'&&value.trim().length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())?value.trim().toLowerCase():''

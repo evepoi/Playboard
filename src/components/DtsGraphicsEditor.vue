@@ -4,6 +4,7 @@ import catalog from '../data/dts-graphics.json'
 import DtsFormationForm from './DtsFormationForm.vue'
 import RailFleetPreview from './RailFleetPreview.vue'
 import DtsSprite from './DtsSprite.vue'
+import {lampReferenceFrame} from '../lib/rail-coupling.mjs'
 import {validSpriteCrop} from '../lib/dts-formation.mjs'
 import {parseSideSpriteSets,relatedGraphicScripts} from '../lib/dts-side-sprites.mjs'
 const props=defineProps({signedIn:Boolean,cloudSave:Function,cloudList:Function})
@@ -42,7 +43,7 @@ function onLoad(event){width.value=event.target.naturalWidth;height.value=event.
 function selectSide(set){selectedSetId.value=set.id}
 function paletteData(set){
  const frame=set.directions[7];if(!selected.value||!frame)return null
- return {name:set.id,sourcePath:selected.value.path,sourceUrl:sourceUrl.value,sourceWidth:width.value,sourceHeight:height.value,crop:{...frame},direction:7,spriteSet:set.id,directions:{7:{...frame}},chromaKey:chromaKey.value}
+ return {name:set.id,sourcePath:selected.value.path,sourceUrl:sourceUrl.value,sourceWidth:width.value,sourceHeight:height.value,crop:{...frame},direction:7,spriteSet:set.id,directions:{7:{...frame}},chromaKey:chromaKey.value,lampReferenceCrop:lampReferenceFrame(sets.value,set.id)}
 }
 function keyboardSelect(event,set){if(event.detail!==0)return;const data=paletteData(set);if(data){selectSide(set);formationForm.value?.addFromPalette(data)}}
 function startVehicleDrag(event,set){

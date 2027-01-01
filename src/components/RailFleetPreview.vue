@@ -23,7 +23,7 @@ async function load(force=false){
   try{
    const [forward,reverse]=await Promise.all(['forward','reverse'].map(side=>Promise.all(f.formations[side].vehicles.map(v=>resolveCar(v,f.source.revision)))))
    if(!forward.length||!reverse.length)return null
-   return {id:record.id,name:f.name,speedKmh:validRunSpeed(f.speedKmh)?f.speedKmh:DEFAULT_RUN_SPEED_KMH,forward,reverse}
+   return {id:record.id,name:f.name,couplingEnabled:f.couplingEnabled===true,speedKmh:validRunSpeed(f.speedKmh)?f.speedKmh:DEFAULT_RUN_SPEED_KMH,forward,reverse}
   }catch{return null}
  }))
  if(request!==requestId)return
