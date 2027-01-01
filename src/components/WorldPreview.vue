@@ -7,17 +7,17 @@ import {TIME_MODEL} from '../../worker/src/time-model.mjs'
 import {learnSkill} from '../../worker/src/property-skills.mjs'
 import {acceptJob} from '../../worker/src/property-jobs.mjs'
 const KEY='playboard-world-v1'
-const props=defineProps({deviceClock:{type:Function,required:true}})
+const props=defineProps({deviceClock:{type:Function,required:true},syncBusy:Boolean})
 const clockNow=()=>props.deviceClock()
 const now=ref(clockNow()),world=ref(null)
 const propertyMessage=ref('')
 const propertyState=computed(()=>world.value?.propertyGame)
 function estateTick(){
- if(!world.value?.propertyGame)return
+ if(props.syncBusy||!world.value?.propertyGame)return
  if(settleEstate(world.value.propertyGame,clockNow()))persist(world.value)
 }
 async function propertyAction(action,id,price){
- if(!world.value)return
+ if(props.syncBusy||!world.value)return
  const messages={buy:'매입 완료',renovate:'수리 외주 시작',repair:'수리 외주 시작',upgrade:'리모델링 외주 시작 · 접속하지 않아도 진행됩니다',rentStart:'임대 시작',rentStop:'임대 종료',list:'매각 매물 등록 완료 · 매수자 대기 중',cancel:'매각 등록 취소 완료',reset:'부동산 초기화 완료',learn:'능력 습득 완료',job:'외주 업무 시작 · 미접속 중에도 진행'}
  if(!world.value.propertyGame)world.value.propertyGame=freshEstate()
  const state=world.value.propertyGame,at=clockNow()
@@ -33,9 +33,13 @@ const gameTime=computed(()=>now.value)
 function fresh(){return {timeModel:TIME_MODEL}}
 function persist(w){const save=propertyOnlySave(JSON.parse(JSON.stringify(w)),clockNow());localStorage.setItem(KEY,JSON.stringify(save))}
 function reset(){
- if(!world.value||!confirm('이 기기의 부동산 진행 데이터만 초기화할까요?'))return
+ if(props.syncBusy||!world.value||!confirm('이 기기의 부동산 진행 데이터만 초기화할까요?'))return
  world.value.propertyGame=freshEstate();propertyMessage.value='부동산 초기화 완료';persist(world.value)
 }
+function exportSave(){return world.value?propertyOnlySave(JSON.parse(JSON.stringify(world.value)),clockNow()):null}
+function importSave(save){if(!save||typeof save!=='object')return;world.value=propertyOnlySave(JSON.parse(JSON.stringify(save)),clockNow());world.value.propertyGame??=freshEstate();persist(world.value)}
+function isPristine(){return !world.value||JSON.stringify(world.value.propertyGame)===JSON.stringify(freshEstate())}
+defineExpose({exportSave,importSave,isPristine})
 function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
 let timer
 function updateClock(){now.value=clockNow();estateTick()}
@@ -52,7 +56,7 @@ onMounted(()=>{
 onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible)})
 </script>
 <template>
-<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row standard-row"><span>기기시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div></div></header><main><PropertyBoard :state="propertyState" :now="gameTime"  :message="propertyMessage" @action="propertyAction"/></main><footer><button class="reset" @click="reset">부동산 초기화</button></footer></div>
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row standard-row"><span>기기시간 :</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div></div></header><slot name="account"/><main><PropertyBoard :state="propertyState" :now="gameTime" :read-only="syncBusy" :message="propertyMessage" @action="propertyAction"/></main><footer><button :disabled="syncBusy" class="reset" @click="reset">부동산 초기화</button></footer></div>
 </template>
 <style scoped>
 .board{position:fixed;inset:0;background:#101722;color:#e8edf5;display:flex;flex-direction:column;font:14px/1.45 system-ui,sans-serif}
