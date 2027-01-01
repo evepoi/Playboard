@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {runTiming,validRunSpeed,passTravelSeconds,sidingRunTiming,CATENARY_SPAN_METERS,CATENARY_SPAN_PIXELS,sidingBlend,sidingPaths,fittedPreviewZoom} from '../src/lib/rail-run-preview.mjs'
+import {runTiming,validRunSpeed,passTravelSeconds,sidingRunTiming,CATENARY_SPAN_METERS,CATENARY_SPAN_PIXELS,sidingBlend,sidingPaths,fittedPreviewZoom,stationSidingPaths} from '../src/lib/rail-run-preview.mjs'
 import {bidirectionalFormationExport} from '../src/lib/dts-formation.mjs'
 test('configured speed affects travel duration but preserves a two-second turnaround gap',()=>{
  const slow=runTiming(80),fast=runTiming(300)
@@ -43,4 +43,11 @@ test('long consist fits inside the central siding and preserves simulated distan
  assert.ok(zoom*640<=700*.70+1e-9)
  assert.equal(fittedPreviewZoom(700,64),2)
  assert.equal(passTravelSeconds(300,500,100,.8),passTravelSeconds(300,500,100,.4)*2)
+})
+
+test('station layout uses four distinct tracks, each siding branches outward without crossing',()=>{
+ const [back,front]=stationSidingPaths(1000,61,70,52,79)
+ assert.match(back,/ H /);assert.match(front,/ H /)
+ assert.ok(back.includes(' 52 H '));assert.ok(front.includes(' 79 H '))
+ assert.match(back,/^M 80 61 C /);assert.match(front,/^M 80 70 C /)
 })

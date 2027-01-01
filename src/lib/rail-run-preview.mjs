@@ -89,3 +89,11 @@ export function mergeFleetRecords(published,staged){
  for(const row of staged)add(row.formationId,row.formation,row.savedAt)
  return [...records.values()]
 }
+
+// Double main lines with an outer platform siding for each direction.
+// The sidings are independent and never cross the opposing main line.
+export function stationSidingPaths(width,backMain,frontMain,backStop,frontStop){
+ const a=width*SIDING_START,b=width*SIDING_JOIN,c=width-b,d=width-a,delta=(b-a)/3
+ const path=(main,stop)=>`M ${a} ${main} C ${a+delta} ${main} ${b-delta} ${stop} ${b} ${stop} H ${c} C ${c+delta} ${stop} ${d-delta} ${main} ${d} ${main}`
+ return [path(backMain,backStop),path(frontMain,frontStop)]
+}

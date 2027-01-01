@@ -9,7 +9,7 @@ import {parseSideSpriteSets,relatedGraphicScripts} from '../lib/dts-side-sprites
 const props=defineProps({signedIn:Boolean,cloudSave:Function,cloudList:Function})
 const categories=[{id:'locomotive',label:'기관차·일반열차'},{id:'metro',label:'도시철도'},{id:'wagon',label:'객차·화차'}]
 const entries=catalog.entries.map(entry=>{const parts=entry.path.split('/');return {...entry,category:parts[1],family:parts[2],name:parts.at(-1)}})
-const category=ref('locomotive'),family=ref('KTX'),query=ref(''),fleetOpen=ref(false),fleetVisited=ref(false)
+const category=ref('locomotive'),family=ref('KTX'),query=ref(''),savedVersion=ref(0)
 const selectedPath=ref('src/locomotive/KTX/KTX_Eum/KTX_Eum.png')
 const chromaKey=ref(true),formationForm=ref(null),dragGhost=ref(null)
 let pointerDrag=null
@@ -25,8 +25,19 @@ const githubUrl=computed(()=>selected.value?'https://github.com/'+catalog.reposi
 const visibleSets=computed(()=>sets.value.map(set=>({...set,directions:Object.fromEntries(Object.entries(set.directions).filter(([n,f])=>n==='7'&&validSpriteCrop(f,width.value,height.value)))})).filter(set=>Object.keys(set.directions).length))
 const activeSet=computed(()=>visibleSets.value.find(set=>set.id===selectedSetId.value)||visibleSets.value[0]||null)
 const scriptCache=new Map();let lookup=0
-function chooseCategory(value){fleetOpen.value=false;if(category.value!==value){category.value=value;family.value='';query.value=''}}
-function openFleet(){cancelVehicleDrag();fleetVisited.value=true;fleetOpen.value=!fleetOpen.value}
+function chooseCategory(value){if(category.value!==value){category.value=value;family.value='';query.value=''}}
+let listCache=null,listInFlight=null,listGeneration=0
+function clearListCache(){listCache=null;listInFlight=null;listGeneration++}
+function listSaved(force=false){
+ if(!props.signedIn||!props.cloudList)return Promise.resolve({formations:[]})
+ if(listInFlight)return listInFlight
+ if(listCache&&!force)return Promise.resolve(listCache)
+ const generation=listGeneration
+ const promise=Promise.resolve().then(()=>props.cloudList()).then(data=>{if(generation===listGeneration)listCache=data;return data}).finally(()=>{if(listInFlight===promise)listInFlight=null})
+ listInFlight=promise;return promise
+}
+async function saveSaved(payload){const receipt=await props.cloudSave(payload);clearListCache();savedVersion.value++;return receipt}
+watch(()=>props.signedIn,clearListCache)
 function onLoad(event){width.value=event.target.naturalWidth;height.value=event.target.naturalHeight;imageError.value=false}
 function selectSide(set){selectedSetId.value=set.id}
 function paletteData(set){
@@ -86,11 +97,10 @@ watch(selected,async entry=>{
    <a href="https://github.com/DTS-NewGRF/DTS_World" target="_blank" rel="noopener noreferrer">DTS 원본</a>
   </header>
   <div class="dts-tabs" role="group" aria-label="차량 분류">
-   <button v-for="item in categories" :key="item.id" type="button" :aria-pressed="!fleetOpen&&category===item.id" @click="chooseCategory(item.id)">{{item.label}} <small>{{entries.filter(e=>e.category===item.id).length}}</small></button>
-   <button type="button" :aria-pressed="fleetOpen" @click="openFleet">저장 편성 관람</button>
+   <button v-for="item in categories" :key="item.id" type="button" :aria-pressed="category===item.id" @click="chooseCategory(item.id)">{{item.label}} <small>{{entries.filter(e=>e.category===item.id).length}}</small></button>
   </div>
-  <RailFleetPreview v-if="fleetVisited" v-show="fleetOpen" :active="fleetOpen" :signed-in="props.signedIn" :cloud-list="props.cloudList" />
-  <div v-show="!fleetOpen" class="dts-workspace">
+  <RailFleetPreview :signed-in="props.signedIn" :cloud-list="listSaved" :saved-version="savedVersion" />
+  <div class="dts-workspace">
    <div class="dts-picker">
     <label>차량 계열<select v-model="family"><option value="">전체 계열</option><option v-for="item in families" :key="item" :value="item">{{item}}</option></select></label>
     <label>그래픽 검색<input v-model="query" type="search" placeholder="파일명 또는 차량명" /></label>
@@ -121,7 +131,7 @@ watch(selected,async entry=>{
      <p class="dts-note">차량 이미지를 원하는 편성 영역에 드래그하세요. 클릭하면 선택한 편성에 연결됩니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
-    <DtsFormationForm ref="formationForm" :signed-in="props.signedIn" :cloud-save="props.cloudSave" :cloud-list="props.cloudList" :repository="catalog.repository" :revision="catalog.revision" :source-path="selected?.path" :active="!fleetOpen" />
+    <DtsFormationForm ref="formationForm" :signed-in="props.signedIn" :cloud-save="props.cloudSave?saveSaved:undefined" :cloud-list="props.cloudList?listSaved:undefined" :repository="catalog.repository" :revision="catalog.revision" :source-path="selected?.path" />
    </div>
   </div>
   <Teleport to="body"><div v-if="dragGhost" class="dts-drag-ghost" :style="{left:dragGhost.x+8+'px',top:dragGhost.y+8+'px'}"><DtsSprite :source-url="dragGhost.sourceUrl" :crop="dragGhost.crop" :source-width="dragGhost.sourceWidth" :source-height="dragGhost.sourceHeight" :zoom="2" :chroma-key="dragGhost.chromaKey" /></div></Teleport>

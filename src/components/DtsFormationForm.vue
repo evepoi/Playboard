@@ -88,7 +88,7 @@ async function refreshCloudRows(force=false){
  if(!props.signedIn||!props.cloudList)return
  if(listPromise)return listPromise
  if(cloudFetched&&!force)return
- listPromise=(async()=>{const data=await props.cloudList();if(props.signedIn){cloudRows.value=Array.isArray(data.formations)?data.formations:[];cloudFetched=true}})()
+ listPromise=(async()=>{const data=await props.cloudList(force);if(props.signedIn){cloudRows.value=Array.isArray(data.formations)?data.formations:[];cloudFetched=true}})()
  try{await listPromise}finally{listPromise=null}
 }
 async function autoRestore(sequence){
