@@ -170,6 +170,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
  .content-view{height:100%;overflow:auto;padding:22px 30px 30px;gap:16px;scrollbar-width:thin}
  .project-heading{padding:5px 0 15px}
  .project-heading h1{font-size:22px}
+ .luna-dialogue{max-width:none;box-sizing:border-box}
  .project-empty{padding:44px 0}
 }
 </style>

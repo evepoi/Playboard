@@ -52,4 +52,5 @@ const label={upcoming:'예정',active:'진행 중',ended:'일정 종료',unsched
 .schedule-info strong{font-size:13px;font-weight:650}
 .schedule-info span{font-size:11px;color:#aab8ca;font-variant-numeric:tabular-nums}
 @media(max-width:420px){.luna-project-card{padding:12px;gap:11px}.project-name h2{font-size:15px}.progress-top{font-size:11px}}
+@media(min-width:768px) and (hover:hover) and (pointer:fine){.luna-project-card{max-width:none;box-sizing:border-box}}
 </style>
