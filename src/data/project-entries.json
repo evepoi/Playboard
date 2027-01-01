@@ -1,26 +1,26 @@
 [
   {
-    "id": "drama-proposal-2027-01-02",
-    "title": "신작 드라마 출연 제안 검토",
+    "id": "secretary-office-2027-01-02",
+    "title": "민영의 연초 비서 업무",
     "fictional": true,
     "npcId": "park-min-young",
-    "story": "새해 첫날 밤, 철도회사를 배경으로 한 새로운 드라마 대본이 도착했다.",
+    "story": "정민과 아직 만나기 전, 민영은 한 기업의 비서로 근무한다. 새해 첫 임원회의를 앞두고 회의자료와 임원 일정을 정리하기 위해 출근한다.",
     "schedule": [
       {
-        "id": "script-review",
-        "title": "신작 대본 1·2회 검토",
+        "id": "meeting-materials",
+        "title": "새해 경영회의 자료 검토·정리",
         "startsAt": "2027-01-02T10:00:00+09:00",
         "endsAt": "2027-01-02T12:00:00+09:00"
       },
       {
-        "id": "agency-meeting",
-        "title": "소속사와 출연 방향 협의",
+        "id": "executive-schedule",
+        "title": "임원 일정 및 회의실 조율",
         "startsAt": "2027-01-02T14:00:00+09:00",
         "endsAt": "2027-01-02T14:40:00+09:00"
       },
       {
-        "id": "review-report",
-        "title": "출연 제안 검토 결과 정리",
+        "id": "office-report",
+        "title": "회의 준비 현황 보고 및 업무 마무리",
         "startsAt": "2027-01-02T16:30:00+09:00",
         "endsAt": "2027-01-02T17:00:00+09:00"
       }
