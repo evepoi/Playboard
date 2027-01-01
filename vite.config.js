@@ -24,5 +24,5 @@ export default defineConfig({
       },
     },
   ],
-  define: { __BUILD_DATE__: JSON.stringify(date) },
+  define: { __BUILD_DATE__: JSON.stringify(date), __PB_BUILD_REVISION__: JSON.stringify(revision) },
 })
