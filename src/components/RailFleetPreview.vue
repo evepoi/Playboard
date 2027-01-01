@@ -1,8 +1,9 @@
 <script setup>
-import {ref,onMounted,watch,onBeforeUnmount} from 'vue'
+import {computed,ref,onMounted,watch,onBeforeUnmount} from 'vue'
 import catalog from '../data/dts-graphics.json'
 import published from '../data/rail-formations.json'
 import RailRandomTraffic from './RailRandomTraffic.vue'
+import {trafficGroup} from '../lib/rail-random-traffic.mjs'
 import {cachedViewerFleet,rememberViewerFleet,clearViewerCache} from '../lib/rail-viewer-cache.mjs'
 import {resolveLiverySides} from '../lib/rail-livery.mjs'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
@@ -11,6 +12,7 @@ const props=defineProps({signedIn:Boolean,viewerKey:String,cloudList:Function,sa
 const resolver=createDtsResolver(catalog)
 const fleet=ref(cachedViewerFleet(props.viewerKey)),loading=ref(false),notice=ref('')
 const viewerStarted=ref(fleet.value.length>0)
+const unclassified=computed(()=>fleet.value.filter(f=>!trafficGroup(f)).length)
 let requestId=0
 async function resolveCar(vehicle,revision){
  try{return await resolver.resolve(vehicle,revision)}catch{return resolver.resolve(vehicle,revision,{latest:false})}
@@ -46,6 +48,7 @@ onBeforeUnmount(()=>{requestId++})
   <p v-if="loading&&!viewerStarted">저장한 열차 편성 불러오는 중…</p>
   <p v-else-if="!viewerStarted&&!fleet.length">{{signedIn?'저장된 편성이 없습니다.':'발행된 편성이 없습니다. 임시 저장 편성은 로그인 후 관람할 수 있습니다.'}}</p>
   <RailRandomTraffic v-if="active&&viewerStarted" :key="viewerKey" :fleet="fleet" :persistence-key="viewerKey" layout="through" />
+  <p v-if="unclassified">미분류 {{unclassified}}개 편성은 관람에서 제외됩니다. 편성 에디터에서 열차 종류를 지정하세요.</p>
   <p v-if="notice" role="status">{{notice}}</p>
  </section>
 </template>

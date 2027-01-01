@@ -186,6 +186,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
   <div v-if="mode==='free'" class="free-header"><p class="selection-note">원본 파일을 바꿔도 현재 편성은 유지됩니다. 기관차·객차·화차를 순서대로 연결하세요.</p><button type="button" @click="newFreeFormation">새 편성</button></div>
   <div class="formation-basics"><label class="form-name">편성명<input v-model="name" @input="touched=true" placeholder="예: KTX-이음 6량" /></label><label class="speed-field">최고속도 (km/h)<input v-model.number="speedKmh" @input="touched=true" type="number" min="10" max="600" step="1" /></label></div>
   <label>열차 종류<select v-model="trainType" @change="touched=true"><option value="">미분류</option><option v-for="kind in TRAIN_TYPES" :key="kind.id" :value="kind.id">{{kind.label}}</option></select></label>
+  <p v-if="!trainType" class="selection-note">미분류 편성은 저장할 수 있지만 랜덤 운행 관람에는 등장하지 않습니다.</p>
   <label class="coupling-field"><input v-model="couplingEnabled" @change="touched=true" type="checkbox" /> 복합열차 허용 (단독·중련)</label>
   <div v-for="track in tracks" :key="track.id" class="track-block">
    <button type="button" class="track-heading" :aria-pressed="activeDirection===track.id" @click="selectTrack(track.id)"><strong>{{track.label}}</strong><span>{{countDirection(track.id)}}량</span></button>

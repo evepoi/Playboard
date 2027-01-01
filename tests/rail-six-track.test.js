@@ -17,7 +17,7 @@ test('saved random viewing uses six overlapping tracks in the requested back-to-
   assert.equal(new Set(trains.map(t=>t.laneId)).size,trains.length)
   for(const t of trains){
    const lane=THROUGH_LANES.find(l=>l.id===t.laneId),formation=fleet.find(f=>f.id===t.formationId),partner=fleet.find(f=>f.id===t.partnerId)
-   assert.equal(t.kind,'pass');assert.equal(t.phase,'passing');assert.equal(t.direction,lane.direction);assert.equal(trafficGroup(formation),lane.group)
+   assert.notEqual(t.formationId,'legacy');assert.notEqual(t.partnerId,'legacy');assert.equal(t.kind,'pass');assert.equal(t.phase,'passing');assert.equal(t.direction,lane.direction);assert.equal(trafficGroup(formation),lane.group)
    if(partner)assert.equal(trafficGroup(partner),lane.group)
    assert.equal(t.speedKmh,partner?Math.min(formation.speedKmh,partner.speedKmh):formation.speedKmh)
    if(prior.has(t.id))assert.ok(Math.abs(Math.abs(t.x-prior.get(t.id))-t.speedKmh/3.6/.4*.05)<1e-6)
@@ -36,4 +36,22 @@ test('editor preview keeps only two stopping tracks, center dwell, then departur
   for(const t of e.trains){assert.equal(t.kind,'stop');directions.add(t.direction);states.add(t.phase);if(t.phase==='dwelling')assert.equal(t.x,(geometry.width-t.width)/2)}
  }
  assert.equal(directions.size,2);assert.ok(states.has('entering')&&states.has('dwelling')&&states.has('departing'))
+})
+
+test('unclassified trains cannot use any of six tracks, including when resumed from an outdated snapshot',()=>{
+ assert.equal(trafficGroup({trainType:''}),null)
+ assert.equal(trafficGroup({trainType:'not-a-class'}),null)
+ const unclassified=make('legacy','',320),metro=make('M','metro',80)
+ const engine=createRandomTraffic([unclassified,metro],{...geometry,layout:'through',random:rng(49)})
+ for(let i=0;i<500;i++)engine.step(.05)
+ const state=engine.snapshot()
+ const wrong=state.lanes.find(l=>l.group==='normal')
+ const correct=state.lanes.find(l=>l.group==='metro'&&l.pass)
+ const fake={id:800,formationId:'legacy',trainType:'',partnerId:null,coupled:false,kind:'pass',phase:'passing',direction:wrong.direction,laneId:wrong.id,vehicles:[v],width:64,x:20,speedKmh:320,distance:10,elapsed:0}
+ wrong.pass=fake
+ const next=createRandomTraffic([unclassified,metro],{...geometry,layout:'through',snapshot:state,random:rng(49)})
+ assert.ok(next.trains.every(t=>t.formationId==='M'&&t.laneGroup==='metro'))
+ if(correct)assert.ok(next.trains.some(t=>t.id===correct.pass.id))
+ next.setFleet([{...metro,trainType:'highspeed'}])
+ assert.equal(next.trains.length,0)
 })
