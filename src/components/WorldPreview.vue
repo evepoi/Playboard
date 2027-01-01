@@ -2,6 +2,7 @@
 import {ref,computed,onMounted,onUnmounted,nextTick} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import projectEntries from '../data/project-entries.json'
+import LunaProjectCard from './LunaProjectCard.vue'
 import lunaNpcs from '../data/luna-npcs.json'
 import lunaDialogues from '../data/luna-dialogues.json'
 import {resolveLunaDialogue} from '../lib/luna-dialogue.mjs'
@@ -87,7 +88,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       </div>
      </section>
      <div v-if="!projectEntries.length" class="project-empty"><p>등록된 프로젝트가 없습니다.</p></div>
-     <article v-for="project in projectEntries" :key="project.id" class="project-entry"><h2>{{project.title}}</h2><p v-if="project.description">{{project.description}}</p></article>
+     <LunaProjectCard v-for="project in projectEntries" :key="project.id" :project="project" :now="now" />
     </template>
     <div v-else-if="currentMenu==='rail-editor'" class="project-empty"><p>차량 그래픽 및 편성 자료 에디터 준비 중</p></div>
     <div v-else class="project-empty"><p>준비 중</p></div>
