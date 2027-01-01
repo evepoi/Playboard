@@ -7,10 +7,10 @@ import DtsSprite from './DtsSprite.vue'
 import {lampReferenceFrame} from '../lib/rail-coupling.mjs'
 import {validSpriteCrop} from '../lib/dts-formation.mjs'
 import {parseSideSpriteSets,relatedGraphicScripts} from '../lib/dts-side-sprites.mjs'
-const props=defineProps({signedIn:Boolean,viewerKey:String,cloudSave:Function,cloudList:Function})
+const props=defineProps({signedIn:Boolean,viewerKey:String,cloudSave:Function,cloudList:Function,cloudDelete:Function})
 const categories=[{id:'locomotive',label:'기관차·일반열차'},{id:'metro',label:'도시철도'},{id:'wagon',label:'객차·화차'}]
 const entries=catalog.entries.map(entry=>{const parts=entry.path.split('/');return {...entry,category:parts[1],family:parts[2],name:parts.at(-1)}})
-const formationMode=ref('fixed'),manualVariantEditing=ref(false)
+const formationMode='fixed'
 function selectGraphicPath(path){const entry=entries.find(e=>e.path===path);if(!entry)return;category.value=entry.category;family.value=entry.family;query.value='';selectedPath.value=path}
 const category=ref('locomotive'),family=ref('KTX'),query=ref(''),savedVersion=ref(0)
 const selectedPath=ref('src/locomotive/KTX/KTX_Eum/KTX_Eum.png')
@@ -40,6 +40,7 @@ function listSaved(force=false){
  listInFlight=promise;return promise
 }
 async function saveSaved(payload){const receipt=await props.cloudSave(payload);clearListCache();savedVersion.value++;return receipt}
+async function deleteSaved(id,savedAt){const receipt=await props.cloudDelete(id,savedAt);clearListCache();savedVersion.value++;return receipt}
 watch(()=>[props.signedIn,props.viewerKey],clearListCache)
 function onLoad(event){width.value=event.target.naturalWidth;height.value=event.target.naturalHeight;imageError.value=false}
 function selectSide(set){selectedSetId.value=set.id}
@@ -102,8 +103,7 @@ watch(selected,async entry=>{
   <div class="dts-tabs" role="group" aria-label="차량 분류">
    <button v-for="item in categories" :key="item.id" type="button" :aria-pressed="category===item.id" @click="chooseCategory(item.id)">{{item.label}} <small>{{entries.filter(e=>e.category===item.id).length}}</small></button>
   </div>
-  <RailFleetPreview :signed-in="props.signedIn" :viewer-key="props.viewerKey" :cloud-list="listSaved" :saved-version="savedVersion" />
-  <div class="dts-mode" role="group" aria-label="편성 방식"><button type="button"  :disabled="manualVariantEditing" :aria-pressed="formationMode==='fixed'" @click="formationMode='fixed'">고정편성</button><button type="button"  :disabled="manualVariantEditing" :aria-pressed="formationMode==='free'" @click="formationMode='free'">자유편성 · 기관차·객화차</button></div>
+  <RailFleetPreview :signed-in="props.signedIn" :viewer-key="props.viewerKey" :cloud-list="listSaved" :cloud-delete="props.cloudDelete?deleteSaved:undefined" :saved-version="savedVersion" />
   <div class="dts-workspace">
    <div class="dts-picker">
     <label>차량 계열<select v-model="family"><option value="">전체 계열</option><option v-for="item in families" :key="item" :value="item">{{item}}</option></select></label>
@@ -135,7 +135,7 @@ watch(selected,async entry=>{
      <p class="dts-note">차량 이미지를 원하는 편성 영역에 드래그하세요. 클릭하면 선택한 편성에 연결됩니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
-    <DtsFormationForm ref="formationForm" :mode="formationMode" @select-source="selectGraphicPath" @manual-edit="manualVariantEditing=$event" :signed-in="props.signedIn" :cloud-save="props.cloudSave?saveSaved:undefined" :cloud-list="props.cloudList?listSaved:undefined" :repository="catalog.repository" :revision="catalog.revision" :source-path="selected?.path" />
+    <DtsFormationForm ref="formationForm" :mode="formationMode" @select-source="selectGraphicPath" :signed-in="props.signedIn" :cloud-save="props.cloudSave?saveSaved:undefined" :cloud-list="props.cloudList?listSaved:undefined" :cloud-delete="props.cloudDelete?deleteSaved:undefined" :saved-version="savedVersion" :repository="catalog.repository" :revision="catalog.revision" :source-path="selected?.path" />
    </div>
   </div>
   <Teleport to="body"><div v-if="dragGhost" class="dts-drag-ghost" :style="{left:dragGhost.x+8+'px',top:dragGhost.y+8+'px'}"><DtsSprite :source-url="dragGhost.sourceUrl" :crop="dragGhost.crop" :source-width="dragGhost.sourceWidth" :source-height="dragGhost.sourceHeight" :zoom="2" :chroma-key="dragGhost.chromaKey" /></div></Teleport>

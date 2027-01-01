@@ -86,7 +86,10 @@ export function mergeFleetRecords(published,staged){
   if(!records.has(id)||records.get(id).savedAt<=time)records.set(id,{id,formation,savedAt:time})
  }
  for(const row of published)add(row.id,row,row.savedAt)
- for(const row of staged)add(row.formationId,row.formation,row.savedAt)
+ for(const row of [...staged].sort((a,b)=>Number(a.savedAt)-Number(b.savedAt))){
+  if(row.deleted===true){const current=records.get(row.formationId);if(current&&current.savedAt<=Number(row.savedAt))records.delete(row.formationId)}
+  else add(row.formationId,row.formation,row.savedAt)
+ }
  return [...records.values()]
 }
 

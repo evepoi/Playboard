@@ -23,3 +23,12 @@ test('nightly merge preserves optional configured operating speed and older save
  entry.payload=JSON.stringify({...f('invalid speed'),speedKmh:601})
  assert.throws(()=>mergeRailStaging([entry],[]),/Invalid formation/)
 })
+
+test('deletion removes only the selected formation and survives save replay and later recreation',()=>{
+ const other=row(2,'b'.repeat(64)),first=row(1),deleted={...row(3),payload:JSON.stringify({deleted:true})}
+ const published=mergeRailStaging([first,other],[]).output
+ const result=mergeRailStaging([deleted],published)
+ assert.equal(result.output.length,1);assert.equal(result.output[0].id,other.formation_id);assert.deepEqual(result.ack,[deleted.save_id])
+ assert.deepEqual(mergeRailStaging([first,deleted],result.output).output,result.output)
+ assert.equal(mergeRailStaging([deleted,row(4)],result.output).output.length,2)
+})

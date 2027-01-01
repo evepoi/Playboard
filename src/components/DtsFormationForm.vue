@@ -9,7 +9,7 @@ import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {TRAIN_TYPES,STOCK_TYPES,isRollingStockType,trainTypeLabel,liveryKey,liveryRows,liveryFitsSides,resolveLiverySides} from '../lib/rail-livery.mjs'
 import {formationDraftKey,formationsForMode} from '../lib/dts-file-formations.mjs'
 import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
-const props=defineProps({repository:String,revision:String,sourcePath:String,mode:{type:String,default:'fixed'},active:{type:Boolean,default:true},signedIn:Boolean,cloudSave:Function,cloudList:Function})
+const props=defineProps({repository:String,revision:String,sourcePath:String,mode:{type:String,default:'fixed'},active:{type:Boolean,default:true},signedIn:Boolean,cloudSave:Function,cloudList:Function,cloudDelete:Function,savedVersion:Number})
 
 const emit=defineEmits(['select-source','manual-edit'])
 const draftRevision=ref(props.revision)
@@ -31,11 +31,11 @@ const canExport=computed(()=>!editingVariant.value&&!!name.value.trim()&&validRu
 let uid=0
 const movingId=ref(null),dropAt=ref(null),formRoot=ref(null)
 const cloudBusy=ref(false),cloudNotice=ref(''),cloudRows=ref([]),cloudOpen=ref(false)
-const fileRows=computed(()=>formationsForMode(cloudRows.value,props.mode,props.sourcePath))
+const fileRows=computed(()=>formationsForMode(cloudRows.value.filter(row=>!row.deleted),props.mode,props.sourcePath))
 const stockRows=computed(()=>mergeFleetRecords(published,cloudRows.value).filter(row=>isRollingStockType(row.formation.trainType)).map(row=>({formationId:row.id,formation:row.formation})))
 const stockOpen=ref(false)
 const drafts=new Map(),touched=ref(false)
-let fileSequence=0,cloudFetched=false,listPromise=null
+let fileSequence=0,cloudFetched=false,listPromise=null,listGeneration=0
 const hasDraft=()=>touched.value||!!name.value.trim()||!!formations.value[7].length||!!formations.value[3].length
 let rowPointer=null
 const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value,speedKmh.value,couplingEnabled.value&&!isRollingStockType(trainType.value),{formationMode:props.mode,trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value.map(l=>l.kind==='manual'?l:l.kind==='custom'?{...l,revision:draftRevision.value}:({...l,frames:Object.fromEntries(baseRows.value.filter(r=>Object.hasOwn(l.frames,r.spriteSet)).map(r=>[r.spriteSet,l.frames[r.spriteSet]]))}))}),null,2))
@@ -138,10 +138,12 @@ async function saveCloud(){
 }
 async function refreshCloudRows(force=false){
  if(!props.signedIn||!props.cloudList)return
- if(listPromise)return listPromise
+ if(listPromise&&!force)return listPromise
  if(cloudFetched&&!force)return
- listPromise=(async()=>{const data=await props.cloudList(force);if(props.signedIn){cloudRows.value=Array.isArray(data.formations)?data.formations:[];cloudFetched=true}})()
- try{await listPromise}finally{listPromise=null}
+ const generation=++listGeneration
+ const promise=(async()=>{const data=await props.cloudList(force);if(props.signedIn&&generation===listGeneration){cloudRows.value=Array.isArray(data.formations)?data.formations:[];cloudFetched=true}})()
+ listPromise=promise
+ try{await promise}finally{if(listPromise===promise)listPromise=null}
 }
 async function autoRestore(sequence){
  if(!props.sourcePath||!props.signedIn||!props.cloudList||hasDraft())return
@@ -189,6 +191,14 @@ async function openCloud(){
  try{await refreshCloudRows(true);cloudOpen.value=true}catch(error){cloudNotice.value=error.message||'목록을 불러오지 못했습니다.'}
  finally{cloudBusy.value=false}
 }
+async function deleteCloud(row){
+ if(cloudBusy.value||!props.signedIn||!props.cloudDelete)return
+ if(!confirm('“'+row.formation.name+'” 편성을 삭제할까요? 임시 저장 및 관람 목록에서 사라지고, 발행 자료는 다음 자정에 반영됩니다.'))return
+ cloudBusy.value=true;cloudNotice.value=''
+ try{await props.cloudDelete(row.formationId,row.savedAt);cloudRows.value=cloudRows.value.filter(r=>r.formationId!==row.formationId);await refreshCloudRows(true);cloudNotice.value='삭제 완료 · 자정 발행 반영 예정'}
+ catch(error){cloudNotice.value=error.message||'삭제를 확인하지 못했습니다.'}
+ finally{cloudBusy.value=false}
+}
 async function restoreCloud(row,automatic=false,sequence=fileSequence){
  if(!automatic&&cloudBusy.value)return
  if(sequence!==fileSequence||automatic&&hasDraft())return
@@ -211,7 +221,8 @@ async function restoreCloud(row,automatic=false,sequence=fileSequence){
 async function copyJson(){try{await navigator.clipboard.writeText(json.value);notice.value='편성 JSON을 복사했습니다.'}catch{notice.value='아래 JSON을 직접 선택해서 복사해 주세요.'}}
 function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(name.value.trim()||'formation').replace(/[^\p{L}\p{N}_-]+/gu,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 watch(()=>editingVariant.value?variantBaseKey.value:formationDraftKey(props.mode,props.sourcePath),switchFile,{immediate:true})
-watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=false;stockOpen.value=false;fileSequence++}else void autoRestore(fileSequence)})
+watch(()=>props.savedVersion,()=>{cloudFetched=false;if(props.signedIn)void refreshCloudRows(true).catch(()=>{})})
+watch(()=>props.signedIn,signed=>{if(!signed){listGeneration++;listPromise=null;cloudRows.value=[];cloudFetched=false;stockOpen.value=false;fileSequence++}else void autoRestore(fileSequence)})
 </script>
 <template>
  <section ref="formRoot" class="formation-form" aria-label="편성 세팅">
@@ -223,7 +234,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
   <div class="formation-basics"><label class="form-name">편성명<input v-model="name" @input="touched=true" placeholder="예: KTX-이음 6량" /></label><label class="speed-field">최고속도 (km/h)<input v-model.number="speedKmh" @input="touched=true" type="number" min="10" max="600" step="1" /></label></div>
   <label>열차·차량 종류<select v-model="trainType" @change="touched=true;if(isRollingStockType(trainType))couplingEnabled=false"><option value="">미분류</option><optgroup label="운행 열차"><option v-for="kind in TRAIN_TYPES" :key="kind.id" :value="kind.id">{{kind.label}}</option></optgroup><optgroup label="차량 단품"><option v-for="kind in STOCK_TYPES" :key="kind.id" :value="kind.id">{{kind.label}}</option></optgroup></select></label>
   <p v-if="!trainType" class="selection-note">미분류 편성은 저장할 수 있지만 랜덤 운행 관람에는 등장하지 않습니다.</p>
-  <p v-if="isRollingStockType(trainType)" class="selection-note">차량 단품으로 저장됩니다. 자유편성에서 불러와 순서대로 연결할 수 있습니다.</p>
+  <p v-if="isRollingStockType(trainType)" class="selection-note">차량 단품으로 저장되며 관람 대상에서는 제외됩니다.</p>
   <label v-else class="coupling-field"><input v-model="couplingEnabled" @change="touched=true" type="checkbox" /> 복합열차 허용 (단독·중련)</label>
   </template>
   <div v-for="track in tracks" :key="track.id" class="track-block">
@@ -252,7 +263,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
   <p class="selection-note" v-if="!signedIn">구글 로그인 후 클라우드 임시 저장을 이용할 수 있어요.</p>
   <p class="selection-note">저장한 편성은 매일 한국시간 자정에 공개 GitHub 자료로 발행됩니다.</p>
   <p v-if="cloudNotice" role="status" class="selection-note">{{cloudNotice}}</p>
-  <div v-if="cloudOpen&&!editingVariant" class="cloud-list"><p v-if="!fileRows.length" class="selection-note">{{mode==='free'?'저장된 자유편성이 없습니다.':'이 파일에 저장된 편성이 없습니다.'}}</p><div v-for="row in fileRows" :key="row.formationId" class="cloud-row"><div><strong>{{row.formation.name}}</strong><small>{{dateLabel(row.savedAt)}} · {{row.publishedAt?'발행 완료':'자정 발행 예정'}}</small></div><button type="button" :disabled="cloudBusy" @click="restoreCloud(row)">불러오기</button></div></div>
+  <div v-if="cloudOpen&&!editingVariant" class="cloud-list"><p v-if="!fileRows.length" class="selection-note">{{mode==='free'?'저장된 자유편성이 없습니다.':'이 파일에 저장된 편성이 없습니다.'}}</p><div v-for="row in fileRows" :key="row.formationId" class="cloud-row"><div><strong>{{row.formation.name}}</strong><small>{{dateLabel(row.savedAt)}} · {{row.publishedAt?'발행 완료':'자정 발행 예정'}}</small></div><button type="button" :disabled="cloudBusy" @click="restoreCloud(row)">불러오기</button><button v-if="cloudDelete" type="button" class="delete-saved" :disabled="cloudBusy" @click="deleteCloud(row)">삭제</button></div></div>
   <div v-if="!editingVariant" class="export-buttons"><button type="button" :disabled="!canExport" @click="copyJson">양방향 JSON 복사</button><button type="button" :disabled="!canExport" @click="downloadJson">양방향 JSON 저장</button></div>
   <p v-if="!editingVariant&&!validRunSpeed(speedKmh)" class="selection-note">최고속도는 10~600km/h 사이로 입력하세요.</p>
   <p v-else-if="!editingVariant&&!canExport" class="selection-note">편성명과 순방향·역방향 편성을 모두 설정하면 저장할 수 있습니다.</p>
@@ -284,4 +295,5 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
 
 .track-group{cursor:grab;touch-action:none;user-select:none}
 .cloud-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.formation-form .cloud-save{background:#304056;color:#f2e3c2;border-color:#c5a56b}.cloud-list{display:grid;gap:6px}.cloud-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid #344154;border-radius:6px}.cloud-row>div{display:grid;gap:3px;min-width:0}.cloud-row strong{overflow-wrap:anywhere}.cloud-row small{font-size:11px;color:#aab8ca}
+.formation-form .delete-saved{color:#f0a4a4;border-color:#794047}
 </style>
