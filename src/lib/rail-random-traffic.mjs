@@ -47,19 +47,20 @@ export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math
  function spawn(lane,kind){
   const formation=choose(lane)
   if(!formation){lane.nextAt=time+5;return null}
-  const chosen=chooseTrainLivery(formation,side(lane.direction),random),original=chosen.vehicles,coupled=formation.couplingEnabled===true&&canCouple(original)&&random()<.45
+  const chosen=chooseTrainLivery(formation,side(lane.direction),random),original=chosen.vehicles;let coupled=formation.couplingEnabled===true&&canCouple(original)&&random()<.45
   // Checked consists are eligible as either unit. The edit preview has only
   // its own draft in the fleet, so its partner is always itself.
   const partners=coupled?fleet.filter(f=>eligible(f,lane)&&f.couplingEnabled===true&&canCouple(f[side(lane.direction)])):[]
   const partner=partners.length>1?partners[Math.min(partners.length-1,Math.floor(random()*partners.length))]:formation
   const other=coupled?chooseTrainLivery(partner,side(lane.direction),random):null,partnerRows=other?.vehicles??[]
+  if(coupled&&!canCouple(partnerRows))coupled=false
   const vehicles=coupled?(lane.direction==='left'?coupledVehicles(original,partnerRows):coupledVehicles(partnerRows,original)):original
   const length=vehicles.reduce((sum,row)=>sum+row.crop.w*zoom*row.count,0)
-  const limit=f=>validRunSpeed(f.speedKmh)?f.speedKmh:DEFAULT_RUN_SPEED_KMH
+  const limit=(f,variant)=>validRunSpeed(variant?.speedKmh)?variant.speedKmh:validRunSpeed(f.speedKmh)?f.speedKmh:DEFAULT_RUN_SPEED_KMH
   const label=(unit,paint)=>unit.name+(paint?.name?' ('+paint.name+')':'')
   const firstLabel=label(formation,chosen),secondLabel=label(partner,other)
   const name=coupled?(firstLabel===secondLabel?firstLabel:firstLabel+' + '+secondLabel)+' · 중련':firstLabel
-  const t={id:++serial,formationId:formation.id,partnerId:coupled?partner.id:null,name,trainType:formation.trainType??'',partnerTrainType:coupled?partner.trainType??'':'',liveryName:chosen.name,partnerLiveryName:other?.name??'',coupled,laneId:lane.id,laneGroup:lane.group??'',direction:lane.direction,kind,vehicles,speedKmh:coupled?Math.min(limit(formation),limit(partner)):limit(formation),width:length,x:0,phase:kind==='stop'?'entering':'passing',elapsed:0,distance:0}
+  const t={id:++serial,formationId:formation.id,partnerId:coupled?partner.id:null,name,trainType:formation.trainType??'',partnerTrainType:coupled?partner.trainType??'':'',liveryName:chosen.name,partnerLiveryName:coupled?other?.name??'':'',coupled,laneId:lane.id,laneGroup:lane.group??'',direction:lane.direction,kind,vehicles,speedKmh:coupled?Math.min(limit(formation,chosen),limit(partner,other)):limit(formation,chosen),width:length,x:0,phase:kind==='stop'?'entering':'passing',elapsed:0,distance:0}
   t.x=startX(t);lane[kind]=t;version++;return t
  }
  function phase(t,next){t.phase=next;t.elapsed=0;version++}

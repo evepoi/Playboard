@@ -36,6 +36,15 @@ export function normalizeRailFormation(input){
   const folder=p=>p.slice(0,p.lastIndexOf('/'))
   for(const livery of input.liveries){
    const liveryName=shortText(livery?.name,80),path=livery?.sourcePath,frames=livery?.frames
+   if(livery?.kind==='manual'){
+    const id=shortText(livery.id,64)
+    if(!liveryName||!id||!/^manual-[a-z0-9_-]+$/i.test(id)||seen.has(id)||!['livery','refit'].includes(livery.variantType)||!/^[a-f0-9]{40}$/.test(livery.revision))return null
+    const variant=normalizeRailFormation({name:liveryName,source:{repository:source.repository,revision:livery.revision},order:'left-to-right',speedKmh:livery.speedKmh,formations:livery.formations})
+    if(!variant)return null
+    const count=side=>side.vehicles.reduce((sum,row)=>sum+row.count,0)
+    if(livery.variantType==='livery'&&(count(variant.formations.forward)!==count(formations.forward)||count(variant.formations.reverse)!==count(formations.reverse)))return null
+    seen.add(id);liveries.push({kind:'manual',id,name:liveryName,variantType:livery.variantType,revision:livery.revision,...(variant.speedKmh===undefined?{}:{speedKmh:variant.speedKmh}),formations:variant.formations});continue
+   }
    if(livery?.kind==='custom'){
     const id=shortText(livery.id,64),colors=livery.colors,seenColors=new Set(),rules=[]
     if(!liveryName||!id||!/^custom-[a-z0-9_-]+$/i.test(id)||seen.has(id)||!Array.isArray(colors)||!colors.length||colors.length>32)return null
