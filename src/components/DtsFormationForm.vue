@@ -2,7 +2,7 @@
 import {computed,ref,watch} from 'vue'
 import DtsSprite from './DtsSprite.vue'
 import RailRunPreview from './RailRunPreview.vue'
-import {coupledVehicles} from '../lib/rail-coupling.mjs'
+import RailRandomTraffic from './RailRandomTraffic.vue'
 import {DEFAULT_RUN_SPEED_KMH,validRunSpeed} from '../lib/rail-run-preview.mjs'
 import catalog from '../data/dts-graphics.json'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
@@ -13,9 +13,8 @@ const props=defineProps({repository:String,revision:String,sourcePath:String,act
 const draftRevision=ref(props.revision)
 const resolver=createDtsResolver(catalog)
 const speedKmh=ref(DEFAULT_RUN_SPEED_KMH),couplingEnabled=ref(false)
-const previewForward=computed(()=>couplingEnabled.value?coupledVehicles(formations.value[7]):formations.value[7])
-const previewReverse=computed(()=>couplingEnabled.value?coupledVehicles(formations.value[3]):formations.value[3])
 const name=ref(''),formations=ref({7:[],3:[]}),notice=ref('')
+const previewFleet=computed(()=>[{id:'draft',name:name.value.trim()||'편성 미리보기',speedKmh:speedKmh.value,couplingEnabled:true,forward:formations.value[7],reverse:formations.value[3]}])
 const activeDirection=ref(7)
 const tracks=[{id:7,label:'← 순방향 편성 영역'},{id:3,label:'역방향 편성 영역 →'}]
 const selectTrack=direction=>{activeDirection.value=direction}
@@ -139,7 +138,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
  <section ref="formRoot" class="formation-form" aria-label="편성 세팅">
   <div class="form-heading"><h2>편성 세팅</h2><span>← {{countDirection(7)}}량 · {{countDirection(3)}}량 →</span></div>
   <div class="formation-basics"><label class="form-name">편성명<input v-model="name" @input="touched=true" placeholder="예: KTX-이음 6량" /></label><label class="speed-field">최고속도 (km/h)<input v-model.number="speedKmh" @input="touched=true" type="number" min="10" max="600" step="1" /></label></div>
-  <label class="coupling-field"><input v-model="couplingEnabled" @change="touched=true" type="checkbox" /> 복합열차 (2편성 중련)</label>
+  <label class="coupling-field"><input v-model="couplingEnabled" @change="touched=true" type="checkbox" /> 복합열차 허용 (단독·중련)</label>
   <div v-for="track in tracks" :key="track.id" class="track-block">
    <button type="button" class="track-heading" :aria-pressed="activeDirection===track.id" @click="selectTrack(track.id)"><strong>{{track.label}}</strong><span>{{countDirection(track.id)}}량</span></button>
    <div class="formation-track" :class="{'track-active':activeDirection===track.id}" role="list" :aria-label="track.label" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click.self="selectTrack(track.id)">
@@ -151,7 +150,8 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
     <div v-if="formations[track.id].length" class="track-end" :class="{'drop-highlight':isDrop(track.id,formations[track.id].length)}" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click="selectTrack(track.id)">＋</div>
    </div>
   </div>
-  <RailRunPreview v-if="active" :forward="previewForward" :reverse="previewReverse" :speed-kmh="speedKmh" />
+  <RailRandomTraffic v-if="active&&couplingEnabled&&(formations[7].length||formations[3].length)" :fleet="previewFleet" title="운행 미리보기" />
+  <RailRunPreview v-else-if="active" :forward="formations[7]" :reverse="formations[3]" :speed-kmh="speedKmh" />
   <div class="cloud-actions"><button type="button" class="cloud-save" :disabled="!canExport||!signedIn||cloudBusy" @click="saveCloud">{{cloudBusy?'처리 중…':'클라우드 임시 저장'}}</button><button type="button" :disabled="!signedIn||cloudBusy" @click="openCloud">{{cloudOpen?'저장 목록 접기':'클라우드 저장 목록'}}</button></div>
   <p class="selection-note" v-if="!signedIn">구글 로그인 후 클라우드 임시 저장을 이용할 수 있어요.</p>
   <p class="selection-note">저장한 편성은 매일 한국시간 자정에 공개 GitHub 자료로 발행됩니다.</p>

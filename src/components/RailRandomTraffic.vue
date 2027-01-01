@@ -4,7 +4,7 @@ import DtsSprite from './DtsSprite.vue'
 import {canCouple} from '../lib/rail-coupling.mjs'
 import {createRandomTraffic} from '../lib/rail-random-traffic.mjs'
 import {CATENARY_SPAN_METERS,PREVIEW_METERS_PER_PIXEL,sidingBlend,stationSidingPaths,fittedPreviewZoom} from '../lib/rail-run-preview.mjs'
-const props=defineProps({fleet:{type:Array,required:true}})
+const props=defineProps({fleet:{type:Array,required:true},title:{type:String,default:'랜덤 운행 관람'}})
 const stageEl=ref(null),stageWidth=ref(700),stageHeight=ref(96),paused=ref(false),visibleTrains=shallowRef([])
 const elements=new Map()
 const rawWidth=rows=>rows.reduce((sum,v)=>sum+v.crop.w*v.count,0)
@@ -55,8 +55,8 @@ watch(()=>[props.fleet,stageWidth.value],reset,{deep:true})
 onBeforeUnmount(()=>{observer?.disconnect();cancelAnimationFrame(frameId)})
 </script>
 <template>
- <section class="run-preview" aria-label="랜덤 운행 관람">
-  <header class="run-heading"><strong>랜덤 운행 관람</strong><button type="button" :aria-pressed="paused" @click="paused=!paused">{{paused?'재생':'일시정지'}}</button></header>
+ <section class="run-preview" :aria-label="title">
+  <header class="run-heading"><strong>{{title}}</strong><button type="button" :aria-pressed="paused" @click="paused=!paused">{{paused?'재생':'일시정지'}}</button></header>
   <div class="fleet-trip-label"><span v-if="!visibleTrains.length">열차 진입 대기 중</span><span v-for="train in visibleTrains" :key="train.id">{{train.direction==='left'?'←':'→'}} {{train.name}} · {{train.kind==='pass'?'통과':train.phase==='dwelling'?'정차':train.phase==='departing'?'출발':'진입'}}</span></div>
   <div ref="stageEl" class="run-stage" :style="stageStyle">
    <div v-for="lane in [1,2]" :key="lane" class="track-scene" :class="'track-scene-'+lane" :data-main-direction="lane===1?'right':'left'" aria-hidden="true">
