@@ -1,7 +1,9 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted} from 'vue'
 import projectEntries from '../data/project-entries.json'
+import lunaNpcs from '../data/luna-npcs.json'
 import {readBoardSave,writeBoardSave,exportBoardSave,isPristineBoardSave} from '../lib/board-save.mjs'
+const npcImage=path=>import.meta.env.BASE_URL+path
 const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
 const now=ref(props.standardClock()),world=ref(null)
 const menus=[
@@ -58,6 +60,15 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
     <div class="content-view" data-pb-scroll>
     <div class="project-heading"><h1>{{activeLabel}}</h1></div>
     <template v-if="currentMenu==='luna'">
+     <section class="luna-npcs" aria-label="가상 NPC">
+      <h2>NPC</h2>
+      <div class="npc-grid">
+       <figure v-for="npc in lunaNpcs" :key="npc.id" class="npc-profile">
+        <img :src="npcImage(npc.image)" :alt="npc.name+' AI 제작 가상 NPC 전신 디자인'" width="1086" height="1448" decoding="async" />
+        <figcaption><strong>{{npc.name}}</strong><span>가상 NPC · AI 생성 디자인</span></figcaption>
+       </figure>
+      </div>
+     </section>
      <div v-if="!projectEntries.length" class="project-empty"><p>등록된 프로젝트가 없습니다.</p></div>
      <article v-for="project in projectEntries" :key="project.id" class="project-entry"><h2>{{project.title}}</h2><p v-if="project.description">{{project.description}}</p></article>
     </template>
@@ -99,6 +110,14 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .project-heading h1{font:650 18px/1.4 system-ui,sans-serif;margin:0;color:#e8edf5;animation:none}
 .project-empty{padding:34px 0;text-align:center;color:#8fa0b6;font-size:13px}
 .project-empty p{margin:0;font:inherit;color:inherit}
+.luna-npcs{display:grid;gap:12px;min-width:0}
+.luna-npcs h2{font:650 16px/1.4 system-ui,sans-serif;margin:0;color:#e8edf5}
+.npc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),240px));gap:12px;align-items:start}
+.npc-profile{margin:0;min-width:0;border:1px solid #344154;border-radius:10px;overflow:hidden;background:#172131}
+.npc-profile img{display:block;width:100%;height:auto;aspect-ratio:3/4;object-fit:contain;background:#1e2938}
+.npc-profile figcaption{display:grid;gap:4px;padding:12px}
+.npc-profile figcaption strong{font-size:16px;color:#e8edf5}
+.npc-profile figcaption span{font-size:11px;color:#aab8ca}
 .project-entry{padding:14px 0;border-bottom:1px solid #344154;display:grid;gap:5px}
 .project-entry h2{margin:0;font-size:16px;font-weight:650;color:#e8edf5}
 .project-entry p{margin:0;font-size:13px;color:#aab8ca;white-space:pre-wrap}
