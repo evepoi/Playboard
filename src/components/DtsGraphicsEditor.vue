@@ -68,15 +68,15 @@ watch(selected,async entry=>{
     <p class="dts-count">{{filtered.length}}개 그래픽</p>
     <div class="dts-results" aria-label="차량 그래픽 선택">
      <button v-for="entry in filtered" :key="entry.path" type="button" :aria-pressed="selected?.path===entry.path" @click="selectedPath=entry.path">
-      <strong>{{entry.name}}</strong><span>{{entry.path.split('/').slice(2,-1).join(' / ')}}</span>
+      <strong :title="entry.path">{{entry.name}}</strong>
      </button>
      <p v-if="!filtered.length">검색 결과가 없습니다.</p>
     </div>
    </div>
    <div class="dts-detail">
     <template v-if="selected">
-     <div class="dts-detail-head"><div><h2>{{selected.name}}</h2><p>{{selected.path}}</p></div><a :href="githubUrl" target="_blank" rel="noopener noreferrer">원본 파일</a></div>
-     <div class="dts-controls"><span>{{width?width+' × '+height+' px':'원본 불러오는 중'}} · {{Math.ceil(selected.bytes/1024)}} KB</span><div><button v-for="factor in [1,2,3]" :key="factor" type="button" :aria-pressed="zoom===factor" @click="zoom=factor">{{factor}}×</button></div></div>
+     <div class="dts-detail-head"><h2 :title="selected.path">{{selected.name}}</h2><a :href="githubUrl" target="_blank" rel="noopener noreferrer">원본 파일</a></div>
+     <div class="dts-controls"><span>← 7번 방향</span><div><button v-for="factor in [1,2,3]" :key="factor" type="button" :aria-pressed="zoom===factor" @click="zoom=factor">{{factor}}×</button></div></div>
      <img class="source-probe" :key="selected.path" :src="sourceUrl" alt="" aria-hidden="true" @load="onLoad" @error="imageError=true" />
      <div class="dts-canvas" aria-label="7번 왼쪽 진행 차량 스프라이트 선택">
       <p v-if="loading">원본 PNML 방향 정의 불러오는 중…</p>
@@ -84,17 +84,12 @@ watch(selected,async entry=>{
       <p v-else-if="!width">원본 이미지 불러오는 중…</p>
       <p v-else-if="!visibleSets.length">선택 가능한 7번 방향 정의가 없습니다. 로고·마스크 등 보조 그래픽일 수 있습니다.</p>
       <div v-else class="side-list">
-       <div v-for="(set,index) in visibleSets" :key="set.id" class="side-row">
-        <div class="side-name"><strong>{{index+1}}. {{set.id}}</strong></div>
-        <div class="side-options">
-         <button type="button" :aria-pressed="activeSet?.id===set.id" @click="selectSide(set)">
-          <span>← 7번</span><i class="side-sprite" :style="spriteStyle(set.directions[7])"></i>
-         </button>
-        </div>
-       </div>
+       <button v-for="set in visibleSets" :key="set.id" type="button" class="side-option" :title="set.id" :aria-label="set.id+' 7번 선택'" :aria-pressed="activeSet?.id===set.id" @click="selectSide(set)">
+        <i class="side-sprite" :style="spriteStyle(set.directions[7])"></i>
+       </button>
       </div>
      </div>
-     <p class="dts-note">원본 PNML 기준 7번(← 진행 방향)만 표시합니다. 선택한 차량의 좌표는 아래 폼에 자동 입력됩니다.</p>
+     <p class="dts-note">이미지를 선택하면 아래 편성 폼에 적용됩니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
     <DtsFormationForm  :crop="crop" :direction="activeDirection" :sprite-set="activeSet?.id" :directions="activeSet?.directions" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />
@@ -131,15 +126,9 @@ watch(selected,async entry=>{
 .dts-results::-webkit-scrollbar,.dts-canvas::-webkit-scrollbar{display:none}
 @media(max-width:1000px){.dts-workspace{grid-template-columns:minmax(0,1fr)}.dts-results{max-height:220px}}
 .source-probe{position:absolute;width:1px;height:1px;visibility:hidden;pointer-events:none}
-.dts-canvas{background:#101722;height:auto;min-height:180px;padding:8px}
+.dts-canvas{background:#101722;height:auto;min-height:0;padding:8px}
 .dts-canvas p{color:#b9c7d8}.dts-canvas a{color:#d8b97e}
-.side-list{display:grid;gap:7px}
-.side-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:9px;padding:6px;border-bottom:1px solid #344154}
-.side-name strong{font-size:12px;overflow-wrap:anywhere}
-.side-options{display:flex;gap:6px}
-.side-options button{display:grid;justify-items:center;align-items:center;gap:3px;padding:5px 8px;min-height:47px}
-.side-options button span,.side-options button small{font-size:10px;color:#b9c7d8}
-.side-options button:disabled{opacity:.4}
+.side-list{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.side-option{display:grid;place-items:center;padding:8px;min-height:42px;flex:none}
 .side-sprite{display:block;background-repeat:no-repeat;image-rendering:pixelated;max-width:none}
-@media(max-width:1000px){.side-row{grid-template-columns:1fr}.side-options{justify-content:flex-start}}
+
 </style>
