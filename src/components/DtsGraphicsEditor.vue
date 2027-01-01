@@ -24,16 +24,20 @@ const githubUrl=computed(()=>selected.value?'https://github.com/'+catalog.reposi
 const visibleSets=computed(()=>sets.value.map(set=>({...set,directions:Object.fromEntries(Object.entries(set.directions).filter(([n,f])=>n==='7'&&validSpriteCrop(f,width.value,height.value)))})).filter(set=>Object.keys(set.directions).length))
 const activeSet=computed(()=>visibleSets.value.find(set=>set.id===selectedSetId.value)||visibleSets.value[0]||null)
 const activeDirection=ref(7)
-const crop=computed(()=>activeSet.value?.directions[7]||{x:0,y:0,w:0,h:0})
 const scriptCache=new Map();let lookup=0
 function chooseCategory(value){category.value=value;family.value='';query.value=''}
 function onLoad(event){width.value=event.target.naturalWidth;height.value=event.target.naturalHeight;imageError.value=false}
 function selectSide(set){selectedSetId.value=set.id}
 function chooseDirection(n){cancelVehicleDrag();activeDirection.value=n}
+function paletteData(set){
+ const frame=set.directions[7];if(!selected.value||!frame)return null
+ return {name:set.id,sourcePath:selected.value.path,sourceUrl:sourceUrl.value,sourceWidth:width.value,sourceHeight:height.value,crop:{...frame},direction:7,spriteSet:set.id,directions:{7:{...frame}},chromaKey:chromaKey.value}
+}
+function keyboardSelect(event,set){if(event.detail!==0)return;const data=paletteData(set);if(data){selectSide(set);formationForm.value?.addFromPalette(data)}}
 function startVehicleDrag(event,set){
- const frame=set.directions[7];if(!selected.value||!frame||event.button!==0)return
+ const data=paletteData(set);if(!data||event.button!==0)return
  selectSide(set)
- pointerDrag={pointerId:event.pointerId,x:event.clientX,y:event.clientY,data:{name:set.id,sourcePath:selected.value.path,sourceUrl:sourceUrl.value,sourceWidth:width.value,sourceHeight:height.value,crop:{...frame},direction:7,spriteSet:set.id,directions:{7:{...frame}},chromaKey:chromaKey.value}}
+ pointerDrag={pointerId:event.pointerId,x:event.clientX,y:event.clientY,data}
  event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId)
 }
 function moveVehicleDrag(event){
@@ -45,6 +49,7 @@ function moveVehicleDrag(event){
 function endVehicleDrag(event){
  if(!pointerDrag||event.pointerId!==pointerDrag.pointerId)return
  if(dragGhost.value||Math.hypot(event.clientX-pointerDrag.x,event.clientY-pointerDrag.y)>=5)formationForm.value?.dropFromPalette(pointerDrag.data,event.clientX,event.clientY)
+ else formationForm.value?.addFromPalette(pointerDrag.data)
  cancelVehicleDrag()
 }
 function cancelVehicleDrag(){pointerDrag=null;dragGhost.value=null;formationForm.value?.clearDrop()}
@@ -106,15 +111,15 @@ watch(selected,async entry=>{
       <p v-else-if="!width">원본 이미지 불러오는 중…</p>
       <p v-else-if="!visibleSets.length">선택 가능한 7번 그래픽 정의가 없습니다. 로고·마스크 등 보조 그래픽일 수 있습니다.</p>
       <div v-else class="side-list">
-       <button v-for="set in visibleSets" :key="set.id" type="button" class="side-option" :title="set.id" :aria-label="set.id+' 7번 선택'" :aria-pressed="activeSet?.id===set.id" @pointerdown="startVehicleDrag($event,set)" @pointermove="moveVehicleDrag" @pointerup="endVehicleDrag" @pointercancel="cancelVehicleDrag" @lostpointercapture="cancelVehicleDrag" @click="selectSide(set)">
+       <button v-for="set in visibleSets" :key="set.id" type="button" class="side-option" :title="set.id" :aria-label="set.id+' 7번 선택'" :aria-pressed="activeSet?.id===set.id" @pointerdown="startVehicleDrag($event,set)" @pointermove="moveVehicleDrag" @pointerup="endVehicleDrag" @pointercancel="cancelVehicleDrag" @lostpointercapture="cancelVehicleDrag" @click="keyboardSelect($event,set)">
         <DtsSprite :source-url="sourceUrl" :crop="set.directions[7]" :source-width="width" :source-height="height" :zoom="zoom" :chroma-key="chromaKey" />
        </button>
       </div>
      </div>
-     <p class="dts-note">차량 이미지를 아래 편성 영역에 드래그하면 한 량씩 연결됩니다.</p>
+     <p class="dts-note">차량 이미지를 클릭하거나 드래그하면 한 량씩 연결됩니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
-    <DtsFormationForm ref="formationForm" :signed-in="props.signedIn" :cloud-save="props.cloudSave" :cloud-list="props.cloudList" :chroma-key="chromaKey" :crop="crop" :direction="activeDirection" :sprite-set="activeSet?.id" :directions="activeSet?.directions" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />
+    <DtsFormationForm ref="formationForm" :signed-in="props.signedIn" :cloud-save="props.cloudSave" :cloud-list="props.cloudList" :direction="activeDirection" :repository="catalog.repository" :revision="catalog.revision" />
    </div>
   </div>
   <Teleport to="body"><div v-if="dragGhost" class="dts-drag-ghost" :style="{left:dragGhost.x+8+'px',top:dragGhost.y+8+'px'}"><DtsSprite :source-url="dragGhost.sourceUrl" :crop="dragGhost.crop" :source-width="dragGhost.sourceWidth" :source-height="dragGhost.sourceHeight" :zoom="2" :chroma-key="dragGhost.chromaKey" /></div></Teleport>

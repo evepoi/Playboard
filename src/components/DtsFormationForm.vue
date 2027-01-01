@@ -1,10 +1,10 @@
 <script setup>
-import {computed,ref,watch} from 'vue'
+import {computed,ref} from 'vue'
 import DtsSprite from './DtsSprite.vue'
 import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
-const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String,direction:Number,spriteSet:String,directions:Object,chromaKey:{type:Boolean,default:true},signedIn:Boolean,cloudSave:Function,cloudList:Function})
+const props=defineProps({repository:String,revision:String,direction:Number,signedIn:Boolean,cloudSave:Function,cloudList:Function})
 
-const name=ref(''),vehicleName=ref(''),role=ref('lead'),count=ref(1),formations=ref({7:[],3:[]}),notice=ref('')
+const name=ref(''),formations=ref({7:[],3:[]}),notice=ref('')
 const vehicles=computed({get:()=>formations.value[props.direction]||formations.value[7],set:value=>{formations.value[props.direction]=value}})
 const countDirection=direction=>formations.value[direction].reduce((sum,row)=>sum+row.count,0)
 const canExport=computed(()=>!!name.value.trim()&&formations.value[7].length>0&&formations.value[3].length>0)
@@ -14,11 +14,8 @@ let uid=0
 const movingId=ref(null),dropAt=ref(null),formRoot=ref(null)
 const cloudBusy=ref(false),cloudNotice=ref(''),cloudRows=ref([]),cloudOpen=ref(false)
 let rowPointer=null
-watch(()=>[props.sourcePath,props.spriteSet],([path,set])=>{vehicleName.value=set||path?.split('/').at(-1)?.replace(/\.png$/i,'')||''},{immediate:true})
-const valid=computed(()=>!!props.sourcePath&&validSpriteCrop(props.crop,props.width,props.height)&&Number.isInteger(count.value)&&count.value>0&&count.value<=100&&vehicleName.value.trim().length>0)
 const total=computed(()=>vehicles.value.reduce((sum,row)=>sum+row.count,0))
 const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,props.revision,formations.value),null,2))
-const cropPreview=computed(()=>validSpriteCrop(props.crop,props.width,props.height))
 
 function insertVehicle(data,index){
  if(!data?.sourcePath||data.direction!==7||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
@@ -26,10 +23,7 @@ function insertVehicle(data,index){
  vehicles.value.splice(index,0,row)
  notice.value='편성에 차량을 추가했습니다.'
 }
-function addVehicle(){
- if(!valid.value)return
- insertVehicle({name:vehicleName.value.trim(),role:role.value,count:count.value,sourcePath:props.sourcePath,sourceUrl:props.sourceUrl,sourceWidth:props.width,sourceHeight:props.height,crop:props.crop,chromaKey:props.chromaKey,direction:7,spriteSet:props.spriteSet,directions:props.directions},vehicles.value.length)
-}
+function addFromPalette(data){insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},vehicles.value.length)}
 function hitDrop(x,y){
  const root=formRoot.value,target=document.elementFromPoint(x,y),slot=target?.closest('[data-dts-drop-index]')
  if(!root||!slot||!root.contains(slot))return null
@@ -43,7 +37,7 @@ function dropFromPalette(data,x,y){
  if(index!==null)insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},index)
  clearDrop()
 }
-defineExpose({previewDrop,clearDrop,dropFromPalette})
+defineExpose({previewDrop,clearDrop,dropFromPalette,addFromPalette})
 function startRowDrag(event,row){
  if(event.button!==0||event.target.closest('button,input,select,textarea'))return
  rowPointer={id:row.id,pointerId:event.pointerId,x:event.clientX,y:event.clientY}
@@ -118,23 +112,11 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
   <label class="form-name">편성명<input v-model="name" placeholder="예: KTX-이음 6량" /></label>
   <div class="track-heading"><strong>{{direction===7?'← 순방향':'역방향 →'}}</strong><span>{{total}}량 편성</span></div>
   <div class="formation-track" role="list" aria-label="차량을 끌어서 연결하는 편성 영역"  :data-dts-drop-index="vehicles.length">
-   <div v-if="!vehicles.length" class="track-empty" :class="{'drop-highlight':dropAt===0}">여기에 차량 그래픽을 끌어놓으세요.</div>
+   <div v-if="!vehicles.length" class="track-empty" :class="{'drop-highlight':dropAt===0}">차량 그래픽을 클릭하거나 끌어놓으세요.</div>
    <div v-for="(row,index) in vehicles" :key="row.id" class="track-group" :class="{'drop-highlight':dropAt===index,'dragging':movingId===row.id}" role="listitem" :title="row.name+' · '+row.count+'량'" :aria-label="row.name+' '+row.count+'량 편성 순서 '+(index+1)" :data-dts-drop-index="index" @pointerdown="startRowDrag($event,row)" @pointermove="moveRowDrag" @pointerup="endRowDrag" @pointercancel="cancelRowDrag" @lostpointercapture="cancelRowDrag">
     <DtsSprite v-for="n in row.count" :key="n" :source-url="row.sourceUrl" :crop="row.crop" :source-width="row.sourceWidth" :source-height="row.sourceHeight" :zoom="2" :chroma-key="row.chromaKey" />
    </div>
    <div v-if="vehicles.length" class="track-end" :class="{'drop-highlight':dropAt===vehicles.length}" :data-dts-drop-index="vehicles.length">＋<span>뒤에 연결</span></div>
-  </div>
-  <div class="vehicle-form">
-   <p class="selection-note">원본 7번 차량을 원하는 순서로 선택하거나 드래그하세요. 편성에 필요한 그래픽 정보는 자동으로 적용됩니다.</p>
-   <div class="vehicle-fields">
-    <label>차량명<input v-model="vehicleName" placeholder="차량명" /></label>
-    <label>차량 구분<select v-model="role"><option v-for="r in roles" :key="r.id" :value="r.id">{{r.label}}</option></select></label>
-    <label>수량<input v-model.number="count" type="number" min="1" max="100" /></label>
-   </div>
-   <div class="vehicle-add">
-    <div class="sprite-preview" aria-label="선택 그래픽 미리보기"><DtsSprite v-if="cropPreview" :source-url="sourceUrl" :crop="crop" :source-width="width" :source-height="height" :zoom="2" :chroma-key="chromaKey" /><span v-else>차량 영역 미선택</span></div>
-    <button type="button" :disabled="!valid" @click="addVehicle">차량 추가</button>
-   </div>
   </div>
   <div class="formation-list" aria-label="편성 순서">
    <p v-if="!vehicles.length" class="selection-note">편성에 추가한 차량이 없습니다.</p>
@@ -152,28 +134,22 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
   <p v-if="!canExport" class="selection-note">순방향과 역방향 편성을 각각 만들면 저장할 수 있습니다.</p>
   <details v-if="formations[7].length||formations[3].length"><summary>편성 데이터 보기</summary><textarea readonly :value="json" aria-label="편성 JSON"></textarea></details>
   <p v-if="notice" role="status" class="selection-note">{{notice}}</p>
-  <p class="selection-note">편성에 사용되는 그래픽 정보는 자동으로 기록합니다. 저장소 자동 수정은 하지 않습니다.</p>
  </section>
 </template>
 <style scoped>
 .formation-form{display:grid;gap:12px;min-width:0;padding-top:16px;border-top:1px solid #344154}
-.form-heading,.vehicle-add,.export-buttons{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.form-heading,.export-buttons{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .form-heading h2{margin:0;font-size:17px;color:#e8edf5}.form-heading span{font-size:13px;color:#d8b97e}
 .formation-form label{display:grid;gap:5px;min-width:0;color:#b9c7d8;font-size:12px}
 .formation-form :is(input,select,button,textarea){font:inherit;color:#e8edf5;background:#202c3d;border:1px solid #39485c;border-radius:6px;padding:8px;min-width:0;box-sizing:border-box}
 .formation-form input,.formation-form select{width:100%}
 .formation-form button{cursor:pointer;white-space:nowrap}.formation-form button:disabled{opacity:.45;cursor:default}
-.vehicle-form{display:grid;gap:10px;padding:12px;border:1px solid #344154;border-radius:8px;background:#101722}
-.vehicle-fields{display:grid;gap:8px;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,.7fr)}
 .selection-note{margin:0;color:#aab8ca;font-size:12px;line-height:1.5}
-.sprite-preview{display:flex;align-items:center;justify-content:center;min-height:42px;min-width:96px;max-width:100%;overflow:auto;background:#b4b4b4;color:#263444;padding:5px;border-radius:5px;scrollbar-width:none}
-.sprite-cell{flex:none;background-repeat:no-repeat;image-rendering:pixelated}
-.sprite-preview span{font-size:11px}.sprite-preview::-webkit-scrollbar{display:none}
 .formation-list{display:grid;gap:6px}.formation-row{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid #344154;border-radius:6px}
 .formation-row strong{font-size:13px;overflow-wrap:anywhere}.formation-row span{color:#b9c7d8;font-size:12px}.formation-row>div{display:flex;gap:4px;margin-left:auto}.formation-row button{font-size:11px;padding:5px}
 .export-buttons{justify-content:flex-end}.formation-form summary{cursor:pointer;color:#d8b97e;font-size:12px}
 .formation-form textarea{display:block;width:100%;min-height:150px;margin-top:6px;resize:vertical;scrollbar-width:none;white-space:pre}
-@media(max-width:1000px){.vehicle-fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.vehicle-fields label:first-child{grid-column:1/-1}.formation-row{flex-wrap:wrap}}
+@media(max-width:1000px){.formation-row{flex-wrap:wrap}}
 .track-heading{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#d8b97e}.track-heading span{color:#aab8ca}
 .formation-track{display:flex;align-items:center;min-height:74px;overflow:auto;scrollbar-width:none;min-width:0;border:1px dashed #526177;border-radius:8px;padding:8px;background:#101722;box-sizing:border-box}
 .formation-track::-webkit-scrollbar{display:none}
