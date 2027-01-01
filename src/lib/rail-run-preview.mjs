@@ -25,3 +25,19 @@ export function runTiming(speed,stageWidth=700,mainWidth=384,passingWidth=384){
  const entryDelay=2
  return {duration,entryDelay,passingDuration,passingDelay:entryDelay+(duration-passingDuration)/2}
 }
+
+// The siding train stays centered from 30% to 70% of its cycle.
+// Both through trains clear their own main lines before the siding departure.
+export function sidingRunTiming(speed,stageWidth,mainWidth,forwardWidth,reverseWidth){
+ const mainTravel=passTravelSeconds(speed,stageWidth,mainWidth)
+ const forwardDuration=forwardWidth>0?passTravelSeconds(speed,stageWidth,forwardWidth):0
+ const reverseDuration=reverseWidth>0?passTravelSeconds(speed,stageWidth,reverseWidth):0
+ const longest=Math.max(forwardDuration,reverseDuration),entryDelay=2
+ const duration=Math.max(mainTravel*3+3,(longest+1)/.4)
+ const dwellStart=entryDelay+duration*.30,dwellEnd=entryDelay+duration*.70
+ // Stagger the two passes slightly, without extending beyond the siding dwell.
+ const stagger=Math.min(.5,Math.max(0,(dwellEnd-dwellStart-longest)/4))
+ return {duration,entryDelay,dwellStart,dwellEnd,forwardDuration,reverseDuration,
+  forwardDelay:entryDelay+duration*.5-forwardDuration/2-stagger,
+  reverseDelay:entryDelay+duration*.5-reverseDuration/2+stagger}
+}
