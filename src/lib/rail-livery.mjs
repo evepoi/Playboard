@@ -1,3 +1,5 @@
+import {normalizeColorRules} from './dts-color-palette.mjs'
+export const liveryKey=livery=>livery.kind==='custom'?livery.id:livery.sourcePath
 export const TRAIN_TYPES=[{id:'ultra',label:'초고속열차'},{id:'highspeed',label:'고속열차'},{id:'conventional',label:'일반열차'},{id:'metro',label:'지하철'},{id:'freight',label:'화물열차'}]
 export const STOCK_TYPES=[{id:'locomotive',label:'기관차'},{id:'coach',label:'객차'},{id:'wagon',label:'화차'}]
 export const isRollingStockType=value=>STOCK_TYPES.some(t=>t.id===value)
@@ -25,10 +27,12 @@ export function matchLiveryFrames(basePath,rows,targetPath,sets){
  return Object.fromEntries(frames)
 }
 export function liveryFits(rows,livery){
+ if(livery.kind==='custom')return rows.length>0&&!!normalizeColorRules(livery.colors)
  return rows.length>0&&rows.every(row=>sameLiveryFolder(row.sourcePath,livery.sourcePath)&&Object.hasOwn(livery.frames??{},row.spriteSet)&&livery.frames[row.spriteSet].crop.w===row.crop.w&&livery.frames[row.spriteSet].crop.h===row.crop.h)
 }
 export function liveryRows(rows,livery){
  if(!liveryFits(rows,livery))throw Error('이 도색은 현재 편성 차량과 일치하지 않습니다.')
+ if(livery.kind==='custom')return rows.map(row=>({...row,liveryColors:livery.colors.map(rule=>({...rule}))}))
  return rows.map(row=>{const frame=livery.frames[row.spriteSet];return {...row,name:frame.spriteSet,sourcePath:livery.sourcePath,spriteSet:frame.spriteSet,crop:{...frame.crop},directions:{7:{...frame.crop}},lampReferenceCrop:null}})
 }
 export async function resolveLiverySides(forward,reverse,livery,resolve){

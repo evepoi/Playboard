@@ -34,7 +34,7 @@ export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math
   const available=fleet.filter(f=>eligible(f,lane))
   const other=available.filter(f=>f.id!==lane.lastId&&f.id!==lane.stop?.formationId)
   const notStop=available.filter(f=>f.id!==lane.stop?.formationId)
-  const pool=other.length?other:notStop.length?notStop:available
+  const pool=layout==='through'?available:other.length?other:notStop.length?notStop:available
   if(!pool.length)return null
   const selected=pool[Math.min(pool.length-1,Math.floor(random()*pool.length))]
   lane.lastId=selected.id

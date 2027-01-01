@@ -6,7 +6,8 @@ import {DEFAULT_RUN_SPEED_KMH,validRunSpeed,mergeFleetRecords} from '../lib/rail
 import catalog from '../data/dts-graphics.json'
 import published from '../data/rail-formations.json'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
-import {TRAIN_TYPES,STOCK_TYPES,isRollingStockType,trainTypeLabel,sameLiveryFolder,matchLiveryFrames,liveryFits,resolveLiverySides} from '../lib/rail-livery.mjs'
+import {sourcePalette,normalizeColorRules} from '../lib/dts-color-palette.mjs'
+import {TRAIN_TYPES,STOCK_TYPES,isRollingStockType,trainTypeLabel,liveryKey,liveryRows,sameLiveryFolder,matchLiveryFrames,liveryFits,resolveLiverySides} from '../lib/rail-livery.mjs'
 import {parseSideSpriteSets,relatedGraphicScripts} from '../lib/dts-side-sprites.mjs'
 import {dtsRawUrl} from '../lib/dts-resolver.mjs'
 import {formationDraftKey,formationsForMode} from '../lib/dts-file-formations.mjs'
@@ -18,6 +19,7 @@ const resolver=createDtsResolver(catalog)
 const speedKmh=ref(DEFAULT_RUN_SPEED_KMH),couplingEnabled=ref(false)
 const name=ref(''),formations=ref({7:[],3:[]}),notice=ref('')
 const trainType=ref(''),baseLiveryName=ref(''),liveries=ref([]),liveryPath=ref(''),liveryName=ref(''),liveryBusy=ref(false),liveryNotice=ref(''),previewLivery=ref(null)
+const customName=ref(''),fromColor=ref('#808080'),toColor=ref('#3366cc'),paintRules=ref([]),paletteColors=ref([])
 const baseRows=computed(()=>[...formations.value[7],...formations.value[3]])
 const liveryCandidates=computed(()=>catalog.entries.filter(e=>sameLiveryFolder(props.sourcePath,e.path)&&!/(?:logo|2cc|mask)/i.test(e.path.split('/').at(-1))&&!liveries.value.some(l=>l.sourcePath===e.path)))
 const displayFile=path=>path.split('/').at(-1).replace(/\.png$/i,'')
@@ -39,8 +41,34 @@ const drafts=new Map(),touched=ref(false)
 let fileSequence=0,cloudFetched=false,listPromise=null
 const hasDraft=()=>touched.value||!!name.value.trim()||!!formations.value[7].length||!!formations.value[3].length
 let rowPointer=null
-const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value,speedKmh.value,couplingEnabled.value&&!isRollingStockType(trainType.value),{formationMode:props.mode,trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value.map(l=>({...l,frames:Object.fromEntries(baseRows.value.filter(r=>Object.hasOwn(l.frames,r.spriteSet)).map(r=>[r.spriteSet,l.frames[r.spriteSet]]))}))}),null,2))
+const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value,speedKmh.value,couplingEnabled.value&&!isRollingStockType(trainType.value),{formationMode:props.mode,trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value.map(l=>l.kind==='custom'?{...l,revision:draftRevision.value}:({...l,frames:Object.fromEntries(baseRows.value.filter(r=>Object.hasOwn(l.frames,r.spriteSet)).map(r=>[r.spriteSet,l.frames[r.spriteSet]]))}))}),null,2))
 
+function readBasePalette(){
+ const buffers=[]
+ for(const canvas of formRoot.value?.querySelectorAll('.formation-track canvas')??[]){try{const ctx=canvas.getContext('2d');if(ctx&&canvas.width&&canvas.height)buffers.push(ctx.getImageData(0,0,canvas.width,canvas.height).data)}catch{}}
+ paletteColors.value=sourcePalette(buffers)
+ if(paletteColors.value.length){fromColor.value=paletteColors.value[0];liveryNotice.value='원본 색상을 선택하세요.'}
+ else liveryNotice.value='순방향·역방향 편성 그래픽을 먼저 추가하세요.'
+}
+function previewPaint(){
+ if(!paintRules.value.length){previewLivery.value=null;return}
+ const livery={kind:'custom',colors:paintRules.value,name:customName.value.trim()||'직접 도색'}
+ if(!formations.value[7].length||!formations.value[3].length)return
+ previewLivery.value={name:livery.name,key:'draft-paint',forward:liveryRows(formations.value[7],livery),reverse:liveryRows(formations.value[3],livery)}
+}
+function addPaintRule(){
+ const from=fromColor.value.toLowerCase(),to=toColor.value.toLowerCase()
+ const next=normalizeColorRules([...paintRules.value.filter(r=>r.from!==from),{from,to}])
+ if(!next){liveryNotice.value='원본색과 변경색을 다르게 선택하세요. 최대 32개 색상을 지정할 수 있습니다.';return}
+ paintRules.value=next;liveryNotice.value='색상을 적용했습니다.';previewPaint()
+}
+function addCustomLivery(){
+ const colors=normalizeColorRules(paintRules.value)
+ if(!colors||!formations.value[7].length||!formations.value[3].length||liveries.value.length>=12)return
+ const livery={kind:'custom',id:'custom-'+(globalThis.crypto?.randomUUID?.()??Date.now().toString(36)),name:customName.value.trim()||'도색 '+(liveries.value.length+2),revision:draftRevision.value,colors}
+ liveries.value.push(livery);previewLivery.value={name:livery.name,key:liveryKey(livery),forward:liveryRows(formations.value[7],livery),reverse:liveryRows(formations.value[3],livery)}
+ customName.value='';paintRules.value=[];touched.value=true;liveryNotice.value='직접 도색을 등록했습니다.'
+}
 const liveryScriptCache=new Map()
 async function readLiveryScript(path){
  if(!liveryScriptCache.has(path))liveryScriptCache.set(path,fetch(dtsRawUrl(props.repository,props.revision,path)).then(r=>{if(!r.ok)throw Error('도색 정의를 불러오지 못했습니다.');return r.text()}).catch(error=>{liveryScriptCache.delete(path);throw error}))
@@ -60,19 +88,19 @@ async function addLivery(){
   const livery={name:liveryName.value.trim()||displayFile(path),sourcePath:path,revision:props.revision,frames}
   const preview=await resolveLiverySides(formations.value[7],formations.value[3],livery,(r,rev)=>resolver.resolve(r,rev))
   if(sequence!==fileSequence||!liveryFits(baseRows.value,livery))return
-  liveries.value.push(livery);previewLivery.value={...preview,sourcePath:path};touched.value=true;liveryPath.value='';liveryName.value='';liveryNotice.value='도색을 등록했습니다.'
+  liveries.value.push(livery);previewLivery.value={...preview,key:liveryKey(livery)};touched.value=true;liveryPath.value='';liveryName.value='';liveryNotice.value='도색을 등록했습니다.'
  }catch(error){if(sequence===fileSequence)liveryNotice.value=error.message||'도색을 등록하지 못했습니다.'}
  finally{liveryBusy.value=false}
 }
 async function showLivery(livery){
  if(liveryBusy.value)return
  const sequence=fileSequence;liveryBusy.value=true;liveryNotice.value=''
- try{const preview=await resolveLiverySides(formations.value[7],formations.value[3],livery,async(r,rev)=>{try{return await resolver.resolve(r,rev)}catch{return resolver.resolve(r,rev,{latest:false})}});if(sequence===fileSequence)previewLivery.value={...preview,sourcePath:livery.sourcePath}}
+ try{if(livery.kind==='custom'){previewLivery.value={name:livery.name,key:liveryKey(livery),forward:liveryRows(formations.value[7],livery),reverse:liveryRows(formations.value[3],livery)};return}const preview=await resolveLiverySides(formations.value[7],formations.value[3],livery,async(r,rev)=>{try{return await resolver.resolve(r,rev)}catch{return resolver.resolve(r,rev,{latest:false})}});if(sequence===fileSequence)previewLivery.value={...preview,key:liveryKey(livery)}}
  catch(error){if(sequence===fileSequence)liveryNotice.value=error.message||'도색 미리보기를 불러오지 못했습니다.'}
  finally{liveryBusy.value=false}
 }
-function removeLivery(path){liveries.value=liveries.value.filter(l=>l.sourcePath!==path);if(previewLivery.value?.sourcePath===path)previewLivery.value=null;touched.value=true}
-watch(()=>baseRows.value.map(r=>[r.id,r.count,r.spriteSet]),()=>{previewLivery.value=null},{deep:true})
+function removeLivery(key){liveries.value=liveries.value.filter(l=>liveryKey(l)!==key);if(previewLivery.value?.key===key)previewLivery.value=null;touched.value=true}
+watch(()=>baseRows.value.map(r=>[r.id,r.count,r.spriteSet]),()=>{previewLivery.value=null;paletteColors.value=[]},{deep:true})
 function insertVehicle(data,direction,index){
  if(!data?.sourcePath||data.sourcePath!==props.sourcePath||data.direction!==7||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
  if(draftRevision.value!==props.revision){if(formations.value[7].length||formations.value[3].length){notice.value='이전 원본으로 복원한 편성입니다. 새 그래픽을 추가하려면 기존 차량을 모두 제거하세요.';return}draftRevision.value=props.revision}
@@ -173,7 +201,7 @@ function switchFile(next,previous){
  if(previous&&hasDraft())drafts.set(previous,{name:name.value,formations:formations.value,revision:draftRevision.value,speed:speedKmh.value,couplingEnabled:couplingEnabled.value,trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value,active:activeDirection.value,touched:touched.value})
  fileSequence++;cancelRowDrag();notice.value='';cloudNotice.value='';cloudOpen.value=false;stockOpen.value=false
  const draft=drafts.get(next)
- name.value=draft?.name??'';formations.value=draft?.formations??{7:[],3:[]};draftRevision.value=draft?.revision??props.revision;speedKmh.value=draft?.speed??DEFAULT_RUN_SPEED_KMH;couplingEnabled.value=draft?.couplingEnabled===true;trainType.value=draft?.trainType??'';baseLiveryName.value=draft?.baseLiveryName??'';liveries.value=draft?.liveries??[];liveryPath.value='';liveryName.value='';liveryNotice.value='';previewLivery.value=null;activeDirection.value=draft?.active??7;touched.value=draft?.touched??false
+ name.value=draft?.name??'';formations.value=draft?.formations??{7:[],3:[]};draftRevision.value=draft?.revision??props.revision;speedKmh.value=draft?.speed??DEFAULT_RUN_SPEED_KMH;couplingEnabled.value=draft?.couplingEnabled===true;trainType.value=draft?.trainType??'';baseLiveryName.value=draft?.baseLiveryName??'';liveries.value=draft?.liveries??[];liveryPath.value='';liveryName.value='';liveryNotice.value='';previewLivery.value=null;customName.value='';paintRules.value=[];paletteColors.value=[];activeDirection.value=draft?.active??7;touched.value=draft?.touched??false
  if(!draft)void autoRestore(fileSequence)
 }
 async function openCloud(){
@@ -231,8 +259,10 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
   <div v-if="mode==='fixed'" class="livery-section">
    <div class="form-heading"><h2>도색 설정</h2><span>{{1+liveries.length}}개 도색</span></div>
    <label>기본 도색명<input v-model="baseLiveryName" @input="touched=true" maxlength="80" placeholder="기본 도색" /></label>
-   <div class="livery-add"><label>추가 도색 그래픽<select v-model="liveryPath" @change="liveryName=liveryPath?displayFile(liveryPath):''"><option value="">선택</option><option v-for="entry in liveryCandidates" :key="entry.path" :value="entry.path">{{displayFile(entry.path)}}</option></select></label><label>도색명<input v-model="liveryName" maxlength="80" placeholder="도색명" /></label><button type="button" :disabled="liveryBusy||!liveryPath||!formations[7].length||!formations[3].length||liveries.length>=12" @click="addLivery">추가</button></div>
-   <div v-for="livery in liveries" :key="livery.sourcePath" class="livery-row"><span>{{livery.name}}<small v-if="!liveryFits(baseRows,livery)"> · 차량 불일치</small></span><button type="button" :disabled="liveryBusy||!liveryFits(baseRows,livery)" @click="showLivery(livery)">미리보기</button><button type="button" :aria-label="livery.name+' 삭제'" @click="removeLivery(livery.sourcePath)">×</button></div>
+   <p v-if="!liveryCandidates.length" class="selection-note">이 원본에는 별도 도색 PNG가 없습니다. 아래에서 직접 도색할 수 있습니다.</p>
+   <div v-if="liveryCandidates.length" class="livery-add"><label>추가 도색 그래픽<select v-model="liveryPath" @change="liveryName=liveryPath?displayFile(liveryPath):''"><option value="">선택</option><option v-for="entry in liveryCandidates" :key="entry.path" :value="entry.path">{{displayFile(entry.path)}}</option></select></label><label>도색명<input v-model="liveryName" maxlength="80" placeholder="도색명" /></label><button type="button" :disabled="liveryBusy||!liveryPath||!formations[7].length||!formations[3].length||liveries.length>=12" @click="addLivery">추가</button></div>
+   <div class="paint-editor"><h3>직접 도색</h3><div class="paint-inputs"><label>원본색<input v-model="fromColor" type="color" /></label><label>변경색<input v-model="toColor" type="color" /></label><button type="button" @click="readBasePalette" :disabled="!baseRows.length">원본 색상</button><button type="button" @click="addPaintRule" :disabled="!baseRows.length">적용</button></div><div v-if="paletteColors.length" class="paint-swatches"><button v-for="color in paletteColors" :key="color" type="button" :style="{background:color}" :aria-label="'원본색 '+color" :aria-pressed="fromColor===color" @click="fromColor=color"></button></div><div v-for="rule in paintRules" :key="rule.from" class="paint-rule"><span :style="{background:rule.from}"></span> → <span :style="{background:rule.to}"></span><small>{{rule.from}} → {{rule.to}}</small><button type="button" :aria-label="rule.from+' 색상 변경 삭제'" @click="paintRules=paintRules.filter(r=>r.from!==rule.from);previewPaint()">×</button></div><div class="livery-add custom-save"><label>직접 도색명<input v-model="customName" maxlength="80" placeholder="예: 파랑 도색" /></label><button type="button" :disabled="!paintRules.length||!formations[7].length||!formations[3].length||liveries.length>=12" @click="addCustomLivery">도색 등록</button></div></div>
+   <div v-for="livery in liveries" :key="liveryKey(livery)" class="livery-row"><span>{{livery.name}}<small v-if="!liveryFits(baseRows,livery)"> · 차량 불일치</small></span><button type="button" :disabled="liveryBusy||!liveryFits(baseRows,livery)" @click="showLivery(livery)">미리보기</button><button type="button" :aria-label="livery.name+' 삭제'" @click="removeLivery(liveryKey(livery))">×</button></div>
    <p v-if="liveryNotice" class="selection-note" role="status">{{liveryNotice}}</p>
    <p v-if="previewLivery" class="selection-note">{{previewLivery.name}} 도색 미리보기 <button type="button" @click="previewLivery=null">기본 도색</button></p>
    <p v-if="!validLiveries" class="selection-note">편성 구성이 변경되었습니다. 일치하지 않는 도색을 제거하고 다시 등록하세요.</p>
@@ -258,7 +288,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
 .formation-form :is(input,select,button,textarea){font:inherit;color:#e8edf5;background:#202c3d;border:1px solid #39485c;border-radius:6px;padding:8px;min-width:0;box-sizing:border-box}
 .formation-form input,.formation-form select{width:100%}.formation-basics{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,150px);gap:8px}.speed-field input{text-align:right;font-variant-numeric:tabular-nums}
 .stock-picker{display:grid;gap:8px}.stock-picker>button{justify-self:end}.free-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.formation-form .coupling-field{display:flex;align-items:center;gap:8px;color:#d8b97e}.formation-form .coupling-field input{width:16px;height:16px;margin:0;accent-color:#c5a56b;cursor:pointer}
-.livery-section{display:grid;gap:8px;padding:10px;border:1px solid #344154;border-radius:8px}.livery-add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:8px}.livery-row{display:flex;align-items:center;gap:6px}.livery-row span{flex:1;min-width:0;overflow-wrap:anywhere}.livery-row small{color:#d8b97e}.formation-form button{cursor:pointer;white-space:nowrap}.formation-form button:disabled{opacity:.45;cursor:default}
+.paint-editor{display:grid;gap:7px;padding:8px 0;border-top:1px solid #344154}.paint-editor h3{font-size:13px;margin:0;color:#d8b97e}.paint-inputs{display:grid;grid-template-columns:minmax(44px,1fr) minmax(44px,1fr) auto auto;align-items:end;gap:6px}.paint-inputs input[type=color]{height:34px;padding:2px;cursor:pointer}.paint-swatches{display:flex;flex-wrap:wrap;gap:4px}.paint-swatches button{width:22px;height:22px;border:1px solid #566378;padding:0;border-radius:4px}.paint-swatches button[aria-pressed=true]{outline:2px solid #f2e3c2;outline-offset:1px}.paint-rule{display:flex;gap:5px;align-items:center}.paint-rule span{width:16px;height:16px;border:1px solid #697688;border-radius:3px;flex:none}.paint-rule small{flex:1;color:#aab8ca}.paint-rule button{padding:3px 7px}.custom-save{grid-template-columns:minmax(0,1fr) auto!important}.livery-section{display:grid;gap:8px;padding:10px;border:1px solid #344154;border-radius:8px}.livery-add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:8px}.livery-row{display:flex;align-items:center;gap:6px}.livery-row span{flex:1;min-width:0;overflow-wrap:anywhere}.livery-row small{color:#d8b97e}.formation-form button{cursor:pointer;white-space:nowrap}.formation-form button:disabled{opacity:.45;cursor:default}
 .selection-note{margin:0;color:#aab8ca;font-size:12px;line-height:1.5}
 .export-buttons{justify-content:flex-end}.formation-form summary{cursor:pointer;color:#d8b97e;font-size:12px}
 .formation-form textarea{display:block;width:100%;min-height:150px;margin-top:6px;resize:vertical;scrollbar-width:none;white-space:pre}

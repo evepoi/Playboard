@@ -77,22 +77,22 @@ watch(()=>[props.speedKmh,props.forward.map(v=>[v.id,v.count,v.sourceUrl,v.crop,
    <p v-if="!hasStop" class="run-empty">편성된 열차가 이곳에서 양방향 운행합니다.</p>
    <div v-if="leftStops.length" :key="'left-stop-'+cycle" ref="leftEl" class="running-train main-train run-left" :class="{'run-paused':paused}" data-run-direction="left" aria-label="순방향 대피 정차 열차" @animationend.self="finishStop('left')">
     <template v-for="(vehicle,index) in leftStops" :key="index">
-     <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" /></div>
+     <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" :livery-colors="vehicle.liveryColors" /></div>
     </template>
    </div>
    <div v-if="rightStops.length" :key="'right-stop-'+cycle" ref="rightEl" class="running-train main-train run-right" :class="{'run-paused':paused}" data-run-direction="right" aria-label="역방향 대피 정차 열차" @animationend.self="finishStop('right')">
     <template v-for="(vehicle,index) in rightStops" :key="index">
-     <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" /></div>
+     <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" :livery-colors="vehicle.liveryColors" /></div>
     </template>
    </div>
    <div v-if="forwardVehicles.length" :key="'forward-'+cycle" ref="forwardEl" class="running-train passing-train forward-pass pass-left" :class="{'run-paused':paused}" data-pass-direction="left" aria-label="순방향 본선 통과 열차">
     <template v-for="(vehicle,index) in forwardVehicles" :key="index">
-     <DtsSprite v-for="n in vehicle.count" :key="n" :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" />
+     <DtsSprite v-for="n in vehicle.count" :key="n" :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" :livery-colors="vehicle.liveryColors" />
     </template>
    </div>
    <div v-if="reverseVehicles.length" :key="'reverse-'+cycle" ref="reverseEl" class="running-train passing-train reverse-pass pass-right" :class="{'run-paused':paused}" data-pass-direction="right" aria-label="역방향 본선 통과 열차">
     <template v-for="(vehicle,index) in reverseVehicles" :key="index">
-     <DtsSprite v-for="n in vehicle.count" :key="n" :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" />
+     <DtsSprite v-for="n in vehicle.count" :key="n" :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" :livery-colors="vehicle.liveryColors" />
     </template>
    </div>
   </div>

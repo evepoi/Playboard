@@ -36,6 +36,12 @@ export function normalizeRailFormation(input){
   const folder=p=>p.slice(0,p.lastIndexOf('/'))
   for(const livery of input.liveries){
    const liveryName=shortText(livery?.name,80),path=livery?.sourcePath,frames=livery?.frames
+   if(livery?.kind==='custom'){
+    const id=shortText(livery.id,64),colors=livery.colors,seenColors=new Set(),rules=[]
+    if(!liveryName||!id||!/^custom-[a-z0-9_-]+$/i.test(id)||seen.has(id)||!Array.isArray(colors)||!colors.length||colors.length>32)return null
+    for(const rule of colors){if(!/^#[0-9a-f]{6}$/i.test(rule?.from)||!/^#[0-9a-f]{6}$/i.test(rule?.to))return null;const from=rule.from.toLowerCase(),to=rule.to.toLowerCase();if(from===to||from==='#0000ff'||seenColors.has(from))return null;seenColors.add(from);rules.push({from,to})}
+    seen.add(id);liveries.push({kind:'custom',id,name:liveryName,revision:source.revision,colors:rules});continue
+   }
    if(!liveryName||!sourcePath(path)||path===basePath||folder(path)!==folder(basePath)||seen.has(path)||!/^[a-f0-9]{40}$/.test(livery.revision)||!frames||typeof frames!=='object'||Array.isArray(frames)||Object.keys(frames).length>200)return null
    if(baseRows.some(v=>v.sourcePath!==basePath)||Object.keys(frames).some(k=>!baseIds.has(k)))return null
    const entries=[]
