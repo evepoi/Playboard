@@ -22,3 +22,8 @@ export function projectCountdown(state,now){
  const minutes=Math.floor(units/(showSeconds?60:1))%60
  return {label,text:pad(hours)+':'+pad(minutes)+(showSeconds?':'+pad(units%60):'')}
 }
+
+ // Only unfinished projects are numbered for display. Source history stays intact.
+export function visibleProjectQueue(projects,now){
+ return (Array.isArray(projects)?projects:[]).filter(project=>scheduleProgress(project.schedule,now).status!=='ended')
+}

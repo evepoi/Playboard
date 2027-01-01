@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {scheduleProgress,projectCountdown} from '../src/lib/luna-project-schedule.mjs'
+import {scheduleProgress,projectCountdown,visibleProjectQueue} from '../src/lib/luna-project-schedule.mjs'
 const projects=JSON.parse(await readFile(new URL('../src/data/project-entries.json',import.meta.url),'utf8'))
 const sample=projects[0]
 const at=t=>Date.parse('2027-01-02T'+t+':00+09:00')
@@ -67,4 +67,13 @@ test('project card uses third row as disclosure when more than three schedules e
  const card=await readFile(new URL('../src/components/LunaProjectCard.vue',import.meta.url),'utf8')
  assert.ok(card.includes('state.rows.slice(0,state.rows.length>3?2:3)'));assert.ok(card.includes('state.rows.slice(2)'))
  assert.ok(card.includes('<details v-if="state.rows.length>3"'))
+})
+
+test('ended projects leave display queue and remaining project numbers shift automatically',()=>{
+ const first=projects[0],second=projects[1]
+ assert.equal(visibleProjectQueue(projects,at('09:00'))[0].id,first.id)
+ assert.equal(visibleProjectQueue(projects,at('17:00'))[0].id,second.id)
+ const last=Date.parse(second.schedule.at(-1).endsAt)
+ assert.ok(!visibleProjectQueue(projects,last).some(p=>p.id===second.id))
+ assert.equal(projects[0].id,first.id)
 })
