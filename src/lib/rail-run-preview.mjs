@@ -10,8 +10,18 @@ export function nextRunDirection(current,forwardCount,reverseCount){
 
 export const DEFAULT_RUN_SPEED_KMH=120
 export function validRunSpeed(speed){return Number.isSafeInteger(speed)&&speed>=10&&speed<=600}
-export function runTiming(speed){
+// Preview distance scale: one rendered pixel represents 0.4 m.
+// A through train travels the full viewport plus its own rendered length.
+export const PREVIEW_METERS_PER_PIXEL=0.4
+export function passTravelSeconds(speed,stageWidth,trainWidth){
  const value=validRunSpeed(speed)?speed:DEFAULT_RUN_SPEED_KMH
- const duration=Math.max(5.5,Math.min(36,1440/value))
- return {duration,entryDelay:2,passingDuration:duration*.72,passingDelay:2+duration*.14}
+ const distance=(Math.max(1,stageWidth)+Math.max(0,trainWidth))*PREVIEW_METERS_PER_PIXEL
+ return distance/(value/3.6)
+}
+export function runTiming(speed,stageWidth=700,mainWidth=384,passingWidth=384){
+ const passingDuration=passTravelSeconds(speed,stageWidth,passingWidth)
+ const mainTravel=passTravelSeconds(speed,stageWidth,mainWidth)
+ const duration=Math.max(mainTravel*2.5+3,passingDuration+2)
+ const entryDelay=2
+ return {duration,entryDelay,passingDuration,passingDelay:entryDelay+(duration-passingDuration)/2}
 }
