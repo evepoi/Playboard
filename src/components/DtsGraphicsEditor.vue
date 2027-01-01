@@ -23,12 +23,10 @@ const sourceUrl=computed(()=>selected.value?rawUrl(selected.value.path):'')
 const githubUrl=computed(()=>selected.value?'https://github.com/'+catalog.repository+'/blob/'+catalog.revision+'/'+selected.value.path.split('/').map(encodeURIComponent).join('/'):'')
 const visibleSets=computed(()=>sets.value.map(set=>({...set,directions:Object.fromEntries(Object.entries(set.directions).filter(([n,f])=>n==='7'&&validSpriteCrop(f,width.value,height.value)))})).filter(set=>Object.keys(set.directions).length))
 const activeSet=computed(()=>visibleSets.value.find(set=>set.id===selectedSetId.value)||visibleSets.value[0]||null)
-const activeDirection=ref(7)
 const scriptCache=new Map();let lookup=0
 function chooseCategory(value){category.value=value;family.value='';query.value=''}
 function onLoad(event){width.value=event.target.naturalWidth;height.value=event.target.naturalHeight;imageError.value=false}
 function selectSide(set){selectedSetId.value=set.id}
-function chooseDirection(n){cancelVehicleDrag();activeDirection.value=n}
 function paletteData(set){
  const frame=set.directions[7];if(!selected.value||!frame)return null
  return {name:set.id,sourcePath:selected.value.path,sourceUrl:sourceUrl.value,sourceWidth:width.value,sourceHeight:height.value,crop:{...frame},direction:7,spriteSet:set.id,directions:{7:{...frame}},chromaKey:chromaKey.value}
@@ -103,7 +101,7 @@ watch(selected,async entry=>{
    <div class="dts-detail">
     <template v-if="selected">
      <div class="dts-detail-head"><h2 :title="selected.path">{{selected.name}}</h2><a :href="githubUrl" target="_blank" rel="noopener noreferrer">원본 파일</a></div>
-     <div class="dts-controls"><div role="group" aria-label="편성 진행 방향"><button type="button" :aria-pressed="activeDirection===7" @click="chooseDirection(7)">← 순방향</button><button type="button" :aria-pressed="activeDirection===3" @click="chooseDirection(3)">역방향 →</button></div><div><label class="chroma-toggle"><input v-model="chromaKey" type="checkbox" /> 파란 배경 제거</label><button v-for="factor in [1,2,3]" :key="factor" type="button" :aria-pressed="zoom===factor" @click="zoom=factor">{{factor}}×</button></div></div>
+     <div class="dts-controls"><div><label class="chroma-toggle"><input v-model="chromaKey" type="checkbox" /> 파란 배경 제거</label><button v-for="factor in [1,2,3]" :key="factor" type="button" :aria-pressed="zoom===factor" @click="zoom=factor">{{factor}}×</button></div></div>
      <img class="source-probe" :key="selected.path" :src="sourceUrl" alt="" aria-hidden="true" @load="onLoad" @error="imageError=true" />
      <div class="dts-canvas" aria-label="원본 7번 차량 스프라이트">
       <p v-if="loading">원본 PNML 방향 정의 불러오는 중…</p>
@@ -116,10 +114,10 @@ watch(selected,async entry=>{
        </button>
       </div>
      </div>
-     <p class="dts-note">차량 이미지를 클릭하거나 드래그하면 한 량씩 연결됩니다.</p>
+     <p class="dts-note">차량 이미지를 원하는 편성 영역에 드래그하세요. 클릭하면 선택한 편성에 연결됩니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
-    <DtsFormationForm ref="formationForm" :signed-in="props.signedIn" :cloud-save="props.cloudSave" :cloud-list="props.cloudList" :direction="activeDirection" :repository="catalog.repository" :revision="catalog.revision" />
+    <DtsFormationForm ref="formationForm" :signed-in="props.signedIn" :cloud-save="props.cloudSave" :cloud-list="props.cloudList" :repository="catalog.repository" :revision="catalog.revision" />
    </div>
   </div>
   <Teleport to="body"><div v-if="dragGhost" class="dts-drag-ghost" :style="{left:dragGhost.x+8+'px',top:dragGhost.y+8+'px'}"><DtsSprite :source-url="dragGhost.sourceUrl" :crop="dragGhost.crop" :source-width="dragGhost.sourceWidth" :source-height="dragGhost.sourceHeight" :zoom="2" :chroma-key="dragGhost.chromaKey" /></div></Teleport>

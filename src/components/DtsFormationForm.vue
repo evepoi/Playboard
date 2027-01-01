@@ -4,46 +4,48 @@ import DtsSprite from './DtsSprite.vue'
 import catalog from '../data/dts-graphics.json'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
-const props=defineProps({repository:String,revision:String,direction:Number,signedIn:Boolean,cloudSave:Function,cloudList:Function})
+const props=defineProps({repository:String,revision:String,signedIn:Boolean,cloudSave:Function,cloudList:Function})
 
 const draftRevision=ref(props.revision)
 const resolver=createDtsResolver(catalog)
 const name=ref(''),formations=ref({7:[],3:[]}),notice=ref('')
-const vehicles=computed({get:()=>formations.value[props.direction]||formations.value[7],set:value=>{formations.value[props.direction]=value}})
+const activeDirection=ref(7)
+const tracks=[{id:7,label:'← 순방향 편성 영역'},{id:3,label:'역방향 편성 영역 →'}]
+const selectTrack=direction=>{activeDirection.value=direction}
 const countDirection=direction=>formations.value[direction].reduce((sum,row)=>sum+row.count,0)
 const canExport=computed(()=>!!name.value.trim()&&formations.value[7].length>0&&formations.value[3].length>0)
 let uid=0
 const movingId=ref(null),dropAt=ref(null),formRoot=ref(null)
 const cloudBusy=ref(false),cloudNotice=ref(''),cloudRows=ref([]),cloudOpen=ref(false)
 let rowPointer=null
-const total=computed(()=>vehicles.value.reduce((sum,row)=>sum+row.count,0))
 const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value),null,2))
 
-function insertVehicle(data,index){
+function insertVehicle(data,direction,index){
  if(!data?.sourcePath||data.direction!==7||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
  if(draftRevision.value!==props.revision){if(formations.value[7].length||formations.value[3].length){notice.value='이전 원본으로 복원한 편성입니다. 새 그래픽을 추가하려면 기존 차량을 모두 제거하세요.';return}draftRevision.value=props.revision}
  const row={...data,id:++uid,crop:{...data.crop},directions:Object.fromEntries(Object.entries(data.directions||{}).map(([n,frame])=>[n,{...frame}]))}
- vehicles.value.splice(index,0,row)
+ formations.value[direction].splice(index,0,row);selectTrack(direction)
  notice.value='편성에 차량을 추가했습니다.'
 }
-function addFromPalette(data){insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},vehicles.value.length)}
+function addFromPalette(data){const direction=activeDirection.value;insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},direction,formations.value[direction].length)}
 function hitDrop(x,y){
  const root=formRoot.value,target=document.elementFromPoint(x,y),slot=target?.closest('[data-dts-drop-index]')
  if(!root||!slot||!root.contains(slot))return null
- const index=Number(slot.dataset.dtsDropIndex)
- return Number.isInteger(index)&&index>=0&&index<=vehicles.value.length?index:null
+ const index=Number(slot.dataset.dtsDropIndex),direction=Number(slot.dataset.dtsDirection)
+ return (direction===7||direction===3)&&Number.isInteger(index)&&index>=0&&index<=formations.value[direction].length?{direction,index}:null
 }
+function isDrop(direction,index){return dropAt.value?.direction===direction&&dropAt.value?.index===index}
 function previewDrop(x,y){dropAt.value=hitDrop(x,y)}
 function clearDrop(){dropAt.value=null}
 function dropFromPalette(data,x,y){
- const index=hitDrop(x,y)
- if(index!==null)insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},index)
+ const target=hitDrop(x,y)
+ if(target)insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},target.direction,target.index)
  clearDrop()
 }
 defineExpose({previewDrop,clearDrop,dropFromPalette,addFromPalette})
-function startRowDrag(event,row){
+function startRowDrag(event,row,direction){
  if(event.button!==0||event.target.closest('button,input,select,textarea'))return
- rowPointer={id:row.id,pointerId:event.pointerId,x:event.clientX,y:event.clientY}
+ selectTrack(direction);rowPointer={id:row.id,direction,pointerId:event.pointerId,x:event.clientX,y:event.clientY}
  event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId)
 }
 function moveRowDrag(event){
@@ -54,14 +56,14 @@ function moveRowDrag(event){
 function endRowDrag(event){
  if(!rowPointer||rowPointer.pointerId!==event.pointerId)return
  if(movingId.value!==null||Math.hypot(event.clientX-rowPointer.x,event.clientY-rowPointer.y)>=5){
-  const index=hitDrop(event.clientX,event.clientY),from=vehicles.value.findIndex(r=>r.id===rowPointer.id)
-  if(index!==null&&from>=0){vehicles.value=reorderFormation(vehicles.value,from,index);notice.value='편성 순서를 변경했습니다.'}
+  const target=hitDrop(event.clientX,event.clientY),direction=rowPointer.direction,rows=formations.value[direction],from=rows.findIndex(r=>r.id===rowPointer.id)
+  if(target?.direction===direction&&from>=0){formations.value[direction]=reorderFormation(rows,from,target.index);notice.value='편성 순서를 변경했습니다.'}
  }
  cancelRowDrag()
 }
 function cancelRowDrag(){rowPointer=null;movingId.value=null;clearDrop()}
-function move(index,direction){const target=index+direction;if(target<0||target>=vehicles.value.length)return;const rows=vehicles.value;[rows[index],rows[target]]=[rows[target],rows[index]]}
-function remove(index){vehicles.value.splice(index,1)}
+function move(direction,index,delta){const rows=formations.value[direction],target=index+delta;if(target<0||target>=rows.length)return;[rows[index],rows[target]]=[rows[target],rows[index]]}
+function remove(direction,index){formations.value[direction].splice(index,1);selectTrack(direction)}
 const dateLabel=value=>new Date(value).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 async function saveCloud(){
  if(!canExport.value||!props.signedIn||!props.cloudSave||cloudBusy.value)return
@@ -106,19 +108,15 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
  <section ref="formRoot" class="formation-form" aria-label="편성 세팅">
   <div class="form-heading"><h2>편성 세팅</h2><span>← {{countDirection(7)}}량 · {{countDirection(3)}}량 →</span></div>
   <label class="form-name">편성명<input v-model="name" placeholder="예: KTX-이음 6량" /></label>
-  <div class="track-heading"><strong>{{direction===7?'← 순방향':'역방향 →'}}</strong><span>{{total}}량 편성</span></div>
-  <div class="formation-track" role="list" aria-label="차량을 끌어서 연결하는 편성 영역"  :data-dts-drop-index="vehicles.length">
-   <div v-if="!vehicles.length" class="track-empty" :class="{'drop-highlight':dropAt===0}">차량 그래픽을 클릭하거나 끌어놓으세요.</div>
-   <div v-for="(row,index) in vehicles" :key="row.id" class="track-group" :class="{'drop-highlight':dropAt===index,'dragging':movingId===row.id}" role="listitem" :title="row.name+' · '+row.count+'량'" :aria-label="row.name+' '+row.count+'량 편성 순서 '+(index+1)" :data-dts-drop-index="index" @pointerdown="startRowDrag($event,row)" @pointermove="moveRowDrag" @pointerup="endRowDrag" @pointercancel="cancelRowDrag" @lostpointercapture="cancelRowDrag">
-    <DtsSprite v-for="n in row.count" :key="n" :source-url="row.sourceUrl" :crop="row.crop" :source-width="row.sourceWidth" :source-height="row.sourceHeight" :zoom="2" :chroma-key="row.chromaKey" :trim-horizontal="true" />
-   </div>
-   <div v-if="vehicles.length" class="track-end" :class="{'drop-highlight':dropAt===vehicles.length}" :data-dts-drop-index="vehicles.length">＋<span>뒤에 연결</span></div>
-  </div>
-  <div class="formation-list" aria-label="편성 순서">
-   <p v-if="!vehicles.length" class="selection-note">편성에 추가한 차량이 없습니다.</p>
-   <div v-for="(row,index) in vehicles" :key="row.id" class="formation-row" :data-dts-drop-index="index" @pointerdown="startRowDrag($event,row)" @pointermove="moveRowDrag" @pointerup="endRowDrag" @pointercancel="cancelRowDrag" @lostpointercapture="cancelRowDrag">
-    <strong>{{vehicles.slice(0,index).reduce((sum,vehicle)=>sum+vehicle.count,0)+1}}호차</strong><span v-if="row.count>1">{{row.count}}량</span>
-    <div><button type="button" :disabled="index===0" aria-label="위로 이동" @click="move(index,-1)">↑</button><button type="button" :disabled="index===vehicles.length-1" aria-label="아래로 이동" @click="move(index,1)">↓</button><button type="button" @click="remove(index)">삭제</button></div>
+  <div v-for="track in tracks" :key="track.id" class="track-block">
+   <button type="button" class="track-heading" :aria-pressed="activeDirection===track.id" @click="selectTrack(track.id)"><strong>{{track.label}}</strong><span>{{countDirection(track.id)}}량</span></button>
+   <div class="formation-track" :class="{'track-active':activeDirection===track.id}" role="list" :aria-label="track.label" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click.self="selectTrack(track.id)">
+    <div v-if="!formations[track.id].length" class="track-empty" :class="{'drop-highlight':isDrop(track.id,0)}" @click="selectTrack(track.id)">차량 그래픽을 끌어놓으세요.</div>
+    <div v-for="(row,index) in formations[track.id]" :key="row.id" class="track-group" :class="{'drop-highlight':isDrop(track.id,index),'dragging':movingId===row.id}" role="listitem" tabindex="0" :aria-label="(index+1)+'번 차량 · '+row.count+'량'" :data-dts-direction="track.id" :data-dts-drop-index="index" @pointerdown="startRowDrag($event,row,track.id)" @pointermove="moveRowDrag" @pointerup="endRowDrag" @pointercancel="cancelRowDrag" @lostpointercapture="cancelRowDrag" @keydown.alt.left.prevent="move(track.id,index,-1)" @keydown.alt.right.prevent="move(track.id,index,1)">
+     <button type="button" class="remove-car" :aria-label="track.label+' '+(index+1)+'번 차량 삭제'" title="차량 삭제" @click.stop="remove(track.id,index)">×</button>
+     <DtsSprite v-for="n in row.count" :key="n" :source-url="row.sourceUrl" :crop="row.crop" :source-width="row.sourceWidth" :source-height="row.sourceHeight" :zoom="2" :chroma-key="row.chromaKey" :trim-horizontal="true" />
+    </div>
+    <div v-if="formations[track.id].length" class="track-end" :class="{'drop-highlight':isDrop(track.id,formations[track.id].length)}" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click="selectTrack(track.id)">＋</div>
    </div>
   </div>
   <div class="cloud-actions"><button type="button" class="cloud-save" :disabled="!canExport||!signedIn||cloudBusy" @click="saveCloud">{{cloudBusy?'처리 중…':'클라우드 임시 저장'}}</button><button type="button" :disabled="!signedIn||cloudBusy" @click="openCloud">{{cloudOpen?'저장 목록 접기':'클라우드 저장 목록'}}</button></div>
@@ -141,21 +139,18 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
 .formation-form input,.formation-form select{width:100%}
 .formation-form button{cursor:pointer;white-space:nowrap}.formation-form button:disabled{opacity:.45;cursor:default}
 .selection-note{margin:0;color:#aab8ca;font-size:12px;line-height:1.5}
-.formation-list{display:grid;gap:6px}.formation-row{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid #344154;border-radius:6px}
-.formation-row strong{font-size:13px;overflow-wrap:anywhere}.formation-row span{color:#b9c7d8;font-size:12px}.formation-row>div{display:flex;gap:4px;margin-left:auto}.formation-row button{font-size:11px;padding:5px}
 .export-buttons{justify-content:flex-end}.formation-form summary{cursor:pointer;color:#d8b97e;font-size:12px}
 .formation-form textarea{display:block;width:100%;min-height:150px;margin-top:6px;resize:vertical;scrollbar-width:none;white-space:pre}
-@media(max-width:1000px){.formation-row{flex-wrap:wrap}}
-.track-heading{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#d8b97e}.track-heading span{color:#aab8ca}
+.track-block{display:grid;gap:5px;min-width:0}.formation-form .track-heading{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#d8b97e;text-align:left;width:100%;border-color:transparent;background:transparent;padding:5px 4px}.formation-form .track-heading[aria-pressed=true]{color:#f2e3c2;background:#263347}.track-heading span{color:#aab8ca}
 .formation-track{display:flex;align-items:center;min-height:74px;overflow:auto;scrollbar-width:none;min-width:0;border:1px dashed #526177;border-radius:8px;padding:8px;background:#101722;box-sizing:border-box}
-.formation-track::-webkit-scrollbar{display:none}
+.formation-track::-webkit-scrollbar{display:none}.formation-track.track-active{border-color:#c5a56b}
 .track-empty{flex:1;min-width:180px;display:grid;place-items:center;color:#aab8ca;font-size:12px;min-height:54px;border-radius:5px}
-.track-group{display:flex;align-items:center;flex:none;cursor:grab;min-height:52px;box-sizing:border-box;border-radius:0}
-.track-group:active,.formation-row:active{cursor:grabbing}
+.track-group{display:flex;position:relative;align-items:center;flex:none;cursor:grab;min-height:52px;padding-top:18px;box-sizing:border-box;border-radius:0}.formation-form .remove-car{position:absolute;top:1px;left:50%;transform:translateX(-50%);width:18px;height:18px;padding:0;line-height:15px;font-size:13px;color:#aab8ca;border:0;background:transparent;border-radius:3px}.formation-form .remove-car:hover,.formation-form .remove-car:focus-visible{color:#fff;background:#794047;outline:0}
+.track-group:active{cursor:grabbing}
 .track-group.dragging{opacity:.4}
 .drop-highlight{background:#d8b97e20;outline:1px solid #d8b97e;outline-offset:-1px}
-.track-end{align-self:stretch;min-width:64px;display:grid;place-content:center;flex:none;margin-left:6px;border:1px dashed #39485c;border-radius:6px;color:#d8b97e;font-size:16px;text-align:center}
-.track-end span{font-size:10px;color:#b9c7d8}
-.formation-row,.track-group{cursor:grab;touch-action:none;user-select:none}
+.track-end{align-self:stretch;min-width:30px;display:grid;place-content:center;flex:none;margin-left:6px;border:1px dashed #39485c;border-radius:6px;color:#d8b97e;font-size:16px;text-align:center}
+
+.track-group{cursor:grab;touch-action:none;user-select:none}
 .cloud-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.formation-form .cloud-save{background:#304056;color:#f2e3c2;border-color:#c5a56b}.cloud-list{display:grid;gap:6px}.cloud-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid #344154;border-radius:6px}.cloud-row>div{display:grid;gap:3px;min-width:0}.cloud-row strong{overflow-wrap:anywhere}.cloud-row small{font-size:11px;color:#aab8ca}
 </style>
