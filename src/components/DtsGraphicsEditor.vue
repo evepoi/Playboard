@@ -2,29 +2,55 @@
 import {computed,ref,watch} from 'vue'
 import catalog from '../data/dts-graphics.json'
 import DtsFormationForm from './DtsFormationForm.vue'
-import {cropFromPoints,validSpriteCrop} from '../lib/dts-formation.mjs'
+import {validSpriteCrop} from '../lib/dts-formation.mjs'
+import {parseSideSpriteSets,relatedGraphicScripts} from '../lib/dts-side-sprites.mjs'
 const categories=[{id:'locomotive',label:'기관차·일반열차'},{id:'metro',label:'도시철도'},{id:'wagon',label:'객차·화차'}]
 const entries=catalog.entries.map(entry=>{const parts=entry.path.split('/');return {...entry,category:parts[1],family:parts[2],name:parts.at(-1)}})
 const category=ref('locomotive'),family=ref('KTX'),query=ref('')
 const selectedPath=ref('src/locomotive/KTX/KTX_Eum/KTX_Eum.png')
-const zoom=ref(1),width=ref(0),height=ref(0),imageError=ref(false)
-const crop=ref({x:0,y:0,w:0,h:0});let dragStart=null
-const visibleCrop=computed(()=>validSpriteCrop(crop.value,width.value,height.value))
-const cropStyle=computed(()=>({left:crop.value.x*zoom.value+'px',top:crop.value.y*zoom.value+'px',width:crop.value.w*zoom.value+'px',height:crop.value.h*zoom.value+'px'}))
+const zoom=ref(2),width=ref(0),height=ref(0),imageError=ref(false),loading=ref(false),definitionError=ref(false)
+const sets=ref([]),selectedSetId=ref(''),direction=ref(3)
 const families=computed(()=>[...new Set(entries.filter(e=>e.category===category.value).map(e=>e.family))].sort((a,b)=>a.localeCompare(b)))
 const filtered=computed(()=>{const q=query.value.trim().toLowerCase();return entries.filter(e=>e.category===category.value&&(!family.value||e.family===family.value)&&(!q||e.path.toLowerCase().includes(q)))})
 const selected=computed(()=>filtered.value.find(e=>e.path===selectedPath.value)||filtered.value[0]||null)
 const rawRoot='https://raw.githubusercontent.com/'+catalog.repository+'/'+catalog.revision+'/'
-const sourceUrl=computed(()=>selected.value?rawRoot+selected.value.path.split('/').map(encodeURIComponent).join('/'):'')
+const rawUrl=path=>rawRoot+path.split('/').map(encodeURIComponent).join('/')
+const sourceUrl=computed(()=>selected.value?rawUrl(selected.value.path):'')
 const githubUrl=computed(()=>selected.value?'https://github.com/'+catalog.repository+'/blob/'+catalog.revision+'/'+selected.value.path.split('/').map(encodeURIComponent).join('/'):'')
+const visibleSets=computed(()=>sets.value.map(set=>({...set,directions:Object.fromEntries(Object.entries(set.directions).filter(([,f])=>validSpriteCrop(f,width.value,height.value)))})).filter(set=>Object.keys(set.directions).length))
+const activeSet=computed(()=>visibleSets.value.find(set=>set.id===selectedSetId.value)||visibleSets.value[0]||null)
+const activeDirection=computed(()=>activeSet.value?.directions[direction.value]?direction.value:activeSet.value?.directions[3]?3:7)
+const crop=computed(()=>activeSet.value?.directions[activeDirection.value]||{x:0,y:0,w:0,h:0})
+const scriptCache=new Map();let lookup=0
 function chooseCategory(value){category.value=value;family.value='';query.value=''}
 function onLoad(event){width.value=event.target.naturalWidth;height.value=event.target.naturalHeight;imageError.value=false}
-watch(selected,()=>{zoom.value=1;width.value=0;height.value=0;imageError.value=false;crop.value={x:0,y:0,w:0,h:0};dragStart=null})
-function point(event){const rect=event.currentTarget.getBoundingClientRect();return {x:(event.clientX-rect.left)/zoom.value,y:(event.clientY-rect.top)/zoom.value}}
-function startCrop(event){if(!width.value||!height.value||event.button!==0)return;dragStart=point(event);event.currentTarget.setPointerCapture(event.pointerId)}
-function moveCrop(event){if(dragStart)crop.value=cropFromPoints(dragStart,point(event),width.value,height.value)}
-function endCrop(event){if(dragStart){moveCrop(event);dragStart=null}}
-function cancelCrop(){dragStart=null}
+function selectSide(set,n){selectedSetId.value=set.id;direction.value=n}
+function spriteStyle(frame){return {width:frame.w*zoom.value+'px',height:frame.h*zoom.value+'px',backgroundImage:'url("'+sourceUrl.value+'")',backgroundSize:width.value*zoom.value+'px '+height.value*zoom.value+'px',backgroundPosition:-frame.x*zoom.value+'px '+(-frame.y*zoom.value)+'px'}}
+async function fetchScript(path){
+ if(!scriptCache.has(path)){
+  const promise=fetch(rawUrl(path)).then(r=>{if(!r.ok)throw Error('PNML unavailable');return r.text()}).catch(error=>{scriptCache.delete(path);throw error})
+  scriptCache.set(path,promise)
+ }
+ return scriptCache.get(path)
+}
+watch(selected,async entry=>{
+ const request=++lookup;zoom.value=2;width.value=0;height.value=0;imageError.value=false;definitionError.value=false;sets.value=[];selectedSetId.value='';direction.value=3
+ if(!entry){loading.value=false;return}
+ loading.value=true
+ try{
+  const matches=[];let foundDepth=0,failed=false
+  for(const path of relatedGraphicScripts(entry.path,catalog.graphicScripts)){
+   if(request!==lookup)return
+   const depth=path.split('/').length
+   if(foundDepth&&depth<foundDepth)break
+   try{const source=await fetchScript(path)
+    for(const set of parseSideSpriteSets(source,entry.path,catalog.templateSource))if(!matches.some(s=>s.id===set.id)){matches.push(set);foundDepth=depth}
+   }catch{failed=true}
+  }
+  if(request===lookup){sets.value=matches;definitionError.value=failed&&!matches.length}
+ }catch{if(request===lookup)definitionError.value=true}
+ finally{if(request===lookup)loading.value=false}
+},{immediate:true})
 </script>
 <template>
  <section class="dts-library" aria-label="DTS 원본 그래픽 목록">
@@ -51,17 +77,27 @@ function cancelCrop(){dragStart=null}
     <template v-if="selected">
      <div class="dts-detail-head"><div><h2>{{selected.name}}</h2><p>{{selected.path}}</p></div><a :href="githubUrl" target="_blank" rel="noopener noreferrer">원본 파일</a></div>
      <div class="dts-controls"><span>{{width?width+' × '+height+' px':'원본 불러오는 중'}} · {{Math.ceil(selected.bytes/1024)}} KB</span><div><button v-for="factor in [1,2,3]" :key="factor" type="button" :aria-pressed="zoom===factor" @click="zoom=factor">{{factor}}×</button></div></div>
-     <div class="dts-canvas" aria-label="원본 차량 스프라이트 미리보기">
-      <div v-if="!imageError" class="sprite-sheet" @pointerdown="startCrop" @pointermove="moveCrop" @pointerup="endCrop" @pointercancel="cancelCrop" @lostpointercapture="cancelCrop">
-       <img :key="selected.path" :src="sourceUrl" :alt="selected.name+' 원본 스프라이트'" :style="width?{width:(width*zoom)+'px'}:undefined" draggable="false" @load="onLoad" @error="imageError=true" />
-       <span v-if="visibleCrop" class="sprite-selection" :style="cropStyle"></span>
+     <img class="source-probe" :key="selected.path" :src="sourceUrl" alt="" aria-hidden="true" @load="onLoad" @error="imageError=true" />
+     <div class="dts-canvas" aria-label="3번 7번 차량 스프라이트 선택">
+      <p v-if="loading">원본 PNML 방향 정의 불러오는 중…</p>
+      <p v-else-if="imageError||definitionError">원본 그래픽 또는 방향 정의를 불러오지 못했어요. <a :href="githubUrl" target="_blank" rel="noopener noreferrer">원본 확인</a></p>
+      <p v-else-if="!width">원본 이미지 불러오는 중…</p>
+      <p v-else-if="!visibleSets.length">선택 가능한 3번·7번 방향 정의가 없습니다. 로고·마스크 등 보조 그래픽일 수 있습니다.</p>
+      <div v-else class="side-list">
+       <div v-for="(set,index) in visibleSets" :key="set.id" class="side-row">
+        <div class="side-name"><strong>{{index+1}}. {{set.id}}</strong></div>
+        <div class="side-options">
+         <button v-for="n in [3,7]" :key="n" type="button" :disabled="!set.directions[n]" :aria-pressed="activeSet?.id===set.id&&activeDirection===n" @click="selectSide(set,n)">
+          <span>{{n}}번</span><i v-if="set.directions[n]" class="side-sprite" :style="spriteStyle(set.directions[n])"></i><small v-else>정의 없음</small>
+         </button>
+        </div>
+       </div>
       </div>
-      <p v-else>원본 그래픽을 불러오지 못했어요. <a :href="sourceUrl" target="_blank" rel="noopener noreferrer">직접 열기</a></p>
      </div>
-     <p class="dts-note">이미지에서 원하는 차량을 드래그하여 편성에 추가할 수 있습니다.</p>
+     <p class="dts-note">원본 PNML 기준 3번·7번 방향만 표시합니다. 선택한 차량의 좌표는 아래 폼에 자동 입력됩니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
-    <DtsFormationForm v-model:crop="crop" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />
+    <DtsFormationForm  :crop="crop" :direction="activeDirection" :sprite-set="activeSet?.id" :directions="activeSet?.directions" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />
    </div>
   </div>
   <footer>DTS-NewGRF / DTS_World · <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 3.0</a> · 원본 리비전 {{catalog.revision.slice(0,7)}}</footer>
@@ -94,4 +130,16 @@ function cancelCrop(){dragStart=null}
 .dts-canvas p{color:#273344}.dts-canvas a{color:#273344;text-decoration:underline}
 .dts-results::-webkit-scrollbar,.dts-canvas::-webkit-scrollbar{display:none}
 @media(max-width:1000px){.dts-workspace{grid-template-columns:minmax(0,1fr)}.dts-results{max-height:220px}}
+.source-probe{position:absolute;width:1px;height:1px;visibility:hidden;pointer-events:none}
+.dts-canvas{background:#101722;height:auto;min-height:180px;padding:8px}
+.dts-canvas p{color:#b9c7d8}.dts-canvas a{color:#d8b97e}
+.side-list{display:grid;gap:7px}
+.side-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:9px;padding:6px;border-bottom:1px solid #344154}
+.side-name strong{font-size:12px;overflow-wrap:anywhere}
+.side-options{display:flex;gap:6px}
+.side-options button{display:grid;justify-items:center;align-items:center;gap:3px;padding:5px 8px;min-height:47px}
+.side-options button span,.side-options button small{font-size:10px;color:#b9c7d8}
+.side-options button:disabled{opacity:.4}
+.side-sprite{display:block;background-repeat:no-repeat;image-rendering:pixelated;max-width:none}
+@media(max-width:1000px){.side-row{grid-template-columns:1fr}.side-options{justify-content:flex-start}}
 </style>

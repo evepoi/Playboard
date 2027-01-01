@@ -1,21 +1,21 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
 import {validSpriteCrop,formationExport} from '../lib/dts-formation.mjs'
-const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String})
-const emit=defineEmits(['update:crop'])
+const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String,direction:Number,spriteSet:String,directions:Object})
+
 const name=ref(''),vehicleName=ref(''),role=ref('lead'),count=ref(1),vehicles=ref([]),notice=ref('')
 const roles=[{id:'lead',label:'선두차'},{id:'middle',label:'중간차'},{id:'tail',label:'후미차'},{id:'engine',label:'기관차'},{id:'wagon',label:'객차·화차'}]
 const roleLabel=id=>roles.find(r=>r.id===id)?.label||id
 let uid=0
-watch(()=>props.sourcePath,path=>{vehicleName.value=path?.split('/').at(-1)?.replace(/\.png$/i,'')||''},{immediate:true})
+watch(()=>[props.sourcePath,props.spriteSet],([path,set])=>{vehicleName.value=set||path?.split('/').at(-1)?.replace(/\.png$/i,'')||''},{immediate:true})
 const valid=computed(()=>!!props.sourcePath&&validSpriteCrop(props.crop,props.width,props.height)&&Number.isInteger(count.value)&&count.value>0&&count.value<=100&&vehicleName.value.trim().length>0)
 const total=computed(()=>vehicles.value.reduce((sum,row)=>sum+row.count,0))
 const json=computed(()=>JSON.stringify(formationExport(name.value,props.repository,props.revision,vehicles.value),null,2))
 const cropPreview=computed(()=>validSpriteCrop(props.crop,props.width,props.height)?{width:props.crop.w+'px',height:props.crop.h+'px',backgroundImage:'url("'+props.sourceUrl+'")',backgroundPosition:-props.crop.x+'px '+(-props.crop.y)+'px'}:null)
-function setCoord(key,value){emit('update:crop',{...props.crop,[key]:value===''?0:Number(value)})}
+
 function addVehicle(){
  if(!valid.value)return
- vehicles.value.push({id:++uid,name:vehicleName.value.trim(),role:role.value,count:count.value,sourcePath:props.sourcePath,crop:{...props.crop}})
+ vehicles.value.push({id:++uid,name:vehicleName.value.trim(),role:role.value,count:count.value,sourcePath:props.sourcePath,crop:{...props.crop},direction:props.direction,spriteSet:props.spriteSet,directions:Object.fromEntries(Object.entries(props.directions||{}).map(([n,frame])=>[n,{...frame}]))})
  notice.value='편성에 차량을 추가했습니다.'
 }
 function move(index,direction){const target=index+direction;if(target<0||target>=vehicles.value.length)return;const rows=vehicles.value;[rows[index],rows[target]]=[rows[target],rows[index]]}
@@ -28,14 +28,14 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
   <div class="form-heading"><h2>편성 세팅</h2><span>{{total}}량</span></div>
   <label class="form-name">편성명<input v-model="name" placeholder="예: KTX-이음 6량" /></label>
   <div class="vehicle-form">
-   <p class="selection-note">원본 이미지에서 차량 방향 하나를 드래그하거나 좌표를 입력하세요.</p>
+   <p class="selection-note">위의 3번·7번 방향 중 원하는 차량을 선택하세요. 원본 좌표가 자동 입력됩니다.</p>
    <div class="vehicle-fields">
     <label>차량명<input v-model="vehicleName" placeholder="차량명" /></label>
     <label>차량 구분<select v-model="role"><option v-for="r in roles" :key="r.id" :value="r.id">{{r.label}}</option></select></label>
     <label>수량<input v-model.number="count" type="number" min="1" max="100" /></label>
    </div>
    <div class="coord-fields">
-    <label v-for="field in [{id:'x',label:'X'},{id:'y',label:'Y'},{id:'w',label:'폭'},{id:'h',label:'높이'}]" :key="field.id">{{field.label}}<input type="number" min="0" step="1" :value="crop[field.id]" @input="setCoord(field.id,$event.target.value)" /></label>
+    <label v-for="field in [{id:'x',label:'X'},{id:'y',label:'Y'},{id:'w',label:'폭'},{id:'h',label:'높이'}]" :key="field.id">{{field.label}}<input type="number" :value="crop[field.id]" readonly /></label>
    </div>
    <div class="vehicle-add">
     <div class="sprite-preview" aria-label="선택 그래픽 미리보기"><div v-if="cropPreview" class="sprite-cell" :style="cropPreview"></div><span v-else>차량 영역 미선택</span></div>
@@ -52,7 +52,7 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
   <div class="export-buttons"><button type="button" :disabled="!name.trim()||!vehicles.length" @click="copyJson">JSON 복사</button><button type="button" :disabled="!name.trim()||!vehicles.length" @click="downloadJson">JSON 저장</button></div>
   <details v-if="vehicles.length"><summary>편성 데이터 보기</summary><textarea readonly :value="json" aria-label="편성 JSON"></textarea></details>
   <p v-if="notice" role="status" class="selection-note">{{notice}}</p>
-  <p class="selection-note">편성 데이터는 원본 경로와 선택 좌표만 기록합니다. 저장소 자동 수정은 하지 않습니다.</p>
+  <p class="selection-note">편성 데이터는 원본 경로·스프라이트 세트·3번/7번 좌표를 기록합니다. 저장소 자동 수정은 하지 않습니다.</p>
  </section>
 </template>
 <style scoped>

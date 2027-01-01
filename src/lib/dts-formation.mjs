@@ -9,5 +9,5 @@ export function cropFromPoints(a,b,width,height){
  return {x,y,w:right-x,h:bottom-y}
 }
 export function formationExport(name,repository,revision,vehicles){
- return {name:name.trim(),source:{repository,revision},vehicles:vehicles.map(({name,role,count,sourcePath,crop})=>({name,role,count,sourcePath,crop:{...crop}}))}
+ return {name:name.trim(),source:{repository,revision},vehicles:vehicles.map(({name,role,count,sourcePath,crop,direction,spriteSet,directions})=>({name,role,count,sourcePath,crop:{...crop},...(direction?{direction}:{}),...(spriteSet?{spriteSet}:{}),...(directions?{directions}:{} )}))}
 }
