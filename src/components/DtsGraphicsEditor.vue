@@ -1,11 +1,16 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
 import catalog from '../data/dts-graphics.json'
+import DtsFormationForm from './DtsFormationForm.vue'
+import {cropFromPoints,validSpriteCrop} from '../lib/dts-formation.mjs'
 const categories=[{id:'locomotive',label:'기관차·일반열차'},{id:'metro',label:'도시철도'},{id:'wagon',label:'객차·화차'}]
 const entries=catalog.entries.map(entry=>{const parts=entry.path.split('/');return {...entry,category:parts[1],family:parts[2],name:parts.at(-1)}})
 const category=ref('locomotive'),family=ref('KTX'),query=ref('')
 const selectedPath=ref('src/locomotive/KTX/KTX_Eum/KTX_Eum.png')
 const zoom=ref(1),width=ref(0),height=ref(0),imageError=ref(false)
+const crop=ref({x:0,y:0,w:0,h:0});let dragStart=null
+const visibleCrop=computed(()=>validSpriteCrop(crop.value,width.value,height.value))
+const cropStyle=computed(()=>({left:crop.value.x*zoom.value+'px',top:crop.value.y*zoom.value+'px',width:crop.value.w*zoom.value+'px',height:crop.value.h*zoom.value+'px'}))
 const families=computed(()=>[...new Set(entries.filter(e=>e.category===category.value).map(e=>e.family))].sort((a,b)=>a.localeCompare(b)))
 const filtered=computed(()=>{const q=query.value.trim().toLowerCase();return entries.filter(e=>e.category===category.value&&(!family.value||e.family===family.value)&&(!q||e.path.toLowerCase().includes(q)))})
 const selected=computed(()=>filtered.value.find(e=>e.path===selectedPath.value)||filtered.value[0]||null)
@@ -14,7 +19,12 @@ const sourceUrl=computed(()=>selected.value?rawRoot+selected.value.path.split('/
 const githubUrl=computed(()=>selected.value?'https://github.com/'+catalog.repository+'/blob/'+catalog.revision+'/'+selected.value.path.split('/').map(encodeURIComponent).join('/'):'')
 function chooseCategory(value){category.value=value;family.value='';query.value=''}
 function onLoad(event){width.value=event.target.naturalWidth;height.value=event.target.naturalHeight;imageError.value=false}
-watch(selected,()=>{zoom.value=1;width.value=0;height.value=0;imageError.value=false})
+watch(selected,()=>{zoom.value=1;width.value=0;height.value=0;imageError.value=false;crop.value={x:0,y:0,w:0,h:0};dragStart=null})
+function point(event){const rect=event.currentTarget.getBoundingClientRect();return {x:(event.clientX-rect.left)/zoom.value,y:(event.clientY-rect.top)/zoom.value}}
+function startCrop(event){if(!width.value||!height.value||event.button!==0)return;dragStart=point(event);event.currentTarget.setPointerCapture(event.pointerId)}
+function moveCrop(event){if(dragStart)crop.value=cropFromPoints(dragStart,point(event),width.value,height.value)}
+function endCrop(event){if(dragStart){moveCrop(event);dragStart=null}}
+function cancelCrop(){dragStart=null}
 </script>
 <template>
  <section class="dts-library" aria-label="DTS 원본 그래픽 목록">
@@ -42,12 +52,16 @@ watch(selected,()=>{zoom.value=1;width.value=0;height.value=0;imageError.value=f
      <div class="dts-detail-head"><div><h2>{{selected.name}}</h2><p>{{selected.path}}</p></div><a :href="githubUrl" target="_blank" rel="noopener noreferrer">원본 파일</a></div>
      <div class="dts-controls"><span>{{width?width+' × '+height+' px':'원본 불러오는 중'}} · {{Math.ceil(selected.bytes/1024)}} KB</span><div><button v-for="factor in [1,2,3]" :key="factor" type="button" :aria-pressed="zoom===factor" @click="zoom=factor">{{factor}}×</button></div></div>
      <div class="dts-canvas" aria-label="원본 차량 스프라이트 미리보기">
-      <img v-if="!imageError" :key="selected.path" :src="sourceUrl" :alt="selected.name+' 원본 스프라이트'" :style="width?{width:(width*zoom)+'px'}:undefined" @load="onLoad" @error="imageError=true" />
+      <div v-if="!imageError" class="sprite-sheet" @pointerdown="startCrop" @pointermove="moveCrop" @pointerup="endCrop" @pointercancel="cancelCrop" @lostpointercapture="cancelCrop">
+       <img :key="selected.path" :src="sourceUrl" :alt="selected.name+' 원본 스프라이트'" :style="width?{width:(width*zoom)+'px'}:undefined" draggable="false" @load="onLoad" @error="imageError=true" />
+       <span v-if="visibleCrop" class="sprite-selection" :style="cropStyle"></span>
+      </div>
       <p v-else>원본 그래픽을 불러오지 못했어요. <a :href="sourceUrl" target="_blank" rel="noopener noreferrer">직접 열기</a></p>
      </div>
-     <p class="dts-note">원본 스프라이트 시트를 표시합니다. 차량별 편성·방향 선택은 다음 단계에서 연결합니다.</p>
+     <p class="dts-note">이미지에서 원하는 차량을 드래그하여 편성에 추가할 수 있습니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
+    <DtsFormationForm v-model:crop="crop" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />
    </div>
   </div>
   <footer>DTS-NewGRF / DTS_World · <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 3.0</a> · 원본 리비전 {{catalog.revision.slice(0,7)}}</footer>
@@ -74,6 +88,8 @@ watch(selected,()=>{zoom.value=1;width.value=0;height.value=0;imageError.value=f
 .dts-controls{font-size:12px;color:#b9c7d8;flex-wrap:wrap}
 .dts-controls>div{display:flex;gap:4px}.dts-controls button{padding:5px 10px}
 .dts-canvas{overflow:auto;min-width:0;min-height:250px;max-height:65vh;background:#b4b4b4;border-radius:8px;padding:14px;scrollbar-width:none}
+.sprite-sheet{position:relative;display:inline-block;vertical-align:top;line-height:0;touch-action:none;cursor:crosshair;user-select:none}
+.sprite-selection{position:absolute;box-sizing:border-box;border:2px solid #ffcb56;background:#ffd45d30;pointer-events:none}
 .dts-canvas img{display:block;max-width:none;height:auto;image-rendering:pixelated}
 .dts-canvas p{color:#273344}.dts-canvas a{color:#273344;text-decoration:underline}
 .dts-results::-webkit-scrollbar,.dts-canvas::-webkit-scrollbar{display:none}
