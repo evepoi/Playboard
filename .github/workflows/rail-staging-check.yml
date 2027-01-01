@@ -1,0 +1,25 @@
+name: Check rail staging records (read only)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/rail-staging-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Count latest saved records without reading private fields into logs
+        run: |
+          npx --yes wrangler@4 d1 execute playboard-db --remote --json --command "WITH latest AS (SELECT payload,published_at,ROW_NUMBER() OVER(PARTITION BY formation_id ORDER BY saved_at DESC,save_id DESC) AS rn FROM rail_formation_staging) SELECT COUNT(*) AS saved_formations,COALESCE(SUM(published_at IS NULL),0) AS unpublished,COALESCE(SUM(json_extract(payload,'$.trainType') IN ('ultra','highspeed','conventional','metro','freight')),0) AS runnable,COALESCE(SUM(json_extract(payload,'$.trainType') IN ('locomotive','coach','wagon')),0) AS rolling_stock FROM latest WHERE rn=1" | jq -e '.[0].results[0] | {saved_formations,unpublished,runnable,rolling_stock}'

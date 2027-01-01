@@ -4,15 +4,19 @@ import catalog from '../data/dts-graphics.json'
 import published from '../data/rail-formations.json'
 import RailRandomTraffic from './RailRandomTraffic.vue'
 import {trafficGroup} from '../lib/rail-random-traffic.mjs'
-import {cachedViewerFleet,rememberViewerFleet,clearViewerCache} from '../lib/rail-viewer-cache.mjs'
-import {resolveLiverySides,isRollingStockType} from '../lib/rail-livery.mjs'
+import {cachedViewerFleet,rememberViewerFleet,cachedViewerRecords,rememberViewerRecords,clearViewerCache} from '../lib/rail-viewer-cache.mjs'
+import {resolveLiverySides,isRollingStockType,trainTypeLabel} from '../lib/rail-livery.mjs'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {DEFAULT_RUN_SPEED_KMH,validRunSpeed,mergeFleetRecords} from '../lib/rail-run-preview.mjs'
 const props=defineProps({signedIn:Boolean,viewerKey:String,cloudList:Function,savedVersion:{type:Number,default:0},active:{type:Boolean,default:true}})
 const resolver=createDtsResolver(catalog)
 const fleet=ref(cachedViewerFleet(props.viewerKey)),loading=ref(false),notice=ref('')
 const viewerStarted=ref(fleet.value.length>0)
-const unclassified=computed(()=>fleet.value.filter(f=>!trafficGroup(f)&&!isRollingStockType(f.trainType)).length)
+const savedRecords=ref(cachedViewerRecords(props.viewerKey)??mergeFleetRecords(published,[]))
+const publishedById=new Map(published.map(row=>[row.id,row]))
+const isPublished=row=>!!publishedById.get(row.id)&&Number(publishedById.get(row.id).savedAt||0)>=row.savedAt
+const runnableCount=computed(()=>fleet.value.filter(f=>trafficGroup(f)).length)
+const unclassified=computed(()=>savedRecords.value.filter(row=>!trafficGroup(row.formation)&&!isRollingStockType(row.formation.trainType)).length)
 let requestId=0
 async function resolveCar(vehicle,revision){
  try{return await resolver.resolve(vehicle,revision)}catch{return resolver.resolve(vehicle,revision,{latest:false})}
@@ -20,8 +24,11 @@ async function resolveCar(vehicle,revision){
 async function load(force=false){
  const request=++requestId,owner=props.viewerKey;loading.value=true;notice.value=''
  let staged=[]
- if(props.signedIn&&props.cloudList){try{const data=await props.cloudList(force);staged=Array.isArray(data.formations)?data.formations:[]}catch{if(request===requestId){notice.value=fleet.value.length?'목록 갱신 실패 · 기존 운행을 유지합니다.':'클라우드 편성을 불러오지 못해 발행된 자료만 표시합니다.';if(fleet.value.length){loading.value=false;return}}}}
- const records=mergeFleetRecords(published,staged).filter(record=>!isRollingStockType(record.formation.trainType)),previous=new Map(fleet.value.map(f=>[f.id,f]));let failed=0
+ if(props.signedIn&&props.cloudList){try{const data=await props.cloudList(force);staged=Array.isArray(data.formations)?data.formations:[]}catch{if(request===requestId){notice.value=fleet.value.length?'목록 갱신 실패 · 기존 운행을 유지합니다.':'클라우드 편성을 불러오지 못해 발행된 자료만 표시합니다.';if(savedRecords.value.length||fleet.value.length){loading.value=false;return}}}}
+ const allRecords=mergeFleetRecords(published,staged)
+ if(request!==requestId)return
+ savedRecords.value=allRecords;rememberViewerRecords(owner,allRecords)
+ const records=allRecords.filter(record=>!isRollingStockType(record.formation.trainType)),previous=new Map(fleet.value.map(f=>[f.id,f]));let failed=0
  const resolved=await Promise.all(records.map(async record=>{
   const f=record.formation
   if(f.source.repository!==catalog.repository)return null
@@ -38,20 +45,22 @@ async function load(force=false){
  loading.value=false
 }
 onMounted(()=>load())
-watch(()=>props.viewerKey,(next,prev)=>{requestId++;clearViewerCache(prev);fleet.value=cachedViewerFleet(next);viewerStarted.value=fleet.value.length>0;load()})
+watch(()=>props.viewerKey,(next,prev)=>{requestId++;clearViewerCache(prev);fleet.value=cachedViewerFleet(next);viewerStarted.value=fleet.value.length>0;savedRecords.value=cachedViewerRecords(next)??mergeFleetRecords(published,[]);load()})
 watch(()=>props.savedVersion,()=>load(true))
 onBeforeUnmount(()=>{requestId++})
 </script>
 <template>
  <section class="saved-fleet-preview" aria-label="저장 편성 관람">
-  <header><div><h2>저장 편성 관람</h2><span>{{fleet.length}}개 편성</span></div><button type="button" :disabled="loading" @click="load(true)">목록 갱신</button></header>
+  <header><div><h2>저장 편성 관람</h2><span>저장 {{savedRecords.length}}개 · 관람 {{runnableCount}}개</span></div><button type="button" :disabled="loading" @click="load(true)">목록 갱신</button></header>
   <p v-if="loading&&!viewerStarted">저장한 열차 편성 불러오는 중…</p>
-  <p v-else-if="!viewerStarted&&!fleet.length">{{signedIn?'저장된 편성이 없습니다.':'발행된 편성이 없습니다. 임시 저장 편성은 로그인 후 관람할 수 있습니다.'}}</p>
-  <RailRandomTraffic v-if="active&&viewerStarted" :key="viewerKey" :fleet="fleet" :persistence-key="viewerKey" layout="through" />
+  <p v-else-if="!viewerStarted&&!savedRecords.length">{{signedIn?'저장된 편성이 없습니다.':'발행된 편성이 없습니다. 임시 저장 편성은 로그인 후 관람할 수 있습니다.'}}</p>
+  <p v-if="savedRecords.length&&!loading&&!runnableCount">관람 가능한 운행 편성이 아직 없습니다. 저장 자료는 아래 목록에서 확인할 수 있습니다.</p>
+  <RailRandomTraffic v-if="active&&(viewerStarted||savedRecords.length>0)" :key="viewerKey" :fleet="fleet" :persistence-key="viewerKey" layout="through" />
+  <details class="saved-inventory"><summary>전체 저장 목록 ({{savedRecords.length}})</summary><div v-if="savedRecords.length" class="saved-inventory-list"><div v-for="row in savedRecords" :key="row.id" class="saved-inventory-row"><strong>{{row.formation.name}}</strong><span>{{trainTypeLabel(row.formation.trainType)||'미분류'}} · {{isPublished(row)?'발행 완료':'임시 저장'}}</span></div></div><p v-else>{{loading?'저장 목록 확인 중…':'저장 자료가 없습니다.'}}</p></details>
   <p v-if="unclassified">미분류 {{unclassified}}개 편성은 관람에서 제외됩니다. 편성 에디터에서 열차 종류를 지정하세요.</p>
   <p v-if="notice" role="status">{{notice}}</p>
  </section>
 </template>
 <style scoped>
-.saved-fleet-preview{position:sticky;top:0;z-index:3;display:grid;gap:10px;min-width:0;padding:14px;background:#172131;border:1px solid #344154;border-radius:10px}.saved-fleet-preview header{display:flex;justify-content:space-between;align-items:center;gap:8px}.saved-fleet-preview h2{font-size:16px;color:#e8edf5;margin:0}.saved-fleet-preview span,.saved-fleet-preview p{font-size:12px;color:#aab8ca;margin:0}.saved-fleet-preview header button{display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 auto;width:auto!important;min-width:74px;height:34px!important;box-sizing:border-box;white-space:nowrap;color:#e8edf5;background:#202c3d;border:1px solid #39485c;border-radius:6px;font:inherit;padding:6px 12px;cursor:pointer}
+.saved-inventory{min-width:0;color:#d8b97e;font-size:12px}.saved-inventory summary{cursor:pointer;padding:3px 0}.saved-inventory-list{max-height:180px;overflow:auto;scrollbar-width:none;display:grid;gap:4px}.saved-inventory-list::-webkit-scrollbar{display:none}.saved-inventory-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border:1px solid #344154;border-radius:5px;color:#e8edf5}.saved-inventory-row strong{min-width:0;overflow-wrap:anywhere}.saved-inventory-row span{flex:none}.saved-fleet-preview{position:sticky;top:0;z-index:3;display:grid;gap:10px;min-width:0;padding:14px;background:#172131;border:1px solid #344154;border-radius:10px}.saved-fleet-preview header{display:flex;justify-content:space-between;align-items:center;gap:8px}.saved-fleet-preview h2{font-size:16px;color:#e8edf5;margin:0}.saved-fleet-preview span,.saved-fleet-preview p{font-size:12px;color:#aab8ca;margin:0}.saved-fleet-preview header button{display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 auto;width:auto!important;min-width:74px;height:34px!important;box-sizing:border-box;white-space:nowrap;color:#e8edf5;background:#202c3d;border:1px solid #39485c;border-radius:6px;font:inherit;padding:6px 12px;cursor:pointer}
 </style>
