@@ -18,5 +18,25 @@
     "image": "npc/album/minyoung-fashion-2027-01-02.webp",
     "capturedAt": "2027-01-02T04:35:10+09:00",
     "fictional": true
+  },
+  {
+    "id": "minyoung-gallery-black-2027-01-02",
+    "title": "민영의 갤러리 트위드룩",
+    "image": "npc/album/minyoung-gallery-black-2027-01-02.webp",
+    "capturedAt": "2027-01-02T04:48:45+09:00",
+    "npcId": "park-min-young",
+    "projectId": null,
+    "kind": "profile",
+    "fictional": true
+  },
+  {
+    "id": "minyoung-secretary-2027-01-02",
+    "title": "민영의 김비서 오피스룩",
+    "image": "npc/album/minyoung-secretary-2027-01-02.webp",
+    "capturedAt": "2027-01-02T04:49:20+09:00",
+    "npcId": "park-min-young",
+    "projectId": null,
+    "kind": "profile",
+    "fictional": true
   }
 ]
