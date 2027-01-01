@@ -1,11 +1,12 @@
 <script setup>
-import {computed,ref} from 'vue'
+import {computed,ref,watch} from 'vue'
 import DtsSprite from './DtsSprite.vue'
 import RailRunPreview from './RailRunPreview.vue'
 import catalog from '../data/dts-graphics.json'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
+import {formationsForFile} from '../lib/dts-file-formations.mjs'
 import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
-const props=defineProps({repository:String,revision:String,signedIn:Boolean,cloudSave:Function,cloudList:Function})
+const props=defineProps({repository:String,revision:String,sourcePath:String,signedIn:Boolean,cloudSave:Function,cloudList:Function})
 
 const draftRevision=ref(props.revision)
 const resolver=createDtsResolver(catalog)
@@ -18,14 +19,18 @@ const canExport=computed(()=>!!name.value.trim()&&formations.value[7].length>0&&
 let uid=0
 const movingId=ref(null),dropAt=ref(null),formRoot=ref(null)
 const cloudBusy=ref(false),cloudNotice=ref(''),cloudRows=ref([]),cloudOpen=ref(false)
+const fileRows=computed(()=>formationsForFile(cloudRows.value,props.sourcePath))
+const drafts=new Map(),touched=ref(false)
+let fileSequence=0,cloudFetched=false,listPromise=null
+const hasDraft=()=>touched.value||!!name.value.trim()||!!formations.value[7].length||!!formations.value[3].length
 let rowPointer=null
 const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value),null,2))
 
 function insertVehicle(data,direction,index){
- if(!data?.sourcePath||data.direction!==7||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
+ if(!data?.sourcePath||data.sourcePath!==props.sourcePath||data.direction!==7||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
  if(draftRevision.value!==props.revision){if(formations.value[7].length||formations.value[3].length){notice.value='이전 원본으로 복원한 편성입니다. 새 그래픽을 추가하려면 기존 차량을 모두 제거하세요.';return}draftRevision.value=props.revision}
  const row={...data,id:++uid,crop:{...data.crop},directions:Object.fromEntries(Object.entries(data.directions||{}).map(([n,frame])=>[n,{...frame}]))}
- formations.value[direction].splice(index,0,row);selectTrack(direction)
+ formations.value[direction].splice(index,0,row);touched.value=true;selectTrack(direction)
  notice.value='편성에 차량을 추가했습니다.'
 }
 function addFromPalette(data){const direction=activeDirection.value;insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},direction,formations.value[direction].length)}
@@ -58,57 +63,77 @@ function endRowDrag(event){
  if(!rowPointer||rowPointer.pointerId!==event.pointerId)return
  if(movingId.value!==null||Math.hypot(event.clientX-rowPointer.x,event.clientY-rowPointer.y)>=5){
   const target=hitDrop(event.clientX,event.clientY),direction=rowPointer.direction,rows=formations.value[direction],from=rows.findIndex(r=>r.id===rowPointer.id)
-  if(target?.direction===direction&&from>=0){formations.value[direction]=reorderFormation(rows,from,target.index);notice.value='편성 순서를 변경했습니다.'}
+  if(target?.direction===direction&&from>=0){formations.value[direction]=reorderFormation(rows,from,target.index);touched.value=true;notice.value='편성 순서를 변경했습니다.'}
  }
  cancelRowDrag()
 }
 function cancelRowDrag(){rowPointer=null;movingId.value=null;clearDrop()}
-function move(direction,index,delta){const rows=formations.value[direction],target=index+delta;if(target<0||target>=rows.length)return;[rows[index],rows[target]]=[rows[target],rows[index]]}
-function remove(direction,index){formations.value[direction].splice(index,1);selectTrack(direction)}
+function move(direction,index,delta){const rows=formations.value[direction],target=index+delta;if(target<0||target>=rows.length)return;[rows[index],rows[target]]=[rows[target],rows[index]];touched.value=true}
+function remove(direction,index){formations.value[direction].splice(index,1);touched.value=true;selectTrack(direction)}
 const dateLabel=value=>new Date(value).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 async function saveCloud(){
  if(!canExport.value||!props.signedIn||!props.cloudSave||cloudBusy.value)return
+ const sequence=fileSequence,payload=JSON.parse(json.value)
  cloudBusy.value=true;cloudNotice.value=''
  try{
-  const receipt=await props.cloudSave(JSON.parse(json.value))
-  cloudNotice.value=receipt.publishedAt?'동일한 편성이 이미 발행되어 있습니다.':'클라우드 임시 저장 완료 · 다음 한국시간 자정 발행 예정'
-  if(cloudOpen.value)await refreshCloudRows()
- }catch(error){cloudNotice.value=error.message||'저장을 확인하지 못했습니다.'}
+  const receipt=await props.cloudSave(payload)
+  if(sequence===fileSequence)cloudNotice.value=receipt.publishedAt?'동일한 편성이 이미 발행되어 있습니다.':'클라우드 임시 저장 완료 · 다음 한국시간 자정 발행 예정'
+  try{await refreshCloudRows(true)}catch{cloudFetched=false}
+ }catch(error){if(sequence===fileSequence)cloudNotice.value=error.message||'저장을 확인하지 못했습니다.'}
  finally{cloudBusy.value=false}
 }
-async function refreshCloudRows(){
- const data=await props.cloudList();cloudRows.value=Array.isArray(data.formations)?data.formations:[]
+async function refreshCloudRows(force=false){
+ if(!props.signedIn||!props.cloudList)return
+ if(listPromise)return listPromise
+ if(cloudFetched&&!force)return
+ listPromise=(async()=>{const data=await props.cloudList();if(props.signedIn){cloudRows.value=Array.isArray(data.formations)?data.formations:[];cloudFetched=true}})()
+ try{await listPromise}finally{listPromise=null}
+}
+async function autoRestore(sequence){
+ if(!props.sourcePath||!props.signedIn||!props.cloudList||hasDraft())return
+ try{await refreshCloudRows();if(sequence===fileSequence&&!hasDraft()&&fileRows.value[0])await restoreCloud(fileRows.value[0],true,sequence)}catch{if(sequence===fileSequence)cloudNotice.value='저장 편성 목록을 불러오지 못했습니다.'}
+}
+function switchFile(next,previous){
+ if(previous&&hasDraft())drafts.set(previous,{name:name.value,formations:formations.value,revision:draftRevision.value,active:activeDirection.value,touched:touched.value})
+ fileSequence++;cancelRowDrag();notice.value='';cloudNotice.value='';cloudOpen.value=false
+ const draft=drafts.get(next)
+ name.value=draft?.name??'';formations.value=draft?.formations??{7:[],3:[]};draftRevision.value=draft?.revision??props.revision;activeDirection.value=draft?.active??7;touched.value=draft?.touched??false
+ if(!draft)void autoRestore(fileSequence)
 }
 async function openCloud(){
  if(!props.signedIn||!props.cloudList||cloudBusy.value)return
  if(cloudOpen.value){cloudOpen.value=false;return}
  cloudBusy.value=true;cloudNotice.value=''
- try{await refreshCloudRows();cloudOpen.value=true}catch(error){cloudNotice.value=error.message||'목록을 불러오지 못했습니다.'}
+ try{await refreshCloudRows(true);cloudOpen.value=true}catch(error){cloudNotice.value=error.message||'목록을 불러오지 못했습니다.'}
  finally{cloudBusy.value=false}
 }
-async function restoreCloud(row){
- if(cloudBusy.value)return
+async function restoreCloud(row,automatic=false,sequence=fileSequence){
+ if(!automatic&&cloudBusy.value)return
+ if(sequence!==fileSequence||automatic&&hasDraft())return
  const stored=row?.formation
  if(stored?.source?.repository!==props.repository){cloudNotice.value='지원하지 않는 원본 그래픽입니다.';return}
- if((formations.value[7].length||formations.value[3].length)&&!confirm('현재 편성 초안을 저장된 편성으로 바꿀까요?'))return
- cloudBusy.value=true;cloudNotice.value=''
+ if(!automatic&&(formations.value[7].length||formations.value[3].length)&&!confirm('현재 편성 초안을 저장된 편성으로 바꿀까요?'))return
+ if(!automatic)cloudBusy.value=true;cloudNotice.value=''
  try{
   const read=async(side,latest)=>Promise.all(side.vehicles.map(async row=>({...await resolver.resolve(row,stored.source.revision,{latest}),id:++uid})))
   const both=latest=>Promise.all([read(stored.formations.forward,latest),read(stored.formations.reverse,latest)])
   let forward,reverse,usedLatest=true
   try{[forward,reverse]=await both(true)}catch(error){if(stored.source.revision===props.revision)throw error;usedLatest=false;[forward,reverse]=await both(false)}
-  formations.value={7:forward,3:reverse};name.value=stored.name;draftRevision.value=usedLatest?props.revision:stored.source.revision
+  if(sequence!==fileSequence||automatic&&hasDraft())return
+  formations.value={7:forward,3:reverse};name.value=stored.name;draftRevision.value=usedLatest?props.revision:stored.source.revision;touched.value=true
   cloudNotice.value=usedLatest?'클라우드 편성을 불러왔습니다.':'변경된 원본에서 일부 차량을 찾지 못해 저장 당시 그래픽으로 복원했습니다.'
- }catch(error){cloudNotice.value=error.message||'편성을 불러오지 못했습니다.'}
- finally{cloudBusy.value=false}
+ }catch(error){if(sequence===fileSequence)cloudNotice.value=error.message||'편성을 불러오지 못했습니다.'}
+ finally{if(!automatic)cloudBusy.value=false}
 }
 async function copyJson(){try{await navigator.clipboard.writeText(json.value);notice.value='편성 JSON을 복사했습니다.'}catch{notice.value='아래 JSON을 직접 선택해서 복사해 주세요.'}}
 function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(name.value.trim()||'formation').replace(/[^\p{L}\p{N}_-]+/gu,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+watch(()=>props.sourcePath,switchFile,{immediate:true})
+watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=false;fileSequence++}else void autoRestore(fileSequence)})
 </script>
 <template>
  <section ref="formRoot" class="formation-form" aria-label="편성 세팅">
   <div class="form-heading"><h2>편성 세팅</h2><span>← {{countDirection(7)}}량 · {{countDirection(3)}}량 →</span></div>
-  <label class="form-name">편성명<input v-model="name" placeholder="예: KTX-이음 6량" /></label>
+  <label class="form-name">편성명<input v-model="name" @input="touched=true" placeholder="예: KTX-이음 6량" /></label>
   <div v-for="track in tracks" :key="track.id" class="track-block">
    <button type="button" class="track-heading" :aria-pressed="activeDirection===track.id" @click="selectTrack(track.id)"><strong>{{track.label}}</strong><span>{{countDirection(track.id)}}량</span></button>
    <div class="formation-track" :class="{'track-active':activeDirection===track.id}" role="list" :aria-label="track.label" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click.self="selectTrack(track.id)">
@@ -125,7 +150,7 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
   <p class="selection-note" v-if="!signedIn">구글 로그인 후 클라우드 임시 저장을 이용할 수 있어요.</p>
   <p class="selection-note">저장한 편성은 매일 한국시간 자정에 공개 GitHub 자료로 발행됩니다.</p>
   <p v-if="cloudNotice" role="status" class="selection-note">{{cloudNotice}}</p>
-  <div v-if="cloudOpen" class="cloud-list"><p v-if="!cloudRows.length" class="selection-note">저장된 편성이 없습니다.</p><div v-for="row in cloudRows" :key="row.formationId" class="cloud-row"><div><strong>{{row.formation.name}}</strong><small>{{dateLabel(row.savedAt)}} · {{row.publishedAt?'발행 완료':'자정 발행 예정'}}</small></div><button type="button" :disabled="cloudBusy" @click="restoreCloud(row)">불러오기</button></div></div>
+  <div v-if="cloudOpen" class="cloud-list"><p v-if="!fileRows.length" class="selection-note">이 파일에 저장된 편성이 없습니다.</p><div v-for="row in fileRows" :key="row.formationId" class="cloud-row"><div><strong>{{row.formation.name}}</strong><small>{{dateLabel(row.savedAt)}} · {{row.publishedAt?'발행 완료':'자정 발행 예정'}}</small></div><button type="button" :disabled="cloudBusy" @click="restoreCloud(row)">불러오기</button></div></div>
   <div class="export-buttons"><button type="button" :disabled="!canExport" @click="copyJson">양방향 JSON 복사</button><button type="button" :disabled="!canExport" @click="downloadJson">양방향 JSON 저장</button></div>
   <p v-if="!canExport" class="selection-note">순방향과 역방향 편성을 각각 만들면 저장할 수 있습니다.</p>
   <details v-if="formations[7].length||formations[3].length"><summary>편성 데이터 보기</summary><textarea readonly :value="json" aria-label="편성 JSON"></textarea></details>

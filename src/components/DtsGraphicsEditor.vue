@@ -117,7 +117,7 @@ watch(selected,async entry=>{
      <p class="dts-note">차량 이미지를 원하는 편성 영역에 드래그하세요. 클릭하면 선택한 편성에 연결됩니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
-    <DtsFormationForm ref="formationForm" :signed-in="props.signedIn" :cloud-save="props.cloudSave" :cloud-list="props.cloudList" :repository="catalog.repository" :revision="catalog.revision" />
+    <DtsFormationForm ref="formationForm" :signed-in="props.signedIn" :cloud-save="props.cloudSave" :cloud-list="props.cloudList" :repository="catalog.repository" :revision="catalog.revision" :source-path="selected?.path" />
    </div>
   </div>
   <Teleport to="body"><div v-if="dragGhost" class="dts-drag-ghost" :style="{left:dragGhost.x+8+'px',top:dragGhost.y+8+'px'}"><DtsSprite :source-url="dragGhost.sourceUrl" :crop="dragGhost.crop" :source-width="dragGhost.sourceWidth" :source-height="dragGhost.sourceHeight" :zoom="2" :chroma-key="dragGhost.chromaKey" /></div></Teleport>
