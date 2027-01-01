@@ -1,6 +1,7 @@
 <script setup>
 import {ref,computed,onMounted,onUnmounted} from 'vue'
 import projectEntries from '../data/project-entries.json'
+import NpcNameGenerator from './NpcNameGenerator.vue'
 import {readBoardSave,writeBoardSave,exportBoardSave,isPristineBoardSave} from '../lib/board-save.mjs'
 const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
 const now=ref(props.standardClock()),world=ref(null)
@@ -58,6 +59,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
     <div class="content-view" data-pb-scroll>
     <div class="project-heading"><h1>{{activeLabel}}</h1></div>
     <template v-if="currentMenu==='luna'">
+     <NpcNameGenerator />
      <div v-if="!projectEntries.length" class="project-empty"><p>등록된 프로젝트가 없습니다.</p></div>
      <article v-for="project in projectEntries" :key="project.id" class="project-entry"><h2>{{project.title}}</h2><p v-if="project.description">{{project.description}}</p></article>
     </template>
