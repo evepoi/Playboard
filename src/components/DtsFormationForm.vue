@@ -1,6 +1,7 @@
 <script setup>
 import {computed,ref} from 'vue'
 import DtsSprite from './DtsSprite.vue'
+import RailRunPreview from './RailRunPreview.vue'
 import catalog from '../data/dts-graphics.json'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
@@ -119,6 +120,7 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
     <div v-if="formations[track.id].length" class="track-end" :class="{'drop-highlight':isDrop(track.id,formations[track.id].length)}" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click="selectTrack(track.id)">＋</div>
    </div>
   </div>
+  <RailRunPreview :forward="formations[7]" :reverse="formations[3]" />
   <div class="cloud-actions"><button type="button" class="cloud-save" :disabled="!canExport||!signedIn||cloudBusy" @click="saveCloud">{{cloudBusy?'처리 중…':'클라우드 임시 저장'}}</button><button type="button" :disabled="!signedIn||cloudBusy" @click="openCloud">{{cloudOpen?'저장 목록 접기':'클라우드 저장 목록'}}</button></div>
   <p class="selection-note" v-if="!signedIn">구글 로그인 후 클라우드 임시 저장을 이용할 수 있어요.</p>
   <p class="selection-note">저장한 편성은 매일 한국시간 자정에 공개 GitHub 자료로 발행됩니다.</p>
