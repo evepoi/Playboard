@@ -1,11 +1,15 @@
 <script setup>
 import {ref,onMounted} from 'vue'
 import DtsSprite from './DtsSprite.vue'
+import RailRunPreview from './RailRunPreview.vue'
+import {DEFAULT_RUN_SPEED_KMH,validRunSpeed} from '../lib/rail-run-preview.mjs'
 import catalog from '../data/dts-graphics.json'
 import published from '../data/rail-formations.json'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 const resolver=createDtsResolver(catalog)
-const rows=ref([]),loading=ref(published.length>0)
+const rows=ref([]),loading=ref(published.length>0),activePreview=ref('')
+const togglePreview=id=>{activePreview.value=activePreview.value===id?'':id}
+const canRun=formation=>Object.values(formation.formations).every(side=>side.length&&side.every(v=>!v.unavailable))
 const sides=[{id:'forward',label:'← 순방향'},{id:'reverse',label:'역방향 →'}]
 const count=vehicles=>vehicles.reduce((sum,row)=>sum+row.count,0)
 async function resolveVehicle(vehicle,version){
@@ -15,7 +19,7 @@ async function resolveVehicle(vehicle,version){
 onMounted(async()=>{
  try{rows.value=await Promise.all(published.map(async formation=>{
   const resolved=await Promise.all(sides.map(async side=>[side.id,await Promise.all(formation.formations[side.id].vehicles.map(vehicle=>resolveVehicle(vehicle,formation.source.revision)))]))
-  return {id:formation.id,name:formation.name,formations:Object.fromEntries(resolved)}
+  return {id:formation.id,name:formation.name,speedKmh:validRunSpeed(formation.speedKmh)?formation.speedKmh:DEFAULT_RUN_SPEED_KMH,formations:Object.fromEntries(resolved)}
  }))}finally{loading.value=false}
 })
 </script>
@@ -25,7 +29,7 @@ onMounted(async()=>{
   <p v-if="loading" class="empty">원본 차량 그래픽 불러오는 중…</p>
   <p v-else-if="!rows.length" class="empty">아직 발행된 편성이 없습니다. 자정 발행 후 표시됩니다.</p>
   <article v-for="formation in rows" :key="formation.id" class="rail-card">
-   <h3>{{formation.name}}</h3>
+   <div class="rail-card-heading"><div><h3>{{formation.name}}</h3><span>{{formation.speedKmh}} km/h</span></div><button v-if="canRun(formation)" type="button" :aria-expanded="activePreview===formation.id" @click="togglePreview(formation.id)">{{activePreview===formation.id?'관람 접기':'운행 관람'}}</button></div>
    <div v-for="side in sides" :key="side.id" class="rail-side">
     <div class="side-heading"><strong>{{side.label}}</strong><span>{{count(formation.formations[side.id])}}량</span></div>
     <div class="rail-track" :aria-label="formation.name+' '+side.label">
@@ -38,9 +42,10 @@ onMounted(async()=>{
     </div>
     <p v-if="formation.formations[side.id].some(v=>v.usingSaved||v.unavailable)" class="warning">일부 원본 변경 · 저장 당시 그래픽을 우선 표시합니다.</p>
    </div>
+   <RailRunPreview v-if="activePreview===formation.id&&canRun(formation)" :forward="formation.formations.forward" :reverse="formation.formations.reverse" :speed-kmh="formation.speedKmh" />
   </article>
  </section>
 </template>
 <style scoped>
-.rail-board{display:grid;gap:12px;min-width:0}.rail-board header,.side-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}.rail-board h2{font-size:16px;margin:0}.rail-board header span,.side-heading span,.empty,.warning{font-size:12px;color:#aab8ca;margin:0}.rail-card{padding:12px;background:#172131;border:1px solid #344154;border-radius:9px;display:grid;gap:12px;min-width:0}.rail-card h3{margin:0;font-size:15px;color:#f2e3c2}.rail-side{display:grid;gap:5px;min-width:0}.side-heading strong{font-size:12px;color:#d8b97e}.rail-track{display:flex;align-items:center;gap:0;min-height:50px;background:#101722;border-radius:6px;padding:8px;overflow:auto;scrollbar-width:none;min-width:0}.rail-track::-webkit-scrollbar{display:none}.missing{flex:none;font-size:11px;padding:4px;border:1px dashed #526177}.warning{color:#d8b97e}
+.rail-board{display:grid;gap:12px;min-width:0}.rail-board header,.side-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}.rail-board h2{font-size:16px;margin:0}.rail-board header span,.side-heading span,.empty,.warning{font-size:12px;color:#aab8ca;margin:0}.rail-card{padding:12px;background:#172131;border:1px solid #344154;border-radius:9px;display:grid;gap:12px;min-width:0}.rail-card h3{margin:0;font-size:15px;color:#f2e3c2}.rail-card-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.rail-card-heading span{font-size:12px;color:#aab8ca}.rail-card-heading button{background:#253347;border:1px solid #526177;border-radius:6px;padding:6px 9px;color:#f2e3c2;font:inherit;cursor:pointer}.rail-side{display:grid;gap:5px;min-width:0}.side-heading strong{font-size:12px;color:#d8b97e}.rail-track{display:flex;align-items:center;gap:0;min-height:50px;background:#101722;border-radius:6px;padding:8px;overflow:auto;scrollbar-width:none;min-width:0}.rail-track::-webkit-scrollbar{display:none}.missing{flex:none;font-size:11px;padding:4px;border:1px dashed #526177}.warning{color:#d8b97e}
 </style>

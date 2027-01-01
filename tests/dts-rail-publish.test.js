@@ -14,3 +14,12 @@ test('nightly merge never replaces existing newer revision with an older retry',
  const latest=mergeRailStaging([row(3)],[]).output
  assert.deepEqual(mergeRailStaging([row(1)],latest).output,latest)
 })
+
+test('nightly merge preserves optional configured operating speed and older saves',()=>{
+ const entry=row(4);entry.payload=JSON.stringify({...f('speed'),speedKmh:300})
+ assert.equal(mergeRailStaging([entry],[]).output[0].speedKmh,300)
+ const legacy=mergeRailStaging([row(1)],[]).output[0]
+ assert.equal(legacy.speedKmh,undefined)
+ entry.payload=JSON.stringify({...f('invalid speed'),speedKmh:601})
+ assert.throws(()=>mergeRailStaging([entry],[]),/Invalid formation/)
+})

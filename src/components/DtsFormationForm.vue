@@ -2,6 +2,7 @@
 import {computed,ref,watch} from 'vue'
 import DtsSprite from './DtsSprite.vue'
 import RailRunPreview from './RailRunPreview.vue'
+import {DEFAULT_RUN_SPEED_KMH,validRunSpeed} from '../lib/rail-run-preview.mjs'
 import catalog from '../data/dts-graphics.json'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {formationsForFile} from '../lib/dts-file-formations.mjs'
@@ -10,12 +11,13 @@ const props=defineProps({repository:String,revision:String,sourcePath:String,sig
 
 const draftRevision=ref(props.revision)
 const resolver=createDtsResolver(catalog)
+const speedKmh=ref(DEFAULT_RUN_SPEED_KMH)
 const name=ref(''),formations=ref({7:[],3:[]}),notice=ref('')
 const activeDirection=ref(7)
 const tracks=[{id:7,label:'← 순방향 편성 영역'},{id:3,label:'역방향 편성 영역 →'}]
 const selectTrack=direction=>{activeDirection.value=direction}
 const countDirection=direction=>formations.value[direction].reduce((sum,row)=>sum+row.count,0)
-const canExport=computed(()=>!!name.value.trim()&&formations.value[7].length>0&&formations.value[3].length>0)
+const canExport=computed(()=>!!name.value.trim()&&validRunSpeed(speedKmh.value)&&formations.value[7].length>0&&formations.value[3].length>0)
 let uid=0
 const movingId=ref(null),dropAt=ref(null),formRoot=ref(null)
 const cloudBusy=ref(false),cloudNotice=ref(''),cloudRows=ref([]),cloudOpen=ref(false)
@@ -24,7 +26,7 @@ const drafts=new Map(),touched=ref(false)
 let fileSequence=0,cloudFetched=false,listPromise=null
 const hasDraft=()=>touched.value||!!name.value.trim()||!!formations.value[7].length||!!formations.value[3].length
 let rowPointer=null
-const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value),null,2))
+const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value,speedKmh.value),null,2))
 
 function insertVehicle(data,direction,index){
  if(!data?.sourcePath||data.sourcePath!==props.sourcePath||data.direction!==7||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
@@ -94,10 +96,10 @@ async function autoRestore(sequence){
  try{await refreshCloudRows();if(sequence===fileSequence&&!hasDraft()&&fileRows.value[0])await restoreCloud(fileRows.value[0],true,sequence)}catch{if(sequence===fileSequence)cloudNotice.value='저장 편성 목록을 불러오지 못했습니다.'}
 }
 function switchFile(next,previous){
- if(previous&&hasDraft())drafts.set(previous,{name:name.value,formations:formations.value,revision:draftRevision.value,active:activeDirection.value,touched:touched.value})
+ if(previous&&hasDraft())drafts.set(previous,{name:name.value,formations:formations.value,revision:draftRevision.value,speed:speedKmh.value,active:activeDirection.value,touched:touched.value})
  fileSequence++;cancelRowDrag();notice.value='';cloudNotice.value='';cloudOpen.value=false
  const draft=drafts.get(next)
- name.value=draft?.name??'';formations.value=draft?.formations??{7:[],3:[]};draftRevision.value=draft?.revision??props.revision;activeDirection.value=draft?.active??7;touched.value=draft?.touched??false
+ name.value=draft?.name??'';formations.value=draft?.formations??{7:[],3:[]};draftRevision.value=draft?.revision??props.revision;speedKmh.value=draft?.speed??DEFAULT_RUN_SPEED_KMH;activeDirection.value=draft?.active??7;touched.value=draft?.touched??false
  if(!draft)void autoRestore(fileSequence)
 }
 async function openCloud(){
@@ -120,7 +122,7 @@ async function restoreCloud(row,automatic=false,sequence=fileSequence){
   let forward,reverse,usedLatest=true
   try{[forward,reverse]=await both(true)}catch(error){if(stored.source.revision===props.revision)throw error;usedLatest=false;[forward,reverse]=await both(false)}
   if(sequence!==fileSequence||automatic&&hasDraft())return
-  formations.value={7:forward,3:reverse};name.value=stored.name;draftRevision.value=usedLatest?props.revision:stored.source.revision;touched.value=true
+  formations.value={7:forward,3:reverse};name.value=stored.name;draftRevision.value=usedLatest?props.revision:stored.source.revision;speedKmh.value=validRunSpeed(stored.speedKmh)?stored.speedKmh:DEFAULT_RUN_SPEED_KMH;touched.value=true
   cloudNotice.value=usedLatest?'클라우드 편성을 불러왔습니다.':'변경된 원본에서 일부 차량을 찾지 못해 저장 당시 그래픽으로 복원했습니다.'
  }catch(error){if(sequence===fileSequence)cloudNotice.value=error.message||'편성을 불러오지 못했습니다.'}
  finally{if(!automatic)cloudBusy.value=false}
@@ -133,7 +135,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
 <template>
  <section ref="formRoot" class="formation-form" aria-label="편성 세팅">
   <div class="form-heading"><h2>편성 세팅</h2><span>← {{countDirection(7)}}량 · {{countDirection(3)}}량 →</span></div>
-  <label class="form-name">편성명<input v-model="name" @input="touched=true" placeholder="예: KTX-이음 6량" /></label>
+  <div class="formation-basics"><label class="form-name">편성명<input v-model="name" @input="touched=true" placeholder="예: KTX-이음 6량" /></label><label class="speed-field">운행 속도 (km/h)<input v-model.number="speedKmh" @input="touched=true" type="number" min="10" max="600" step="1" /></label></div>
   <div v-for="track in tracks" :key="track.id" class="track-block">
    <button type="button" class="track-heading" :aria-pressed="activeDirection===track.id" @click="selectTrack(track.id)"><strong>{{track.label}}</strong><span>{{countDirection(track.id)}}량</span></button>
    <div class="formation-track" :class="{'track-active':activeDirection===track.id}" role="list" :aria-label="track.label" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click.self="selectTrack(track.id)">
@@ -145,14 +147,15 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
     <div v-if="formations[track.id].length" class="track-end" :class="{'drop-highlight':isDrop(track.id,formations[track.id].length)}" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click="selectTrack(track.id)">＋</div>
    </div>
   </div>
-  <RailRunPreview :forward="formations[7]" :reverse="formations[3]" />
+  <RailRunPreview :forward="formations[7]" :reverse="formations[3]" :speed-kmh="speedKmh" />
   <div class="cloud-actions"><button type="button" class="cloud-save" :disabled="!canExport||!signedIn||cloudBusy" @click="saveCloud">{{cloudBusy?'처리 중…':'클라우드 임시 저장'}}</button><button type="button" :disabled="!signedIn||cloudBusy" @click="openCloud">{{cloudOpen?'저장 목록 접기':'클라우드 저장 목록'}}</button></div>
   <p class="selection-note" v-if="!signedIn">구글 로그인 후 클라우드 임시 저장을 이용할 수 있어요.</p>
   <p class="selection-note">저장한 편성은 매일 한국시간 자정에 공개 GitHub 자료로 발행됩니다.</p>
   <p v-if="cloudNotice" role="status" class="selection-note">{{cloudNotice}}</p>
   <div v-if="cloudOpen" class="cloud-list"><p v-if="!fileRows.length" class="selection-note">이 파일에 저장된 편성이 없습니다.</p><div v-for="row in fileRows" :key="row.formationId" class="cloud-row"><div><strong>{{row.formation.name}}</strong><small>{{dateLabel(row.savedAt)}} · {{row.publishedAt?'발행 완료':'자정 발행 예정'}}</small></div><button type="button" :disabled="cloudBusy" @click="restoreCloud(row)">불러오기</button></div></div>
   <div class="export-buttons"><button type="button" :disabled="!canExport" @click="copyJson">양방향 JSON 복사</button><button type="button" :disabled="!canExport" @click="downloadJson">양방향 JSON 저장</button></div>
-  <p v-if="!canExport" class="selection-note">순방향과 역방향 편성을 각각 만들면 저장할 수 있습니다.</p>
+  <p v-if="!validRunSpeed(speedKmh)" class="selection-note">운행 속도는 10~600km/h 사이로 입력하세요.</p>
+  <p v-else-if="!canExport" class="selection-note">편성명과 순방향·역방향 편성을 모두 설정하면 저장할 수 있습니다.</p>
   <details v-if="formations[7].length||formations[3].length"><summary>편성 데이터 보기</summary><textarea readonly :value="json" aria-label="편성 JSON"></textarea></details>
   <p v-if="notice" role="status" class="selection-note">{{notice}}</p>
  </section>
@@ -163,7 +166,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
 .form-heading h2{margin:0;font-size:17px;color:#e8edf5}.form-heading span{font-size:13px;color:#d8b97e}
 .formation-form label{display:grid;gap:5px;min-width:0;color:#b9c7d8;font-size:12px}
 .formation-form :is(input,select,button,textarea){font:inherit;color:#e8edf5;background:#202c3d;border:1px solid #39485c;border-radius:6px;padding:8px;min-width:0;box-sizing:border-box}
-.formation-form input,.formation-form select{width:100%}
+.formation-form input,.formation-form select{width:100%}.formation-basics{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,150px);gap:8px}.speed-field input{text-align:right;font-variant-numeric:tabular-nums}
 .formation-form button{cursor:pointer;white-space:nowrap}.formation-form button:disabled{opacity:.45;cursor:default}
 .selection-note{margin:0;color:#aab8ca;font-size:12px;line-height:1.5}
 .export-buttons{justify-content:flex-end}.formation-form summary{cursor:pointer;color:#d8b97e;font-size:12px}
