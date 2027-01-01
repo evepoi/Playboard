@@ -26,3 +26,10 @@ export function reorderFormation(rows,from,insertBefore){
  next.splice(insertBefore>from?insertBefore-1:insertBefore,0,row)
  return next
 }
+
+export function bidirectionalFormationExport(name,repository,revision,formations){
+ return {name:name.trim(),source:{repository,revision},order:'left-to-right',formations:{
+  forward:{direction:7,travel:'left',vehicles:formationExport(name,repository,revision,formations[7]||[]).vehicles},
+  reverse:{direction:3,travel:'right',vehicles:formationExport(name,repository,revision,formations[3]||[]).vehicles}
+ }}
+}

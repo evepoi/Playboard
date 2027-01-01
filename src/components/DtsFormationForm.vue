@@ -1,10 +1,13 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
 import DtsSprite from './DtsSprite.vue'
-import {validSpriteCrop,formationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
+import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
 const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String,direction:Number,spriteSet:String,directions:Object,chromaKey:{type:Boolean,default:true}})
 
-const name=ref(''),vehicleName=ref(''),role=ref('lead'),count=ref(1),vehicles=ref([]),notice=ref('')
+const name=ref(''),vehicleName=ref(''),role=ref('lead'),count=ref(1),formations=ref({7:[],3:[]}),notice=ref('')
+const vehicles=computed({get:()=>formations.value[props.direction]||formations.value[7],set:value=>{formations.value[props.direction]=value}})
+const countDirection=direction=>formations.value[direction].reduce((sum,row)=>sum+row.count,0)
+const canExport=computed(()=>!!name.value.trim()&&formations.value[7].length>0&&formations.value[3].length>0)
 const roles=[{id:'lead',label:'선두차'},{id:'middle',label:'중간차'},{id:'tail',label:'후미차'},{id:'engine',label:'기관차'},{id:'wagon',label:'객차·화차'}]
 const roleLabel=id=>roles.find(r=>r.id===id)?.label||id
 let uid=0
@@ -13,11 +16,11 @@ let rowPointer=null
 watch(()=>[props.sourcePath,props.spriteSet],([path,set])=>{vehicleName.value=set||path?.split('/').at(-1)?.replace(/\.png$/i,'')||''},{immediate:true})
 const valid=computed(()=>!!props.sourcePath&&validSpriteCrop(props.crop,props.width,props.height)&&Number.isInteger(count.value)&&count.value>0&&count.value<=100&&vehicleName.value.trim().length>0)
 const total=computed(()=>vehicles.value.reduce((sum,row)=>sum+row.count,0))
-const json=computed(()=>JSON.stringify(formationExport(name.value,props.repository,props.revision,vehicles.value),null,2))
+const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,props.revision,formations.value),null,2))
 const cropPreview=computed(()=>validSpriteCrop(props.crop,props.width,props.height))
 
 function insertVehicle(data,index){
- if(!data?.sourcePath||data.direction!==7||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
+ if(!data?.sourcePath||data.direction!==props.direction||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
  const row={...data,id:++uid,crop:{...data.crop},directions:Object.fromEntries(Object.entries(data.directions||{}).map(([n,frame])=>[n,{...frame}]))}
  vehicles.value.splice(index,0,row)
  notice.value='편성에 차량을 추가했습니다.'
@@ -66,9 +69,9 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
 </script>
 <template>
  <section ref="formRoot" class="formation-form" aria-label="편성 세팅">
-  <div class="form-heading"><h2>편성 세팅</h2><span>{{total}}량</span></div>
+  <div class="form-heading"><h2>편성 세팅</h2><span>← {{countDirection(7)}}량 · {{countDirection(3)}}량 →</span></div>
   <label class="form-name">편성명<input v-model="name" placeholder="예: KTX-이음 6량" /></label>
-  <div class="track-heading"><strong>← 진행 방향</strong><span>{{total}}량 편성</span></div>
+  <div class="track-heading"><strong>{{direction===7?'← 순방향':'역방향 →'}}</strong><span>{{total}}량 편성</span></div>
   <div class="formation-track" role="list" aria-label="차량을 끌어서 연결하는 편성 영역"  :data-dts-drop-index="vehicles.length">
    <div v-if="!vehicles.length" class="track-empty" :class="{'drop-highlight':dropAt===0}">여기에 차량 그래픽을 끌어놓으세요.</div>
    <div v-for="(row,index) in vehicles" :key="row.id" class="track-group" :class="{'drop-highlight':dropAt===index,'dragging':movingId===row.id}" role="listitem" :title="row.name+' · '+row.count+'량'" :aria-label="row.name+' '+row.count+'량 편성 순서 '+(index+1)" :data-dts-drop-index="index" @pointerdown="startRowDrag($event,row)" @pointermove="moveRowDrag" @pointerup="endRowDrag" @pointercancel="cancelRowDrag" @lostpointercapture="cancelRowDrag">
@@ -77,7 +80,7 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
    <div v-if="vehicles.length" class="track-end" :class="{'drop-highlight':dropAt===vehicles.length}" :data-dts-drop-index="vehicles.length">＋<span>뒤에 연결</span></div>
   </div>
   <div class="vehicle-form">
-   <p class="selection-note">위의 7번(← 진행 방향)에서 원하는 차량을 선택하세요. 편성에 필요한 그래픽 정보는 자동으로 적용됩니다.</p>
+   <p class="selection-note">위의 차량을 선택하거나 드래그하세요. 편성에 필요한 그래픽 정보는 자동으로 적용됩니다.</p>
    <div class="vehicle-fields">
     <label>차량명<input v-model="vehicleName" placeholder="차량명" /></label>
     <label>차량 구분<select v-model="role"><option v-for="r in roles" :key="r.id" :value="r.id">{{r.label}}</option></select></label>
@@ -95,8 +98,9 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
     <div><button type="button" :disabled="index===0" aria-label="위로 이동" @click="move(index,-1)">↑</button><button type="button" :disabled="index===vehicles.length-1" aria-label="아래로 이동" @click="move(index,1)">↓</button><button type="button" @click="remove(index)">삭제</button></div>
    </div>
   </div>
-  <div class="export-buttons"><button type="button" :disabled="!name.trim()||!vehicles.length" @click="copyJson">JSON 복사</button><button type="button" :disabled="!name.trim()||!vehicles.length" @click="downloadJson">JSON 저장</button></div>
-  <details v-if="vehicles.length"><summary>편성 데이터 보기</summary><textarea readonly :value="json" aria-label="편성 JSON"></textarea></details>
+  <div class="export-buttons"><button type="button" :disabled="!canExport" @click="copyJson">양방향 JSON 복사</button><button type="button" :disabled="!canExport" @click="downloadJson">양방향 JSON 저장</button></div>
+  <p v-if="!canExport" class="selection-note">순방향과 역방향 편성을 각각 만들면 저장할 수 있습니다.</p>
+  <details v-if="formations[7].length||formations[3].length"><summary>편성 데이터 보기</summary><textarea readonly :value="json" aria-label="편성 JSON"></textarea></details>
   <p v-if="notice" role="status" class="selection-note">{{notice}}</p>
   <p class="selection-note">편성에 사용되는 그래픽 정보는 자동으로 기록합니다. 저장소 자동 수정은 하지 않습니다.</p>
  </section>
