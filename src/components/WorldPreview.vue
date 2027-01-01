@@ -1,9 +1,23 @@
 <script setup>
-import {ref,computed,onMounted,onUnmounted} from 'vue'
+import {ref,computed,onMounted,onUnmounted,nextTick} from 'vue'
+import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import projectEntries from '../data/project-entries.json'
 import lunaNpcs from '../data/luna-npcs.json'
 import {readBoardSave,writeBoardSave,exportBoardSave,isPristineBoardSave} from '../lib/board-save.mjs'
 const npcImage=path=>import.meta.env.BASE_URL+path
+const selectedNpc=ref(null),imageDialog=ref(null)
+let releaseImagePreview=null
+async function openNpcImage(npc){
+ if(imageDialog.value?.open)return
+ selectedNpc.value=npc
+ await nextTick()
+ if(!imageDialog.value||imageDialog.value.open)return
+ imageDialog.value.showModal()
+ releaseImagePreview=beginProtectedRequest()
+}
+function closeNpcImage(){if(imageDialog.value?.open)imageDialog.value.close()}
+function onNpcImageClosed(){selectedNpc.value=null;releaseImagePreview?.();releaseImagePreview=null}
+
 const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
 const now=ref(props.standardClock()),world=ref(null)
 const menus=[
@@ -43,7 +57,7 @@ onMounted(()=>{
  desktopMedia.addEventListener('change',updateDesktop)
  updateClock();timer=setInterval(updateClock,1000);document.addEventListener('visibilitychange',onVisible)
 })
-onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);desktopMedia.removeEventListener('change',updateDesktop)})
+onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);desktopMedia.removeEventListener('change',updateDesktop);releaseImagePreview?.()})
 </script>
 <template>
  <div class="board">
@@ -64,7 +78,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <h2>NPC</h2>
       <div class="npc-grid">
        <figure v-for="npc in lunaNpcs" :key="npc.id" class="npc-profile">
-        <img :src="npcImage(npc.image)" :alt="npc.name+' AI 제작 가상 NPC 전신 디자인'" width="1086" height="1448" decoding="async" />
+        <button type="button" class="npc-image-button" :aria-label="npc.name+' 이미지 확대'" @click="openNpcImage(npc)"><img :src="npcImage(npc.image)" :alt="npc.name+' AI 제작 가상 NPC 전신 디자인'" width="1086" height="1448" decoding="async" /><span class="npc-zoom-hint" aria-hidden="true">⤢ 확대</span></button>
         <figcaption><strong>{{npc.name}}</strong><span>가상 NPC · AI 생성 디자인</span></figcaption>
        </figure>
       </div>
@@ -77,6 +91,12 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
     </div>
    </section>
   </main>
+  <dialog ref="imageDialog" class="npc-lightbox" aria-labelledby="npc-preview-title" @click.self="closeNpcImage" @close="onNpcImageClosed">
+   <div v-if="selectedNpc" class="npc-lightbox-inner">
+    <div class="npc-lightbox-bar"><div><strong id="npc-preview-title">{{selectedNpc.name}}</strong><span>가상 NPC · AI 생성 디자인</span></div><button type="button" aria-label="이미지 닫기" @click="closeNpcImage" autofocus>✕</button></div>
+    <img :src="npcImage(selectedNpc.image)" :alt="selectedNpc.name+' 전신 확대 이미지'" />
+   </div>
+  </dialog>
  </div>
 </template>
 <style scoped>
@@ -114,10 +134,23 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .luna-npcs h2{font:650 16px/1.4 system-ui,sans-serif;margin:0;color:#e8edf5}
 .npc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),240px));gap:12px;align-items:start}
 .npc-profile{margin:0;min-width:0;border:1px solid #344154;border-radius:10px;overflow:hidden;background:#172131}
+.npc-image-button{position:relative;display:block;width:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;cursor:zoom-in;overflow:hidden}
+.npc-image-button:active{transform:none}
+.npc-image-button:focus-visible{outline:2px solid #d8b97e;outline-offset:-3px}
+.npc-zoom-hint{position:absolute;bottom:8px;right:8px;padding:4px 7px;border-radius:5px;color:#fff;background:#101722bf;font:600 11px/1.2 system-ui,sans-serif}
 .npc-profile img{display:block;width:100%;height:auto;aspect-ratio:3/4;object-fit:contain;background:#1e2938}
 .npc-profile figcaption{display:grid;gap:4px;padding:12px}
 .npc-profile figcaption strong{font-size:16px;color:#e8edf5}
 .npc-profile figcaption span{font-size:11px;color:#aab8ca}
+.npc-lightbox{padding:0;border:1px solid #526177;border-radius:12px;background:#172131;color:#e8edf5;max-width:96vw;max-height:94dvh;width:max-content;overflow:auto;box-shadow:0 16px 60px #0009}
+.npc-lightbox::backdrop{background:rgba(6,10,18,.82)}
+.npc-lightbox-inner{display:grid;justify-items:center}
+.npc-lightbox-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;padding:8px 12px;background:#202c3d}
+.npc-lightbox-bar>div{display:grid;gap:2px}
+.npc-lightbox-bar strong{font-size:15px;color:#e8edf5}
+.npc-lightbox-bar span{font-size:11px;color:#aab8ca}
+.npc-lightbox-bar button{min-width:40px;min-height:40px;padding:8px;border:1px solid #536177;border-radius:6px;background:#293345;color:#e8edf5;font:600 17px/1 system-ui}
+.npc-lightbox img{display:block;width:auto;height:auto;max-width:94vw;max-height:calc(90dvh - 68px);object-fit:contain}
 .project-entry{padding:14px 0;border-bottom:1px solid #344154;display:grid;gap:5px}
 .project-entry h2{margin:0;font-size:16px;font-weight:650;color:#e8edf5}
 .project-entry p{margin:0;font-size:13px;color:#aab8ca;white-space:pre-wrap}
