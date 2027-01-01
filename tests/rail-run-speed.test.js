@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {runTiming,validRunSpeed,passTravelSeconds,sidingRunTiming} from '../src/lib/rail-run-preview.mjs'
+import {runTiming,validRunSpeed,passTravelSeconds,sidingRunTiming,CATENARY_SPAN_METERS,CATENARY_SPAN_PIXELS} from '../src/lib/rail-run-preview.mjs'
 import {bidirectionalFormationExport} from '../src/lib/dts-formation.mjs'
 test('configured speed affects travel duration but preserves a two-second turnaround gap',()=>{
  const slow=runTiming(80),fast=runTiming(300)
@@ -28,3 +28,5 @@ test('siding waits until the two main-line through trains have fully cleared',()
   if(widths[2]){assert.ok(t.reverseDelay>=t.dwellStart);assert.ok(t.reverseDelay+t.reverseDuration<=t.dwellEnd);assert.equal(t.reverseDuration,passTravelSeconds(speed,740,widths[2]))}
  }
 })
+
+test('representative 60m catenary support span uses the preview scale',()=>{assert.equal(CATENARY_SPAN_METERS,60);assert.equal(CATENARY_SPAN_PIXELS,150)})

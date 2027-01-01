@@ -13,6 +13,9 @@ export function validRunSpeed(speed){return Number.isSafeInteger(speed)&&speed>=
 // Preview distance scale: one rendered pixel represents 0.4 m.
 // A through train travels the full viewport plus its own rendered length.
 export const PREVIEW_METERS_PER_PIXEL=0.4
+// Representative open-line span for visual simulation, not a site-specific design.
+export const CATENARY_SPAN_METERS=60
+export const CATENARY_SPAN_PIXELS=CATENARY_SPAN_METERS/PREVIEW_METERS_PER_PIXEL
 export function passTravelSeconds(speed,stageWidth,trainWidth){
  const value=validRunSpeed(speed)?speed:DEFAULT_RUN_SPEED_KMH
  const distance=(Math.max(1,stageWidth)+Math.max(0,trainWidth))*PREVIEW_METERS_PER_PIXEL
