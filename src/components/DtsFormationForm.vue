@@ -1,23 +1,50 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
 import DtsSprite from './DtsSprite.vue'
-import {validSpriteCrop,formationExport} from '../lib/dts-formation.mjs'
-const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String,direction:Number,spriteSet:String,directions:Object,chromaKey:{type:Boolean,default:true}})
+import {validSpriteCrop,formationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
+const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String,direction:Number,spriteSet:String,directions:Object,chromaKey:{type:Boolean,default:true},draggedVehicle:Object})
 
 const name=ref(''),vehicleName=ref(''),role=ref('lead'),count=ref(1),vehicles=ref([]),notice=ref('')
 const roles=[{id:'lead',label:'선두차'},{id:'middle',label:'중간차'},{id:'tail',label:'후미차'},{id:'engine',label:'기관차'},{id:'wagon',label:'객차·화차'}]
 const roleLabel=id=>roles.find(r=>r.id===id)?.label||id
 let uid=0
+const movingId=ref(null),dropAt=ref(null)
 watch(()=>[props.sourcePath,props.spriteSet],([path,set])=>{vehicleName.value=set||path?.split('/').at(-1)?.replace(/\.png$/i,'')||''},{immediate:true})
 const valid=computed(()=>!!props.sourcePath&&validSpriteCrop(props.crop,props.width,props.height)&&Number.isInteger(count.value)&&count.value>0&&count.value<=100&&vehicleName.value.trim().length>0)
 const total=computed(()=>vehicles.value.reduce((sum,row)=>sum+row.count,0))
 const json=computed(()=>JSON.stringify(formationExport(name.value,props.repository,props.revision,vehicles.value),null,2))
 const cropPreview=computed(()=>validSpriteCrop(props.crop,props.width,props.height))
 
+function insertVehicle(data,index){
+ if(!data?.sourcePath||data.direction!==7||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
+ const row={...data,id:++uid,crop:{...data.crop},directions:Object.fromEntries(Object.entries(data.directions||{}).map(([n,frame])=>[n,{...frame}]))}
+ vehicles.value.splice(index,0,row)
+ notice.value='편성에 차량을 추가했습니다.'
+}
 function addVehicle(){
  if(!valid.value)return
- vehicles.value.push({id:++uid,name:vehicleName.value.trim(),role:role.value,count:count.value,sourcePath:props.sourcePath,crop:{...props.crop},chromaKey:props.chromaKey,direction:props.direction,spriteSet:props.spriteSet,directions:Object.fromEntries(Object.entries(props.directions||{}).map(([n,frame])=>[n,{...frame}]))})
- notice.value='편성에 차량을 추가했습니다.'
+ insertVehicle({name:vehicleName.value.trim(),role:role.value,count:count.value,sourcePath:props.sourcePath,sourceUrl:props.sourceUrl,sourceWidth:props.width,sourceHeight:props.height,crop:props.crop,chromaKey:props.chromaKey,direction:props.direction,spriteSet:props.spriteSet,directions:props.directions},vehicles.value.length)
+}
+function startRowDrag(event,row){
+ if(!event.dataTransfer)return
+ movingId.value=row.id;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-playboard-formation-row',String(row.id));event.dataTransfer.setData('text/plain',row.name)
+}
+function endRowDrag(){movingId.value=null;dropAt.value=null}
+function allowDrop(event,index){
+ if(!props.draggedVehicle&&movingId.value===null)return
+ event.preventDefault();event.stopPropagation();dropAt.value=index
+ if(event.dataTransfer)event.dataTransfer.dropEffect=movingId.value!==null?'move':'copy'
+}
+function dropVehicle(event,index){
+ event.preventDefault();event.stopPropagation()
+ if(movingId.value!==null){
+  const from=vehicles.value.findIndex(r=>r.id===movingId.value)
+  if(from>=0){vehicles.value=reorderFormation(vehicles.value,from,index);notice.value='편성 순서를 변경했습니다.'}
+ }else if(props.draggedVehicle){
+  const data=props.draggedVehicle
+  insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},index)
+ }
+ endRowDrag()
 }
 function move(index,direction){const target=index+direction;if(target<0||target>=vehicles.value.length)return;const rows=vehicles.value;[rows[index],rows[target]]=[rows[target],rows[index]]}
 function remove(index){vehicles.value.splice(index,1)}
@@ -28,6 +55,14 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
  <section class="formation-form" aria-label="편성 세팅">
   <div class="form-heading"><h2>편성 세팅</h2><span>{{total}}량</span></div>
   <label class="form-name">편성명<input v-model="name" placeholder="예: KTX-이음 6량" /></label>
+  <div class="track-heading"><strong>← 진행 방향</strong><span>{{total}}량 편성</span></div>
+  <div class="formation-track" role="list" aria-label="차량을 끌어서 연결하는 편성 영역" @dragover="allowDrop($event,vehicles.length)" @drop="dropVehicle($event,vehicles.length)" @dragleave.self="dropAt=null">
+   <div v-if="!vehicles.length" class="track-empty" :class="{'drop-highlight':dropAt===0}">여기에 차량 그래픽을 끌어놓으세요.</div>
+   <div v-for="(row,index) in vehicles" :key="row.id" class="track-group" :class="{'drop-highlight':dropAt===index,'dragging':movingId===row.id}" role="listitem" :title="row.name+' · '+row.count+'량'" :aria-label="row.name+' '+row.count+'량 편성 순서 '+(index+1)" draggable="true" @dragstart="startRowDrag($event,row)" @dragend="endRowDrag" @dragover="allowDrop($event,index)" @drop="dropVehicle($event,index)">
+    <DtsSprite v-for="n in row.count" :key="n" :source-url="row.sourceUrl" :crop="row.crop" :source-width="row.sourceWidth" :source-height="row.sourceHeight" :zoom="2" :chroma-key="row.chromaKey" />
+   </div>
+   <div v-if="vehicles.length" class="track-end" :class="{'drop-highlight':dropAt===vehicles.length}" @dragover="allowDrop($event,vehicles.length)" @drop="dropVehicle($event,vehicles.length)">＋<span>뒤에 연결</span></div>
+  </div>
   <div class="vehicle-form">
    <p class="selection-note">위의 7번(← 진행 방향)에서 원하는 차량을 선택하세요. 원본 좌표가 자동 입력됩니다.</p>
    <div class="vehicle-fields">
@@ -45,7 +80,7 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
   </div>
   <div class="formation-list" aria-label="편성 순서">
    <p v-if="!vehicles.length" class="selection-note">편성에 추가한 차량이 없습니다.</p>
-   <div v-for="(row,index) in vehicles" :key="row.id" class="formation-row">
+   <div v-for="(row,index) in vehicles" :key="row.id" class="formation-row" draggable="true" @dragstart="startRowDrag($event,row)" @dragend="endRowDrag" @dragover="allowDrop($event,index)" @drop="dropVehicle($event,index)">
     <strong>{{index+1}}. {{row.name}}</strong><span>{{roleLabel(row.role)}} × {{row.count}}량</span>
     <div><button type="button" :disabled="index===0" aria-label="위로 이동" @click="move(index,-1)">↑</button><button type="button" :disabled="index===vehicles.length-1" aria-label="아래로 이동" @click="move(index,1)">↓</button><button type="button" @click="remove(index)">삭제</button></div>
    </div>
@@ -76,4 +111,15 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
 .export-buttons{justify-content:flex-end}.formation-form summary{cursor:pointer;color:#d8b97e;font-size:12px}
 .formation-form textarea{display:block;width:100%;min-height:150px;margin-top:6px;resize:vertical;scrollbar-width:none;white-space:pre}
 @media(max-width:1000px){.vehicle-fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.vehicle-fields label:first-child{grid-column:1/-1}.formation-row{flex-wrap:wrap}}
+.track-heading{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#d8b97e}.track-heading span{color:#aab8ca}
+.formation-track{display:flex;align-items:center;min-height:74px;overflow:auto;scrollbar-width:none;min-width:0;border:1px dashed #526177;border-radius:8px;padding:8px;background:#101722;box-sizing:border-box}
+.formation-track::-webkit-scrollbar{display:none}
+.track-empty{flex:1;min-width:180px;display:grid;place-items:center;color:#aab8ca;font-size:12px;min-height:54px;border-radius:5px}
+.track-group{display:flex;align-items:center;flex:none;cursor:grab;min-height:52px;box-sizing:border-box;border-left:2px solid transparent;border-radius:5px}
+.track-group:active,.formation-row:active{cursor:grabbing}
+.track-group.dragging{opacity:.4}
+.drop-highlight{background:#d8b97e20;border-left-color:#d8b97e;outline:1px solid #d8b97e;outline-offset:-1px}
+.track-end{align-self:stretch;min-width:64px;display:grid;place-content:center;flex:none;margin-left:6px;border:1px dashed #39485c;border-radius:6px;color:#d8b97e;font-size:16px;text-align:center}
+.track-end span{font-size:10px;color:#b9c7d8}
+.formation-row{cursor:grab}
 </style>

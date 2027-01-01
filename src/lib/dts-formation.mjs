@@ -11,3 +11,18 @@ export function cropFromPoints(a,b,width,height){
 export function formationExport(name,repository,revision,vehicles){
  return {name:name.trim(),source:{repository,revision},vehicles:vehicles.map(({name,role,count,sourcePath,crop,direction,spriteSet,directions,chromaKey})=>({name,role,count,sourcePath,crop:{...crop},...(direction?{direction}:{}),...(spriteSet?{spriteSet}:{}),...(directions?{directions}:{}),...(typeof chromaKey==='boolean'?{chromaKey}:{})}))}
 }
+
+export function spriteRole(id){
+ const s=String(id||'')
+ if(/engineH|head|front/i.test(s))return 'lead'
+ if(/engineT|tail|back/i.test(s))return 'tail'
+ if(/wagon|panto|middle/i.test(s))return 'middle'
+ if(/engine|locomotive/i.test(s))return 'engine'
+ return 'middle'
+}
+export function reorderFormation(rows,from,insertBefore){
+ if(!Number.isInteger(from)||!Number.isInteger(insertBefore)||from<0||from>=rows.length||insertBefore<0||insertBefore>rows.length)return rows
+ const next=rows.slice(),[row]=next.splice(from,1)
+ next.splice(insertBefore>from?insertBefore-1:insertBefore,0,row)
+ return next
+}

@@ -9,7 +9,7 @@ const categories=[{id:'locomotive',label:'기관차·일반열차'},{id:'metro',
 const entries=catalog.entries.map(entry=>{const parts=entry.path.split('/');return {...entry,category:parts[1],family:parts[2],name:parts.at(-1)}})
 const category=ref('locomotive'),family=ref('KTX'),query=ref('')
 const selectedPath=ref('src/locomotive/KTX/KTX_Eum/KTX_Eum.png')
-const chromaKey=ref(true)
+const chromaKey=ref(true),draggedVehicle=ref(null)
 const zoom=ref(2),width=ref(0),height=ref(0),imageError=ref(false),loading=ref(false),definitionError=ref(false)
 const sets=ref([]),selectedSetId=ref('')
 const families=computed(()=>[...new Set(entries.filter(e=>e.category===category.value).map(e=>e.family))].sort((a,b)=>a.localeCompare(b)))
@@ -27,6 +27,13 @@ const scriptCache=new Map();let lookup=0
 function chooseCategory(value){category.value=value;family.value='';query.value=''}
 function onLoad(event){width.value=event.target.naturalWidth;height.value=event.target.naturalHeight;imageError.value=false}
 function selectSide(set){selectedSetId.value=set.id}
+function startVehicleDrag(event,set){
+ const frame=set.directions[7];if(!selected.value||!frame||!event.dataTransfer)return
+ selectSide(set)
+ draggedVehicle.value={name:set.id,sourcePath:selected.value.path,sourceUrl:sourceUrl.value,sourceWidth:width.value,sourceHeight:height.value,crop:{...frame},direction:7,spriteSet:set.id,directions:{7:{...frame}},chromaKey:chromaKey.value}
+ event.dataTransfer.effectAllowed='copy';event.dataTransfer.setData('application/x-playboard-dts-vehicle','1');event.dataTransfer.setData('text/plain',set.id)
+}
+function endVehicleDrag(){draggedVehicle.value=null}
 async function fetchScript(path){
  if(!scriptCache.has(path)){
   const promise=fetch(rawUrl(path)).then(r=>{if(!r.ok)throw Error('PNML unavailable');return r.text()}).catch(error=>{scriptCache.delete(path);throw error})
@@ -85,15 +92,15 @@ watch(selected,async entry=>{
       <p v-else-if="!width">원본 이미지 불러오는 중…</p>
       <p v-else-if="!visibleSets.length">선택 가능한 7번 방향 정의가 없습니다. 로고·마스크 등 보조 그래픽일 수 있습니다.</p>
       <div v-else class="side-list">
-       <button v-for="set in visibleSets" :key="set.id" type="button" class="side-option" :title="set.id" :aria-label="set.id+' 7번 선택'" :aria-pressed="activeSet?.id===set.id" @click="selectSide(set)">
+       <button v-for="set in visibleSets" :key="set.id" type="button" class="side-option" :title="set.id" :aria-label="set.id+' 7번 선택'" :aria-pressed="activeSet?.id===set.id" draggable="true" @dragstart="startVehicleDrag($event,set)" @dragend="endVehicleDrag" @click="selectSide(set)">
         <DtsSprite :source-url="sourceUrl" :crop="set.directions[7]" :source-width="width" :source-height="height" :zoom="zoom" :chroma-key="chromaKey" />
        </button>
       </div>
      </div>
-     <p class="dts-note">이미지를 선택하면 아래 편성 폼에 적용됩니다.</p>
+     <p class="dts-note">차량 이미지를 아래 편성 영역에 드래그하면 한 량씩 연결됩니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
-    <DtsFormationForm :chroma-key="chromaKey" :crop="crop" :direction="activeDirection" :sprite-set="activeSet?.id" :directions="activeSet?.directions" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />
+    <DtsFormationForm :dragged-vehicle="draggedVehicle" :chroma-key="chromaKey" :crop="crop" :direction="activeDirection" :sprite-set="activeSet?.id" :directions="activeSet?.directions" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />
    </div>
   </div>
   <footer>DTS-NewGRF / DTS_World · <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 3.0</a> · 원본 리비전 {{catalog.revision.slice(0,7)}}</footer>
@@ -133,4 +140,5 @@ watch(selected,async entry=>{
 .side-sprite{display:block;background-repeat:no-repeat;image-rendering:pixelated;max-width:none}
 
 .chroma-toggle{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px}.chroma-toggle input{margin:0;width:14px;height:14px;accent-color:#d8b97e;padding:0}
+.side-option{cursor:grab}.side-option:active{cursor:grabbing}
 </style>
