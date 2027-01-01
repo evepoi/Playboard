@@ -40,7 +40,10 @@ function exportSave(){return world.value?propertyOnlySave(JSON.parse(JSON.string
 function importSave(save){if(!save||typeof save!=='object')return;world.value=propertyOnlySave(JSON.parse(JSON.stringify(save)),clockNow());world.value.propertyGame??=freshEstate();persist(world.value)}
 function isPristine(){return !world.value||JSON.stringify(world.value.propertyGame)===JSON.stringify(freshEstate())}
 defineExpose({exportSave,importSave,isPristine})
-function fmt(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(t)}
+const dateFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'})
+const timeFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+const clockDate=computed(()=>dateFormat.format(gameTime.value).replaceAll('-','.'))
+const clockTime=computed(()=>timeFormat.format(gameTime.value))
 let timer
 function updateClock(){now.value=clockNow();estateTick()}
 function onVisible(){if(!document.hidden)updateClock()}
@@ -56,7 +59,7 @@ onMounted(()=>{
 onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible)})
 </script>
 <template>
-<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock"><div class="clock-row standard-row"><span>{{clockMode==='server'?'표준시간 :':clockMode==='loading'?'시간 확인 중 :':'기기시간 :'}}</span><strong>{{fmt(gameTime).replaceAll("-", ".")}}</strong></div></div></header><slot name="account"/><main><PropertyBoard :state="propertyState" :now="gameTime" :read-only="syncBusy" :message="propertyMessage" @action="propertyAction"/></main><footer><button :disabled="syncBusy" class="reset" @click="reset">부동산 초기화</button></footer></div>
+<div class="board"><header class="game-head"><div class="game-brand"><span class="game-logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M7 25V7h9c6 0 9 3 9 8s-3 8-9 8h-4" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="15" r="2.5" fill="currentColor"/></svg></span><strong>PLAYBOARD</strong></div><div class="game-clock" :class="{'clock-offline':clockMode!=='server'}"><div class="clock-meta"><span class="clock-label">{{clockMode==='server'?'표준시간':clockMode==='loading'?'시간 확인 중':'기기시간'}}</span><span class="clock-date">{{clockDate}}</span></div><strong class="clock-time">{{clockTime}}</strong></div></header><slot name="account"/><main><PropertyBoard :state="propertyState" :now="gameTime" :read-only="syncBusy" :message="propertyMessage" @action="propertyAction"/></main><footer><button :disabled="syncBusy" class="reset" @click="reset">부동산 초기화</button></footer></div>
 </template>
 <style scoped>
 .board{position:fixed;inset:0;background:#101722;color:#e8edf5;display:flex;flex-direction:column;font:14px/1.45 system-ui,sans-serif}
@@ -68,14 +71,14 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .board footer{display:flex;justify-content:flex-end;padding:8px 18px calc(8px + env(safe-area-inset-bottom));background:transparent!important}
 .reset{color:#b7a5a5;border:0;background:transparent;cursor:pointer;font:12px system-ui;min-height:44px}
 .board header.game-head{padding:calc(7px + env(safe-area-inset-top)) 12px 7px;gap:8px}
-.board .game-clock{display:grid;gap:3px;line-height:1.35;text-align:left;flex:none}
-.board .clock-row{display:grid;grid-template-columns:auto auto 30px;align-items:baseline;column-gap:5px;white-space:nowrap;font-size:12px}
-.board .clock-row strong{font-size:13px;font-weight:600;color:inherit}
-.board .world-row{color:#f2e3c2}
-.board .standard-row{color:#aab8ca}
-.board .clock-rate{font-size:11px;text-align:right;color:#e8cf9b}
-@media(max-width:400px){.board .game-brand{gap:3px}.board .game-brand strong{font-size:12px;letter-spacing:0}.board .game-logo{width:22px;height:22px}.board .game-logo svg{width:21px;height:21px}.board header.game-head{padding-left:8px;padding-right:8px;gap:4px}.board .clock-row{column-gap:3px;font-size:11px;grid-template-columns:auto auto 25px}.board .clock-row strong{font-size:12px}}
-@media(max-width:340px){.board .game-brand strong{display:none}}
+.board .game-clock{display:flex;align-items:center;justify-content:flex-end;gap:10px;line-height:1.15;text-align:right;flex:none;padding:3px 0}
+.clock-meta{display:grid;gap:4px;justify-items:end;white-space:nowrap}
+.clock-label{font-size:10px;font-weight:650;letter-spacing:.045em;color:#d8b97e}
+.clock-date{font-size:12px;font-weight:600;color:#b9c7d8}
+.clock-time{font-size:24px;line-height:1;font-weight:750;letter-spacing:.015em;color:#f4f7fc;white-space:nowrap}
+.clock-offline .clock-label{color:#aab8ca}
+@media(max-width:400px){.board .game-brand{gap:4px}.board .game-brand strong{font-size:12px;letter-spacing:0}.board .game-logo{width:22px;height:22px}.board .game-logo svg{width:21px;height:21px}.board header.game-head{padding-left:8px;padding-right:8px;gap:6px}.board .game-clock{gap:7px}.clock-date{font-size:11px}.clock-time{font-size:21px}}
+@media(max-width:340px){.board .game-brand strong{font-size:11px}.board .game-clock{gap:5px}.clock-time{font-size:19px}}
 
 .board main{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-start!important;padding:12px;gap:12px;overflow:hidden!important}
 </style>

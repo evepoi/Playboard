@@ -110,14 +110,14 @@ async function continueLocal(){
  try{if(token)await request('/api/auth/logout',{method:'POST'})}catch{}
  finally{conflict.value=null;clearSession();notice.value='기기 기록 유지';busy.value=false;done()}
 }
-onMounted(()=>{clock.sync().then(mode=>{if(alive)clockMode.value=mode});if(!token)loadGoogle();else notice.value='로그인 상태 · 기기에서 플레이'})
+onMounted(()=>{clock.sync().then(mode=>{if(alive)clockMode.value=mode});if(!token)loadGoogle()})
 onUnmounted(()=>{alive=false})
 </script>
 <template>
  <WorldPreview ref="view" :standard-clock="standardClock" :clock-mode="clockMode" :sync-busy="busy||!!conflict||clockMode==='loading'">
   <template #account>
    <section class="sync-strip" aria-label="세이브 동기화">
-    <div v-if="readySession" class="sync-row"><span>{{user.name}} · 기기 플레이</span><button :disabled="busy||!!conflict" @click="saveRemote()">서버 저장</button><button :disabled="busy||!!conflict" @click="saveRemote({logout:true})">로그아웃</button></div>
+    <div v-if="readySession" class="sync-row"><span class="sync-user">{{user.name}}</span><button :disabled="busy||!!conflict" @click="saveRemote()">서버 저장</button><button :disabled="busy||!!conflict" @click="saveRemote({logout:true})">로그아웃</button></div>
     <div v-else class="sync-row sync-guest"><span class="sync-local"><i aria-hidden="true"></i>기기 저장</span><div ref="googleButton" class="google-signin" aria-label="구글 로그인"></div></div>
     <p v-if="notice||busy" role="status">{{busy?'저장 확인 중…':notice}}</p>
     <p v-if="error" class="sync-error" role="alert">{{error}}</p>
@@ -127,6 +127,6 @@ onUnmounted(()=>{alive=false})
  </WorldPreview>
 </template>
 <style scoped>
-.sync-strip{flex-shrink:0;padding:6px 12px;background:#192332;border-bottom:1px solid #39485c;color:#aab8ca;font:12px/1.4 system-ui;display:grid;gap:5px}.sync-row{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}.sync-row span{margin-right:auto}.sync-strip button{font:inherit;background:#293345;border:1px solid #536177;border-radius:5px;color:#f2e3c2;padding:6px 10px;min-height:32px;cursor:pointer}.sync-strip button:disabled{opacity:.45}.sync-strip p{margin:0;text-align:right}.sync-error{color:#e8a398}.conflict{display:grid;gap:5px;border:1px solid #a88758;border-radius:6px;padding:8px;color:#f2e3c2}.conflict>div{display:flex;gap:6px}
+.sync-strip{flex-shrink:0;padding:6px 12px;background:#192332;border-bottom:1px solid #39485c;color:#aab8ca;font:12px/1.4 system-ui;display:grid;gap:5px}.sync-row{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}.sync-row span{margin-right:auto}.sync-user{font-size:13px;font-weight:650;color:#e8edf5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.sync-strip button{font:inherit;background:#293345;border:1px solid #536177;border-radius:5px;color:#f2e3c2;padding:6px 10px;min-height:32px;cursor:pointer}.sync-strip button:disabled{opacity:.45}.sync-strip p{margin:0;text-align:right}.sync-error{color:#e8a398}.conflict{display:grid;gap:5px;border:1px solid #a88758;border-radius:6px;padding:8px;color:#f2e3c2}.conflict>div{display:flex;gap:6px}
 .sync-guest{min-height:40px;gap:8px}.sync-local{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-weight:500}.sync-local i{width:7px;height:7px;border-radius:50%;background:#8dc7a6;box-shadow:0 0 0 3px #8dc7a617;flex:none}.google-signin{display:flex;align-items:center;justify-content:flex-end;min-height:40px;flex:none}.google-signin :deep(iframe){display:block}
 </style>
