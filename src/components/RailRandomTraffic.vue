@@ -4,9 +4,9 @@ import DtsSprite from './DtsSprite.vue'
 import {readTrafficSnapshot,registerTrafficSnapshot} from '../lib/rail-viewer-cache.mjs'
 import {trainTypeLabel} from '../lib/rail-livery.mjs'
 import {canCouple} from '../lib/rail-coupling.mjs'
-import {createRandomTraffic} from '../lib/rail-random-traffic.mjs'
+import {createRandomTraffic,THROUGH_LANES,PREVIEW_LANES} from '../lib/rail-random-traffic.mjs'
 import {CATENARY_SPAN_METERS,PREVIEW_METERS_PER_PIXEL,sidingBlend,stationSidingPaths,fittedPreviewZoom} from '../lib/rail-run-preview.mjs'
-const props=defineProps({fleet:{type:Array,required:true},title:{type:String,default:'랜덤 운행 관람'},persistenceKey:String})
+const props=defineProps({fleet:{type:Array,required:true},title:{type:String,default:'랜덤 운행 관람'},persistenceKey:String,layout:{type:String,default:'station'}})
 const stageEl=ref(null),stageWidth=ref(700),stageHeight=ref(96),paused=ref(false),visibleTrains=shallowRef([])
 const elements=new Map()
 const rawWidth=rows=>rows.reduce((sum,v)=>sum+v.crop.w*v.count,0)
@@ -14,6 +14,10 @@ const longest=computed(()=>Math.max(0,...props.fleet.flatMap(f=>[f,...(f.liverie
 const previewZoom=ref(2)
 const metersPerPixel=computed(()=>PREVIEW_METERS_PER_PIXEL*2/previewZoom.value)
 const middleY=66,trackGap=computed(()=>9*previewZoom.value/2)
+const displayLanes=computed(()=>props.layout==='through'?THROUGH_LANES:PREVIEW_LANES)
+const laneY=index=>middleY+(index-(displayLanes.value.length-1)/2)*trackGap.value
+const trackStyle=index=>props.layout==='station'?{}:{'--rail-y':laneY(index)+'px',zIndex:index*2+1}
+function trainStyle(train){const style={transform:'translate('+train.x+'px,-100%)'};if(props.layout!=='station'){const i=displayLanes.value.findIndex(l=>l.id===train.laneId);if(i>=0){style.top=laneY(i)+1+'px';style.zIndex=i*2+2}}return style}
 const backY=computed(()=>middleY-trackGap.value/2),frontY=computed(()=>middleY+trackGap.value/2)
 const backStopY=computed(()=>backY.value-trackGap.value),frontStopY=computed(()=>frontY.value+trackGap.value)
 const branchPaths=computed(()=>stationSidingPaths(stageWidth.value,backY.value,frontY.value,backStopY.value,frontStopY.value))
@@ -23,9 +27,10 @@ let engine=null,renderedVersion=-1,frameId=0,lastTime=0,observer=null,releaseSna
 function measure(){stageWidth.value=stageEl.value?.clientWidth||700;stageHeight.value=stageEl.value?.clientHeight||96}
 function nextGeometry(){const zoom=fittedPreviewZoom(stageWidth.value,longest.value);return {width:stageWidth.value,zoom,metersPerPixel:PREVIEW_METERS_PER_PIXEL*2/zoom}}
 function reset(){
- const saved=props.persistenceKey?readTrafficSnapshot(props.persistenceKey):null
+ const prior=props.persistenceKey?readTrafficSnapshot(props.persistenceKey):null
+ const saved=(prior?.engine?.layout??'station')===props.layout?prior:null
  geometry=saved?.geometry??nextGeometry();previewZoom.value=geometry.zoom
- engine=createRandomTraffic(props.fleet,{...geometry,snapshot:saved?.engine})
+ engine=createRandomTraffic(props.fleet,{...geometry,snapshot:saved?.engine,layout:props.layout})
  if(saved)paused.value=!!saved.paused
  visibleTrains.value=engine.trains;elements.clear();renderedVersion=engine.version;lastTime=0
  reconcile()
@@ -55,7 +60,7 @@ function frame(timestamp){
   for(const train of engine.trains){
    const el=elements.get(train.id)
    if(!el)continue
-   if(train.kind==='stop'){
+   if(props.layout==='station'&&train.kind==='stop'){
     const base=train.direction==='right'?backY.value:frontY.value,target=train.direction==='right'?backStopY.value:frontStopY.value
     for(const car of el.querySelectorAll('.siding-car')){
      const x=train.x+car.offsetLeft+car.offsetWidth/2
@@ -80,13 +85,13 @@ onBeforeUnmount(()=>{releaseSnapshot();observer?.disconnect();cancelAnimationFra
  <section class="run-preview" :aria-label="title">
   <header class="run-heading"><strong>{{title}}</strong><button type="button" :aria-pressed="paused" @click="paused=!paused">{{paused?'재생':'일시정지'}}</button></header>
   <div class="fleet-trip-label"><span v-if="!visibleTrains.length">열차 진입 대기 중</span><span v-for="train in visibleTrains" :key="train.id">{{train.direction==='left'?'←':'→'}} {{train.name}}<template v-if="train.trainType"> · {{trainTypeLabel(train.trainType)}}</template> · {{train.kind==='pass'?'통과':train.phase==='dwelling'?'정차':train.phase==='departing'?'출발':'진입'}}</span></div>
-  <div ref="stageEl" class="run-stage" :style="stageStyle">
-   <div v-for="lane in [1,2]" :key="lane" class="track-scene" :class="'track-scene-'+lane" :data-main-direction="lane===1?'right':'left'" aria-hidden="true">
+  <div ref="stageEl" class="run-stage" :data-rail-layout="layout" :style="stageStyle">
+   <div v-for="(lane,index) in displayLanes" :key="lane.id" class="track-scene" :class="'track-scene-'+(index+1)" :data-main-direction="lane.direction" :data-lane-group="lane.group" :data-lane-id="lane.id" :style="trackStyle(index)" :title="lane.label" aria-hidden="true">
     <div class="power-masts"></div><div class="power-wire"></div><div class="rail-line"></div>
    </div>
-   <svg class="station-platforms" :viewBox="'0 0 '+stageWidth+' '+stageHeight" preserveAspectRatio="none" aria-hidden="true"><rect :x="stageWidth*.14" :y="backStopY-4" :width="stageWidth*.72" height="4" rx="1"/><rect :x="stageWidth*.14" :y="frontStopY+3" :width="stageWidth*.72" height="4" rx="1"/></svg>
-   <svg class="siding-rail" :viewBox="'0 0 '+stageWidth+' '+stageHeight" preserveAspectRatio="none" aria-hidden="true"><path v-for="(path,index) in branchWires" :key="'wire-'+index" :d="path" fill="none" stroke="#607288" stroke-width=".8"/><path v-for="(path,index) in branchPaths" :key="index" :d="path" fill="none" stroke="#526177" stroke-width="2.4"/><path v-for="(path,index) in branchPaths" :key="'top-'+index" :d="path" fill="none" stroke="#8c9aab" stroke-width="1"/></svg>
-   <div v-for="train in visibleTrains" :key="train.id" :ref="el=>bindTrain(train.id,el)" class="running-train random-train" :class="[train.direction,train.kind]" :data-traffic-direction="train.direction" :data-traffic-kind="train.kind" :data-traffic-phase="train.phase" :style="{transform:'translate('+train.x+'px,-100%)'}" :aria-label="train.name">
+   <svg v-if="layout==='station'" class="station-platforms" :viewBox="'0 0 '+stageWidth+' '+stageHeight" preserveAspectRatio="none" aria-hidden="true"><rect :x="stageWidth*.14" :y="backStopY-4" :width="stageWidth*.72" height="4" rx="1"/><rect :x="stageWidth*.14" :y="frontStopY+3" :width="stageWidth*.72" height="4" rx="1"/></svg>
+   <svg v-if="layout==='station'" class="siding-rail" :viewBox="'0 0 '+stageWidth+' '+stageHeight" preserveAspectRatio="none" aria-hidden="true"><path v-for="(path,index) in branchWires" :key="'wire-'+index" :d="path" fill="none" stroke="#607288" stroke-width=".8"/><path v-for="(path,index) in branchPaths" :key="index" :d="path" fill="none" stroke="#526177" stroke-width="2.4"/><path v-for="(path,index) in branchPaths" :key="'top-'+index" :d="path" fill="none" stroke="#8c9aab" stroke-width="1"/></svg>
+   <div v-for="train in visibleTrains" :key="train.id" :ref="el=>bindTrain(train.id,el)" class="running-train random-train" :class="[train.direction,train.kind]" :data-traffic-direction="train.direction" :data-traffic-kind="train.kind" :data-traffic-phase="train.phase" :data-traffic-lane="train.laneId" :style="trainStyle(train)" :aria-label="train.name">
     <template v-for="(vehicle,index) in train.vehicles" :key="index">
      <div v-for="n in vehicle.count" :key="n" class="siding-car"><DtsSprite :source-url="vehicle.sourceUrl" :crop="vehicle.crop" :source-width="vehicle.sourceWidth" :source-height="vehicle.sourceHeight" :zoom="previewZoom" :chroma-key="vehicle.chromaKey" :trim-horizontal="true" :lamp-off-end="vehicle.lampOffEnd" :lamp-reference-crop="vehicle.lampReferenceCrop" /></div>
     </template>

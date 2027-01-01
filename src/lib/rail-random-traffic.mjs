@@ -3,18 +3,24 @@ import {DEFAULT_RUN_SPEED_KMH,validRunSpeed} from './rail-run-preview.mjs'
 import {chooseTrainLivery} from './rail-livery.mjs'
 import {coupledVehicles,canCouple} from './rail-coupling.mjs'
 
+// Back-to-front display order is deliberately different for each direction.
+export const THROUGH_LANES=[{id:'high-right',group:'high',direction:'right',label:'고속·초고속 →'},{id:'high-left',group:'high',direction:'left',label:'← 고속·초고속'},{id:'metro-right',group:'metro',direction:'right',label:'지하철 →'},{id:'normal-right',group:'normal',direction:'right',label:'일반·화물 →'},{id:'normal-left',group:'normal',direction:'left',label:'← 일반·화물'},{id:'metro-left',group:'metro',direction:'left',label:'← 지하철'}]
+export const PREVIEW_LANES=[{id:'right',direction:'right',label:'역방향 →'},{id:'left',direction:'left',label:'← 순방향'}]
+export function trafficGroup(formation){return ['highspeed','ultra'].includes(formation.trainType)?'high':formation.trainType==='metro'?'metro':'normal'}
 // Local, independent traffic queues. No server clock or saved train state is
 // mutated. Each direction reserves its main line until the train has cleared.
-export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math.random,snapshot=null}){
- const freshLanes=['left','right'].map(direction=>({direction,stop:null,pass:null,lastId:null,nextAt:0,passesLeft:0,passAt:0,dwellUntil:0}))
+export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math.random,snapshot=null,layout='station'}){
+ const defs=layout==='through'?THROUGH_LANES:layout==='preview'?PREVIEW_LANES:[...PREVIEW_LANES].reverse()
+ const freshLanes=defs.map(def=>({...def,stop:null,pass:null,lastId:null,nextAt:0,passesLeft:0,passAt:0,dwellUntil:0}))
  const range=(min,max)=>min+(max-min)*random()
- const restored=snapshot?.schema===1&&Array.isArray(snapshot.lanes)&&snapshot.lanes.length===2
- const lanes=restored?JSON.parse(JSON.stringify(snapshot.lanes)):freshLanes
+ const restored=snapshot?.schema===1&&(snapshot.layout??'station')===layout&&Array.isArray(snapshot.lanes)&&snapshot.lanes.length===defs.length
+ const lanes=restored?JSON.parse(JSON.stringify(snapshot.lanes)).map((lane,i)=>({...defs[i],...lane})):freshLanes
  let time=restored?snapshot.time:0,version=restored?snapshot.version:0,serial=restored?snapshot.serial:0,draining=false
- if(!restored)for(const lane of lanes)lane.nextAt=range(.6,5.2)
+ if(!restored)for(const lane of lanes)lane.nextAt=layout==='preview'?range(.15,.7):range(.6,5.2)
  const side=direction=>direction==='left'?'forward':'reverse'
+ const eligible=(f,lane)=>f[side(lane.direction)]?.length&&(layout!=='through'||trafficGroup(f)===lane.group)
  const choose=lane=>{
-  const available=fleet.filter(f=>f[side(lane.direction)]?.length)
+  const available=fleet.filter(f=>eligible(f,lane))
   const other=available.filter(f=>f.id!==lane.lastId&&f.id!==lane.stop?.formationId)
   const notStop=available.filter(f=>f.id!==lane.stop?.formationId)
   const pool=other.length?other:notStop.length?notStop:available
@@ -33,7 +39,7 @@ export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math
   const chosen=chooseTrainLivery(formation,side(lane.direction),random),original=chosen.vehicles,coupled=formation.couplingEnabled===true&&canCouple(original)&&random()<.45
   // Checked consists are eligible as either unit. The edit preview has only
   // its own draft in the fleet, so its partner is always itself.
-  const partners=coupled?fleet.filter(f=>f.couplingEnabled===true&&canCouple(f[side(lane.direction)])):[]
+  const partners=coupled?fleet.filter(f=>eligible(f,lane)&&f.couplingEnabled===true&&canCouple(f[side(lane.direction)])):[]
   const partner=partners.length>1?partners[Math.min(partners.length-1,Math.floor(random()*partners.length))]:formation
   const other=coupled?chooseTrainLivery(partner,side(lane.direction),random):null,partnerRows=other?.vehicles??[]
   const vehicles=coupled?(lane.direction==='left'?coupledVehicles(original,partnerRows):coupledVehicles(partnerRows,original)):original
@@ -42,11 +48,11 @@ export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math
   const label=(unit,paint)=>unit.name+(paint?.name?' ('+paint.name+')':'')
   const firstLabel=label(formation,chosen),secondLabel=label(partner,other)
   const name=coupled?(firstLabel===secondLabel?firstLabel:firstLabel+' + '+secondLabel)+' · 중련':firstLabel
-  const t={id:++serial,formationId:formation.id,partnerId:coupled?partner.id:null,name,trainType:formation.trainType??'',liveryName:chosen.name,partnerLiveryName:other?.name??'',coupled,direction:lane.direction,kind,vehicles,speedKmh:coupled?Math.min(limit(formation),limit(partner)):limit(formation),width:length,x:0,phase:kind==='stop'?'entering':'passing',elapsed:0,distance:0}
+  const t={id:++serial,formationId:formation.id,partnerId:coupled?partner.id:null,name,trainType:formation.trainType??'',liveryName:chosen.name,partnerLiveryName:other?.name??'',coupled,laneId:lane.id,laneGroup:lane.group??'',direction:lane.direction,kind,vehicles,speedKmh:coupled?Math.min(limit(formation),limit(partner)):limit(formation),width:length,x:0,phase:kind==='stop'?'entering':'passing',elapsed:0,distance:0}
   t.x=startX(t);lane[kind]=t;version++;return t
  }
  function phase(t,next){t.phase=next;t.elapsed=0;version++}
- const clearLane=lane=>{lane.nextAt=time+range(1.8,7.5);version++}
+ const clearLane=lane=>{lane.nextAt=time+(layout==='preview'?range(.7,1.6):range(1.8,7.5));version++}
  function step(dt,measure=()=>0){
   if(!Number.isFinite(dt)||dt<=0)return
   time+=dt
@@ -78,8 +84,8 @@ export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math
      if(p>=1){
       if(stop.phase==='entering'){
        phase(stop,'dwelling');stop.x=centerX(stop)
-       lane.dwellUntil=time+range(3.2,9.5)
-       lane.passesLeft=Math.floor(random()*3)
+       lane.dwellUntil=time+(layout==='preview'?range(2.5,4.5):range(3.2,9.5))
+       lane.passesLeft=layout==='preview'?0:Math.floor(random()*3)
        lane.passAt=lane.passesLeft?time+range(.7,2.8):time
       }else{lane.stop=null;clearLane(lane)}
      }
@@ -94,9 +100,9 @@ export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math
    }
    if(!draining&&!lane.stop&&!lane.pass&&time>=lane.nextAt){
     // A through-only movement is just as valid as an arrival at a platform.
-    spawn(lane,random()<.47?'stop':'pass')
+    spawn(lane,layout==='through'?'pass':layout==='preview'?'stop':random()<.47?'stop':'pass')
    }
   }
  }
- return {step,setFleet(next){fleet=next},setDraining(value){draining=!!value},setGeometry(next){if(lanes.some(l=>l.stop||l.pass))return false;width=next.width;zoom=next.zoom;metersPerPixel=next.metersPerPixel;return true},snapshot(){return JSON.parse(JSON.stringify({schema:1,time,version,serial,lanes}))},get trains(){return lanes.flatMap(lane=>[lane.stop,lane.pass].filter(Boolean))},get version(){return version},get time(){return time}}
+ return {step,setFleet(next){fleet=next},setDraining(value){draining=!!value},setGeometry(next){if(lanes.some(l=>l.stop||l.pass))return false;width=next.width;zoom=next.zoom;metersPerPixel=next.metersPerPixel;return true},snapshot(){return JSON.parse(JSON.stringify({schema:1,layout,time,version,serial,lanes}))},get trains(){return lanes.flatMap(lane=>[lane.stop,lane.pass].filter(Boolean))},get version(){return version},get time(){return time}}
 }

@@ -45,7 +45,7 @@ onBeforeUnmount(()=>{requestId++})
   <header><div><h2>저장 편성 관람</h2><span>{{fleet.length}}개 편성</span></div><button type="button" :disabled="loading" @click="load(true)">목록 갱신</button></header>
   <p v-if="loading&&!viewerStarted">저장한 열차 편성 불러오는 중…</p>
   <p v-else-if="!viewerStarted&&!fleet.length">{{signedIn?'저장된 편성이 없습니다.':'발행된 편성이 없습니다. 임시 저장 편성은 로그인 후 관람할 수 있습니다.'}}</p>
-  <RailRandomTraffic v-if="active&&viewerStarted" :key="viewerKey" :fleet="fleet" :persistence-key="viewerKey" />
+  <RailRandomTraffic v-if="active&&viewerStarted" :key="viewerKey" :fleet="fleet" :persistence-key="viewerKey" layout="through" />
   <p v-if="notice" role="status">{{notice}}</p>
  </section>
 </template>

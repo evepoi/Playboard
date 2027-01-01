@@ -1,7 +1,6 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
 import DtsSprite from './DtsSprite.vue'
-import RailRunPreview from './RailRunPreview.vue'
 import RailRandomTraffic from './RailRandomTraffic.vue'
 import {DEFAULT_RUN_SPEED_KMH,validRunSpeed} from '../lib/rail-run-preview.mjs'
 import catalog from '../data/dts-graphics.json'
@@ -23,7 +22,7 @@ const liveryCandidates=computed(()=>catalog.entries.filter(e=>sameLiveryFolder(p
 const displayFile=path=>path.split('/').at(-1).replace(/\.png$/i,'')
 const validLiveries=computed(()=>liveries.value.every(l=>liveryFits(baseRows.value,l)))
 const previewForward=computed(()=>previewLivery.value?.forward??formations.value[7]),previewReverse=computed(()=>previewLivery.value?.reverse??formations.value[3])
-const previewFleet=computed(()=>[{id:'draft',name:name.value.trim()||'편성 미리보기',speedKmh:speedKmh.value,couplingEnabled:true,forward:previewForward.value,reverse:previewReverse.value}])
+const previewFleet=computed(()=>[{id:'draft',name:name.value.trim()||'편성 미리보기',speedKmh:speedKmh.value,trainType:trainType.value,couplingEnabled:couplingEnabled.value,forward:previewForward.value,reverse:previewReverse.value}])
 const activeDirection=ref(7)
 const tracks=[{id:7,label:'← 순방향 편성 영역'},{id:3,label:'역방향 편성 영역 →'}]
 const selectTrack=direction=>{activeDirection.value=direction}
@@ -208,8 +207,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
    <p v-if="previewLivery" class="selection-note">{{previewLivery.name}} 도색 미리보기 <button type="button" @click="previewLivery=null">기본 도색</button></p>
    <p v-if="!validLiveries" class="selection-note">편성 구성이 변경되었습니다. 일치하지 않는 도색을 제거하고 다시 등록하세요.</p>
   </div>
-  <RailRandomTraffic v-if="active&&couplingEnabled&&(formations[7].length||formations[3].length)" :fleet="previewFleet" title="운행 미리보기" />
-  <RailRunPreview v-else-if="active" :forward="previewForward" :reverse="previewReverse" :speed-kmh="speedKmh" />
+  <RailRandomTraffic v-if="active" :fleet="previewFleet" layout="preview" title="운행 미리보기" />
   <div class="cloud-actions"><button type="button" class="cloud-save" :disabled="!canExport||!signedIn||cloudBusy" @click="saveCloud">{{cloudBusy?'처리 중…':'클라우드 임시 저장'}}</button><button type="button" :disabled="!signedIn||cloudBusy" @click="openCloud">{{cloudOpen?'저장 목록 접기':'클라우드 저장 목록'}}</button></div>
   <p class="selection-note" v-if="!signedIn">구글 로그인 후 클라우드 임시 저장을 이용할 수 있어요.</p>
   <p class="selection-note">저장한 편성은 매일 한국시간 자정에 공개 GitHub 자료로 발행됩니다.</p>

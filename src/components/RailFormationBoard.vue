@@ -2,7 +2,6 @@
 import {ref,onMounted} from 'vue'
 import DtsSprite from './DtsSprite.vue'
 import RailRandomTraffic from './RailRandomTraffic.vue'
-import RailRunPreview from './RailRunPreview.vue'
 import {DEFAULT_RUN_SPEED_KMH,validRunSpeed} from '../lib/rail-run-preview.mjs'
 import catalog from '../data/dts-graphics.json'
 import published from '../data/rail-formations.json'
@@ -45,8 +44,7 @@ onMounted(async()=>{
     </div>
     <p v-if="formation.formations[side.id].some(v=>v.usingSaved||v.unavailable)" class="warning">일부 원본 변경 · 저장 당시 그래픽을 우선 표시합니다.</p>
    </div>
-   <RailRandomTraffic v-if="activePreview===formation.id&&canRun(formation)&&(formation.couplingEnabled||formation.liveries.length)" :fleet="[{id:formation.id,name:formation.name,trainType:formation.trainType,baseLiveryName:formation.baseLiveryName,liveries:formation.liveries,couplingEnabled:formation.couplingEnabled,speedKmh:formation.speedKmh,forward:formation.formations.forward,reverse:formation.formations.reverse}]" />
-   <RailRunPreview v-else-if="activePreview===formation.id&&canRun(formation)" :forward="formation.formations.forward" :reverse="formation.formations.reverse" :speed-kmh="formation.speedKmh" />
+   <RailRandomTraffic v-if="activePreview===formation.id&&canRun(formation)" layout="preview" title="편성 운행 관람" :fleet="[{id:formation.id,name:formation.name,trainType:formation.trainType,baseLiveryName:formation.baseLiveryName,liveries:formation.liveries,couplingEnabled:formation.couplingEnabled,speedKmh:formation.speedKmh,forward:formation.formations.forward,reverse:formation.formations.reverse}]" />
   </article>
  </section>
 </template>
