@@ -2,13 +2,14 @@
 import {computed,ref,watch} from 'vue'
 import DtsSprite from './DtsSprite.vue'
 import {validSpriteCrop,formationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
-const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String,direction:Number,spriteSet:String,directions:Object,chromaKey:{type:Boolean,default:true},draggedVehicle:Object})
+const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String,direction:Number,spriteSet:String,directions:Object,chromaKey:{type:Boolean,default:true}})
 
 const name=ref(''),vehicleName=ref(''),role=ref('lead'),count=ref(1),vehicles=ref([]),notice=ref('')
 const roles=[{id:'lead',label:'선두차'},{id:'middle',label:'중간차'},{id:'tail',label:'후미차'},{id:'engine',label:'기관차'},{id:'wagon',label:'객차·화차'}]
 const roleLabel=id=>roles.find(r=>r.id===id)?.label||id
 let uid=0
-const movingId=ref(null),dropAt=ref(null)
+const movingId=ref(null),dropAt=ref(null),formRoot=ref(null)
+let rowPointer=null
 watch(()=>[props.sourcePath,props.spriteSet],([path,set])=>{vehicleName.value=set||path?.split('/').at(-1)?.replace(/\.png$/i,'')||''},{immediate:true})
 const valid=computed(()=>!!props.sourcePath&&validSpriteCrop(props.crop,props.width,props.height)&&Number.isInteger(count.value)&&count.value>0&&count.value<=100&&vehicleName.value.trim().length>0)
 const total=computed(()=>vehicles.value.reduce((sum,row)=>sum+row.count,0))
@@ -25,53 +26,62 @@ function addVehicle(){
  if(!valid.value)return
  insertVehicle({name:vehicleName.value.trim(),role:role.value,count:count.value,sourcePath:props.sourcePath,sourceUrl:props.sourceUrl,sourceWidth:props.width,sourceHeight:props.height,crop:props.crop,chromaKey:props.chromaKey,direction:props.direction,spriteSet:props.spriteSet,directions:props.directions},vehicles.value.length)
 }
+function hitDrop(x,y){
+ const root=formRoot.value,target=document.elementFromPoint(x,y),slot=target?.closest('[data-dts-drop-index]')
+ if(!root||!slot||!root.contains(slot))return null
+ const index=Number(slot.dataset.dtsDropIndex)
+ return Number.isInteger(index)&&index>=0&&index<=vehicles.value.length?index:null
+}
+function previewDrop(x,y){dropAt.value=hitDrop(x,y)}
+function clearDrop(){dropAt.value=null}
+function dropFromPalette(data,x,y){
+ const index=hitDrop(x,y)
+ if(index!==null)insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},index)
+ clearDrop()
+}
+defineExpose({previewDrop,clearDrop,dropFromPalette})
 function startRowDrag(event,row){
- if(!event.dataTransfer)return
- movingId.value=row.id;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-playboard-formation-row',String(row.id));event.dataTransfer.setData('text/plain',row.name)
+ if(event.button!==0||event.target.closest('button,input,select,textarea'))return
+ rowPointer={id:row.id,pointerId:event.pointerId,x:event.clientX,y:event.clientY}
+ event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId)
 }
-function endRowDrag(){movingId.value=null;dropAt.value=null}
-function allowDrop(event,index){
- if(!props.draggedVehicle&&movingId.value===null)return
- event.preventDefault();event.stopPropagation();dropAt.value=index
- if(event.dataTransfer)event.dataTransfer.dropEffect=movingId.value!==null?'move':'copy'
+function moveRowDrag(event){
+ if(!rowPointer||rowPointer.pointerId!==event.pointerId)return
+ if(movingId.value===null&&Math.hypot(event.clientX-rowPointer.x,event.clientY-rowPointer.y)<5)return
+ movingId.value=rowPointer.id;previewDrop(event.clientX,event.clientY)
 }
-function dropVehicle(event,index){
- event.preventDefault();event.stopPropagation()
- if(movingId.value!==null){
-  const from=vehicles.value.findIndex(r=>r.id===movingId.value)
-  if(from>=0){vehicles.value=reorderFormation(vehicles.value,from,index);notice.value='편성 순서를 변경했습니다.'}
- }else if(props.draggedVehicle){
-  const data=props.draggedVehicle
-  insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},index)
+function endRowDrag(event){
+ if(!rowPointer||rowPointer.pointerId!==event.pointerId)return
+ if(movingId.value!==null||Math.hypot(event.clientX-rowPointer.x,event.clientY-rowPointer.y)>=5){
+  const index=hitDrop(event.clientX,event.clientY),from=vehicles.value.findIndex(r=>r.id===rowPointer.id)
+  if(index!==null&&from>=0){vehicles.value=reorderFormation(vehicles.value,from,index);notice.value='편성 순서를 변경했습니다.'}
  }
- endRowDrag()
+ cancelRowDrag()
 }
+function cancelRowDrag(){rowPointer=null;movingId.value=null;clearDrop()}
 function move(index,direction){const target=index+direction;if(target<0||target>=vehicles.value.length)return;const rows=vehicles.value;[rows[index],rows[target]]=[rows[target],rows[index]]}
 function remove(index){vehicles.value.splice(index,1)}
 async function copyJson(){try{await navigator.clipboard.writeText(json.value);notice.value='편성 JSON을 복사했습니다.'}catch{notice.value='아래 JSON을 직접 선택해서 복사해 주세요.'}}
 function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(name.value.trim()||'formation').replace(/[^\p{L}\p{N}_-]+/gu,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 </script>
 <template>
- <section class="formation-form" aria-label="편성 세팅">
+ <section ref="formRoot" class="formation-form" aria-label="편성 세팅">
   <div class="form-heading"><h2>편성 세팅</h2><span>{{total}}량</span></div>
   <label class="form-name">편성명<input v-model="name" placeholder="예: KTX-이음 6량" /></label>
   <div class="track-heading"><strong>← 진행 방향</strong><span>{{total}}량 편성</span></div>
-  <div class="formation-track" role="list" aria-label="차량을 끌어서 연결하는 편성 영역" @dragover="allowDrop($event,vehicles.length)" @drop="dropVehicle($event,vehicles.length)" @dragleave.self="dropAt=null">
+  <div class="formation-track" role="list" aria-label="차량을 끌어서 연결하는 편성 영역"  :data-dts-drop-index="vehicles.length">
    <div v-if="!vehicles.length" class="track-empty" :class="{'drop-highlight':dropAt===0}">여기에 차량 그래픽을 끌어놓으세요.</div>
-   <div v-for="(row,index) in vehicles" :key="row.id" class="track-group" :class="{'drop-highlight':dropAt===index,'dragging':movingId===row.id}" role="listitem" :title="row.name+' · '+row.count+'량'" :aria-label="row.name+' '+row.count+'량 편성 순서 '+(index+1)" draggable="true" @dragstart="startRowDrag($event,row)" @dragend="endRowDrag" @dragover="allowDrop($event,index)" @drop="dropVehicle($event,index)">
+   <div v-for="(row,index) in vehicles" :key="row.id" class="track-group" :class="{'drop-highlight':dropAt===index,'dragging':movingId===row.id}" role="listitem" :title="row.name+' · '+row.count+'량'" :aria-label="row.name+' '+row.count+'량 편성 순서 '+(index+1)" :data-dts-drop-index="index" @pointerdown="startRowDrag($event,row)" @pointermove="moveRowDrag" @pointerup="endRowDrag" @pointercancel="cancelRowDrag" @lostpointercapture="cancelRowDrag">
     <DtsSprite v-for="n in row.count" :key="n" :source-url="row.sourceUrl" :crop="row.crop" :source-width="row.sourceWidth" :source-height="row.sourceHeight" :zoom="2" :chroma-key="row.chromaKey" />
    </div>
-   <div v-if="vehicles.length" class="track-end" :class="{'drop-highlight':dropAt===vehicles.length}" @dragover="allowDrop($event,vehicles.length)" @drop="dropVehicle($event,vehicles.length)">＋<span>뒤에 연결</span></div>
+   <div v-if="vehicles.length" class="track-end" :class="{'drop-highlight':dropAt===vehicles.length}" :data-dts-drop-index="vehicles.length">＋<span>뒤에 연결</span></div>
   </div>
   <div class="vehicle-form">
-   <p class="selection-note">위의 7번(← 진행 방향)에서 원하는 차량을 선택하세요. 원본 좌표가 자동 입력됩니다.</p>
+   <p class="selection-note">위의 7번(← 진행 방향)에서 원하는 차량을 선택하세요. 편성에 필요한 그래픽 정보는 자동으로 적용됩니다.</p>
    <div class="vehicle-fields">
     <label>차량명<input v-model="vehicleName" placeholder="차량명" /></label>
     <label>차량 구분<select v-model="role"><option v-for="r in roles" :key="r.id" :value="r.id">{{r.label}}</option></select></label>
     <label>수량<input v-model.number="count" type="number" min="1" max="100" /></label>
-   </div>
-   <div class="coord-fields">
-    <label v-for="field in [{id:'x',label:'X'},{id:'y',label:'Y'},{id:'w',label:'폭'},{id:'h',label:'높이'}]" :key="field.id">{{field.label}}<input type="number" :value="crop[field.id]" readonly /></label>
    </div>
    <div class="vehicle-add">
     <div class="sprite-preview" aria-label="선택 그래픽 미리보기"><DtsSprite v-if="cropPreview" :source-url="sourceUrl" :crop="crop" :source-width="width" :source-height="height" :zoom="2" :chroma-key="chromaKey" /><span v-else>차량 영역 미선택</span></div>
@@ -80,7 +90,7 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
   </div>
   <div class="formation-list" aria-label="편성 순서">
    <p v-if="!vehicles.length" class="selection-note">편성에 추가한 차량이 없습니다.</p>
-   <div v-for="(row,index) in vehicles" :key="row.id" class="formation-row" draggable="true" @dragstart="startRowDrag($event,row)" @dragend="endRowDrag" @dragover="allowDrop($event,index)" @drop="dropVehicle($event,index)">
+   <div v-for="(row,index) in vehicles" :key="row.id" class="formation-row" :data-dts-drop-index="index" @pointerdown="startRowDrag($event,row)" @pointermove="moveRowDrag" @pointerup="endRowDrag" @pointercancel="cancelRowDrag" @lostpointercapture="cancelRowDrag">
     <strong>{{index+1}}. {{row.name}}</strong><span>{{roleLabel(row.role)}} × {{row.count}}량</span>
     <div><button type="button" :disabled="index===0" aria-label="위로 이동" @click="move(index,-1)">↑</button><button type="button" :disabled="index===vehicles.length-1" aria-label="아래로 이동" @click="move(index,1)">↓</button><button type="button" @click="remove(index)">삭제</button></div>
    </div>
@@ -88,7 +98,7 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
   <div class="export-buttons"><button type="button" :disabled="!name.trim()||!vehicles.length" @click="copyJson">JSON 복사</button><button type="button" :disabled="!name.trim()||!vehicles.length" @click="downloadJson">JSON 저장</button></div>
   <details v-if="vehicles.length"><summary>편성 데이터 보기</summary><textarea readonly :value="json" aria-label="편성 JSON"></textarea></details>
   <p v-if="notice" role="status" class="selection-note">{{notice}}</p>
-  <p class="selection-note">편성 데이터는 원본 경로·스프라이트 세트·7번 좌표를 기록합니다. 저장소 자동 수정은 하지 않습니다.</p>
+  <p class="selection-note">편성에 사용되는 그래픽 정보는 자동으로 기록합니다. 저장소 자동 수정은 하지 않습니다.</p>
  </section>
 </template>
 <style scoped>
@@ -101,7 +111,6 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
 .formation-form button{cursor:pointer;white-space:nowrap}.formation-form button:disabled{opacity:.45;cursor:default}
 .vehicle-form{display:grid;gap:10px;padding:12px;border:1px solid #344154;border-radius:8px;background:#101722}
 .vehicle-fields{display:grid;gap:8px;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,.7fr)}
-.coord-fields{display:grid;gap:8px;grid-template-columns:repeat(4,minmax(0,1fr))}
 .selection-note{margin:0;color:#aab8ca;font-size:12px;line-height:1.5}
 .sprite-preview{display:flex;align-items:center;justify-content:center;min-height:42px;min-width:96px;max-width:100%;overflow:auto;background:#b4b4b4;color:#263444;padding:5px;border-radius:5px;scrollbar-width:none}
 .sprite-cell{flex:none;background-repeat:no-repeat;image-rendering:pixelated}
@@ -121,5 +130,5 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
 .drop-highlight{background:#d8b97e20;border-left-color:#d8b97e;outline:1px solid #d8b97e;outline-offset:-1px}
 .track-end{align-self:stretch;min-width:64px;display:grid;place-content:center;flex:none;margin-left:6px;border:1px dashed #39485c;border-radius:6px;color:#d8b97e;font-size:16px;text-align:center}
 .track-end span{font-size:10px;color:#b9c7d8}
-.formation-row{cursor:grab}
+.formation-row,.track-group{cursor:grab;touch-action:none;user-select:none}
 </style>
