@@ -1,8 +1,10 @@
 <script setup>
 import {computed} from 'vue'
+import lunaPlayer from '../data/luna-player.json'
 import {scheduleProgress,projectCountdown} from '../lib/luna-project-schedule.mjs'
 const props=defineProps({project:{type:Object,required:true},now:{type:Number,required:true},number:{type:Number,required:true}})
 const state=computed(()=>scheduleProgress(props.project.schedule,props.now))
+const story=computed(()=>String(props.project.story||'').replaceAll('{player}',lunaPlayer.name))
 const countdown=computed(()=>projectCountdown(state.value,props.now))
 const dateFmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'})
 const timeFmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
@@ -17,7 +19,7 @@ const label={upcoming:'예정',active:'진행 중',ended:'일정 종료',unsched
    <div class="project-name"><span class="fiction-tag">프로젝트 {{number}}<template v-if="project.fictional"> · 가상</template></span><h2>{{project.title}}</h2></div>
    <span class="project-status" :class="state.status">{{label[state.status]}}</span>
   </div>
-  <p v-if="project.story" class="story">{{project.story}}</p>
+  <p v-if="story" class="story">{{story}}</p>
   <div v-if="state.rows.length" class="progress-section">
    <div v-if="countdown" class="project-countdown" :class="state.status"><span>{{countdown.label}}</span><strong>{{countdown.text}}</strong></div>
    <div class="progress-top"><span>{{range(state.start,state.end)}}</span><strong>{{Math.floor(state.progress)}}%</strong></div>
