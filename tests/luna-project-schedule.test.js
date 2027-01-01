@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {scheduleProgress,projectCountdown} from '../src/lib/luna-project-schedule.mjs'
-const sample=JSON.parse(await readFile(new URL('../src/data/project-entries.json',import.meta.url),'utf8'))[0]
+const projects=JSON.parse(await readFile(new URL('../src/data/project-entries.json',import.meta.url),'utf8'))
+const sample=projects[0]
 const at=t=>Date.parse('2027-01-02T'+t+':00+09:00')
 test('fictional drama project has ordered realistic schedule, scheduled for Jan 2',()=>{
  assert.equal(sample.fictional,true)
@@ -39,4 +40,31 @@ test('countdown uses D-day for at least 24 hours and seconds inside two hours',(
  assert.equal(projectCountdown(state,start-7200000).text,'02:00:00')
  assert.equal(projectCountdown(state,start-1000).text,'00:00:01')
  assert.equal(projectCountdown({status:'unscheduled'},start),null)
+})
+
+test('projects are appended chronologically without overlapping prior projects',()=>{
+ let previousEnd=-Infinity
+ const ids=new Set()
+ for(const project of projects){
+  assert.equal(project.fictional,true);assert.ok(!ids.has(project.id));ids.add(project.id)
+  const state=scheduleProgress(project.schedule,0)
+  assert.equal(state.rows.length,project.schedule.length);assert.ok(state.start>=previousEnd)
+  let last=-Infinity
+  for(const row of state.rows){assert.ok(row.start>=last);last=row.end}
+  previousEnd=state.end
+ }
+})
+test('multi-day photo project includes all detailed tasks in its progress calculation',()=>{
+ const photo=projects.find(p=>p.id==='winter-editorial-2027-01-03')
+ assert.ok(photo);assert.equal(photo.schedule.length,9)
+ const state=scheduleProgress(photo.schedule,Date.parse('2027-01-04T12:30:00+09:00'))
+ assert.equal(state.rows.length,9);assert.equal(state.status,'active')
+ assert.ok(state.progress>0&&state.progress<100)
+ assert.equal(scheduleProgress(photo.schedule,state.end).progress,100)
+})
+
+test('project card shows first three schedules and keeps remaining rows in disclosure',async()=>{
+ const card=await readFile(new URL('../src/components/LunaProjectCard.vue',import.meta.url),'utf8')
+ assert.ok(card.includes('state.rows.slice(0,3)'));assert.ok(card.includes('state.rows.slice(3)'))
+ assert.ok(card.includes('<details v-if="state.rows.length>3"'))
 })

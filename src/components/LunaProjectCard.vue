@@ -1,7 +1,7 @@
 <script setup>
 import {computed} from 'vue'
 import {scheduleProgress,projectCountdown} from '../lib/luna-project-schedule.mjs'
-const props=defineProps({project:{type:Object,required:true},now:{type:Number,required:true}})
+const props=defineProps({project:{type:Object,required:true},now:{type:Number,required:true},number:{type:Number,required:true}})
 const state=computed(()=>scheduleProgress(props.project.schedule,props.now))
 const countdown=computed(()=>projectCountdown(state.value,props.now))
 const dateFmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'})
@@ -14,7 +14,7 @@ const label={upcoming:'예정',active:'진행 중',ended:'일정 종료',unsched
 <template>
  <article class="luna-project-card" :aria-label="project.title">
   <div class="project-top">
-   <div class="project-name"><span v-if="project.fictional" class="fiction-tag">가상 프로젝트</span><h2>{{project.title}}</h2></div>
+   <div class="project-name"><span class="fiction-tag">프로젝트 {{number}}<template v-if="project.fictional"> · 가상</template></span><h2>{{project.title}}</h2></div>
    <span class="project-status" :class="state.status">{{label[state.status]}}</span>
   </div>
   <p v-if="project.story" class="story">{{project.story}}</p>
@@ -24,10 +24,19 @@ const label={upcoming:'예정',active:'진행 중',ended:'일정 종료',unsched
    <div class="progress-track" role="progressbar" aria-label="프로젝트 일정 진행률" :aria-valuenow="Math.floor(state.progress)" aria-valuemin="0" aria-valuemax="100"><span :style="{width:state.progress+'%'}"></span></div>
   </div>
   <div v-if="state.rows.length" class="schedule-list" aria-label="세부 일정">
-   <div v-for="row in state.rows" :key="row.id" class="schedule-row">
+   <div v-for="row in state.rows.slice(0,3)" :key="row.id" class="schedule-row">
     <div class="schedule-info"><strong>{{row.title}}</strong><span>{{range(row.start,row.end)}}</span></div>
     <span class="schedule-status" :class="row.status">{{label[row.status]}}</span>
    </div>
+   <details v-if="state.rows.length>3" class="schedule-more">
+    <summary><span class="more-closed">일정 더보기 (+{{state.rows.length-3}})</span><span class="more-open">일정 접기</span></summary>
+    <div class="schedule-extra">
+     <div v-for="row in state.rows.slice(3)" :key="row.id" class="schedule-row">
+      <div class="schedule-info"><strong>{{row.title}}</strong><span>{{range(row.start,row.end)}}</span></div>
+      <span class="schedule-status" :class="row.status">{{label[row.status]}}</span>
+     </div>
+    </div>
+   </details>
   </div>
  </article>
 </template>
@@ -53,6 +62,15 @@ const label={upcoming:'예정',active:'진행 중',ended:'일정 종료',unsched
 .schedule-list{display:grid;border-top:1px solid #344154}
 .schedule-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #344154}
 .schedule-row:last-child{border-bottom:0;padding-bottom:0}
+.schedule-more{min-width:0;border-top:1px solid #344154;margin-top:8px}
+.schedule-more summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 0 3px;font-size:12px;font-weight:650;color:#d8b97e}
+.schedule-more summary::-webkit-details-marker{display:none}
+.schedule-more summary::after{content:'▾'}
+.schedule-more[open] summary::after{content:'▴'}
+.schedule-more .more-open,.schedule-more[open] .more-closed{display:none}
+.schedule-more[open] .more-open{display:inline}
+.schedule-more summary:focus-visible{outline:2px solid #d8b97e;outline-offset:2px}
+.schedule-extra{display:grid;margin-top:4px}
 .schedule-info{display:grid;min-width:0;gap:4px}
 .schedule-info strong{font-size:13px;font-weight:650}
 .schedule-info span{font-size:11px;color:#aab8ca;font-variant-numeric:tabular-nums}

@@ -5,6 +5,7 @@ import projectEntries from '../data/project-entries.json'
 import LunaProjectCard from './LunaProjectCard.vue'
 import lunaNpcs from '../data/luna-npcs.json'
 import lunaDialogues from '../data/luna-dialogues.json'
+import lunaPhotos from '../data/luna-photos.json'
 import {resolveLunaDialogue} from '../lib/luna-dialogue.mjs'
 import {readBoardSave,writeBoardSave,exportBoardSave,isPristineBoardSave} from '../lib/board-save.mjs'
 const npcImage=path=>import.meta.env.BASE_URL+path
@@ -24,6 +25,7 @@ function onNpcImageClosed(){selectedNpc.value=null;releaseImagePreview?.();relea
 const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
 const now=ref(props.standardClock()),world=ref(null)
 const currentDialogue=computed(()=>resolveLunaDialogue(lunaDialogues,lunaNpcs,projectEntries,now.value))
+const minyoungPhotos=computed(()=>lunaPhotos.filter(photo=>photo.npcId==='park-min-young'&&photo.fictional===true&&Number.isFinite(Date.parse(photo.capturedAt))&&Date.parse(photo.capturedAt)<=now.value).sort((a,b)=>Date.parse(b.capturedAt)-Date.parse(a.capturedAt)))
 const menus=[
  {id:'rail',label:'철도',icon:'M6 19l-2 2m14-2 2 2M7 3h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-3 9h16M8 15h.01M16 15h.01'},
  {id:'rail-editor',label:'편성 에디터',title:'철도 편성 에디터',desktopOnly:true,icon:'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4'},
@@ -87,9 +89,19 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
        <p>{{currentDialogue.text}}</p>
       </div>
      </section>
+     <details class="luna-photo-album" aria-label="민영 사진첩">
+      <summary><strong>민영 사진첩</strong><span>{{minyoungPhotos.length}}장</span></summary>
+      <p v-if="!minyoungPhotos.length" class="album-empty">아직 등록된 사진이 없습니다.</p>
+      <div v-else class="album-grid">
+       <button v-for="photo in minyoungPhotos" :key="photo.id" type="button" class="album-photo" :aria-label="photo.title+' 이미지 확대'" @click="openNpcImage({name:photo.title,image:photo.image,scene:true})">
+        <img :src="npcImage(photo.image)" :alt="photo.title+' 가상 장면'" loading="lazy" decoding="async" />
+        <span>{{photo.title}}</span><small>{{dateFormat.format(Date.parse(photo.capturedAt)).replaceAll('-','.')}} {{timeFormat.format(Date.parse(photo.capturedAt))}}</small>
+       </button>
+      </div>
+     </details>
      <div v-if="!projectEntries.length" class="project-empty"><p>등록된 프로젝트가 없습니다.</p></div>
      <div v-else class="luna-project-grid">
-      <LunaProjectCard v-for="project in projectEntries" :key="project.id" :project="project" :now="now" />
+      <LunaProjectCard v-for="(project,index) in projectEntries" :key="project.id" :project="project" :now="now" :number="index+1" />
      </div>
     </template>
     <div v-else-if="currentMenu==='rail-editor'" class="project-empty"><p>차량 그래픽 및 편성 자료 에디터 준비 중</p></div>
@@ -100,7 +112,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
   <dialog ref="imageDialog" class="npc-lightbox" aria-labelledby="npc-preview-title" @click.self="closeNpcImage" @close="onNpcImageClosed">
    <div v-if="selectedNpc" class="npc-lightbox-inner">
     <div class="npc-lightbox-bar"><div><strong id="npc-preview-title">{{selectedNpc.name}}</strong></div><button type="button" aria-label="이미지 닫기" @click="closeNpcImage" autofocus>✕</button></div>
-    <img :src="npcImage(selectedNpc.image)" :alt="selectedNpc.name+' 전신 확대 이미지'" />
+    <img :src="npcImage(selectedNpc.image)" :alt="selectedNpc.name+(selectedNpc.scene?' 확대 이미지':' 전신 확대 이미지')" />
    </div>
   </dialog>
  </div>
@@ -178,4 +190,17 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .luna-project-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;align-items:start}
 .luna-project-grid > *{min-width:0;box-sizing:border-box}
 @media(min-width:1024px) and (hover:hover) and (pointer:fine){.luna-project-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}}
+.luna-photo-album{width:100%;min-width:0;box-sizing:border-box;padding:12px;border:1px solid #344154;border-radius:10px;background:#172131}
+.luna-photo-album summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;min-height:28px}
+.luna-photo-album summary::-webkit-details-marker{display:none}
+.luna-photo-album summary strong{font-size:14px;color:#e8edf5}
+.luna-photo-album summary span{margin-left:auto;color:#aab8ca;font-size:12px}
+.luna-photo-album summary::after{content:'▾';color:#d8b97e}
+.luna-photo-album[open] summary::after{content:'▴'}
+.album-empty{margin:12px 0 3px;font-size:12px;color:#aab8ca}
+.album-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.album-photo{display:grid;gap:4px;text-align:left;padding:6px;min-width:0;background:#202c3d;border:1px solid #344154;border-radius:8px;color:#e8edf5;cursor:zoom-in}
+.album-photo img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;display:block;border-radius:5px}
+.album-photo span{font-size:12px;font-weight:650;overflow-wrap:anywhere}.album-photo small{font-size:10px;color:#aab8ca}
+@media(min-width:1024px) and (hover:hover) and (pointer:fine){.album-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>
