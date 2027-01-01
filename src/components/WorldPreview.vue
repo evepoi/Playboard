@@ -77,16 +77,16 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 @media(max-width:400px){.board .game-brand{gap:4px}.board .game-brand strong{font-size:12px;letter-spacing:0}.board .game-logo{width:22px;height:22px}.board .game-logo svg{width:21px;height:21px}.board header.game-head{padding-left:8px;padding-right:8px;gap:6px}.board .game-clock{gap:7px}.clock-date{font-size:11px}.clock-time{font-size:21px}}
 @media(max-width:340px){.board .game-brand strong{font-size:11px}.board .game-clock{gap:5px}.clock-time{font-size:19px}}
 
-.board main{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-start!important;width:100%!important;max-width:none!important;margin:0!important;height:auto!important;padding:16px 14px;gap:12px;overflow:auto!important}
+.board main{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-start!important;width:100%!important;max-width:none!important;margin:0!important;height:auto!important;padding:0!important;gap:0;overflow:hidden!important}
 
-.project-home{width:100%;max-width:760px;margin:0 auto;display:grid;gap:14px;min-width:0}
-.content-view{display:grid;align-content:start;gap:14px;min-width:0}
-.content-menu{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;width:100%}
-.content-menu button{appearance:none;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;min-width:0;min-height:70px;padding:10px 3px;border:1px solid #344154;border-radius:9px;background:#192332;color:#aab8ca;font:600 12px/1.25 system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.project-home{width:100%;max-width:760px;height:100%;min-height:0;margin:0 auto;display:grid;grid-template-rows:minmax(0,1fr) auto;grid-template-areas:'view' 'menu';gap:0;min-width:0}
+.content-view{grid-area:view;display:grid;align-content:start;gap:14px;min-width:0;min-height:0;overflow:auto;padding:16px 14px;scrollbar-width:none}
+.content-menu{grid-area:menu;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:100%;padding:5px 8px calc(5px + env(safe-area-inset-bottom));background:#192332;border-top:1px solid #344154;z-index:2}
+.content-menu button{appearance:none;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;min-width:0;min-height:58px;padding:7px 2px;border:1px solid transparent;border-radius:8px;background:transparent;color:#aab8ca;font:600 12px/1.25 system-ui,sans-serif;cursor:pointer;white-space:nowrap}
 .content-menu button svg{width:23px;height:23px;flex:none}
-.content-menu button[aria-pressed="true"]{background:#253347;color:#f2e3c2;border-color:#b49a6b;box-shadow:inset 0 -2px #d8b97e}
+.content-menu button[aria-pressed="true"]{background:#253347;color:#f2e3c2;border-color:#39485c;box-shadow:inset 0 2px #d8b97e}
 .content-menu button:focus-visible{outline:2px solid #d8b97e;outline-offset:2px}
-@media(max-width:360px){.content-menu{gap:5px}.content-menu button{font-size:10px;min-height:64px;gap:6px}.content-menu button svg{width:21px;height:21px}}
+@media(max-width:360px){.content-menu{gap:5px}.content-menu button{font-size:10px;min-height:56px;gap:5px}.content-menu button svg{width:21px;height:21px}}
 .project-heading{display:flex;align-items:center;justify-content:space-between;padding:8px 0 10px;border-bottom:1px solid #344154}
 .project-heading h1{font:650 18px/1.4 system-ui,sans-serif;margin:0;color:#e8edf5;animation:none}
 .project-empty{padding:34px 0;text-align:center;color:#8fa0b6;font-size:13px}
@@ -95,11 +95,11 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .project-entry h2{margin:0;font-size:16px;font-weight:650;color:#e8edf5}
 .project-entry p{margin:0;font-size:13px;color:#aab8ca;white-space:pre-wrap}
 
-/* Touch/small screens retain the compact four-card menu. Desktop uses a full-width workspace. */
+/* Touch/small screens keep a bottom navigation bar. Desktop keeps the sidebar. */
 @media(min-width:768px) and (hover:hover) and (pointer:fine){
  .board main{padding:0!important;overflow:hidden!important;gap:0}
- .project-home{width:100%;max-width:none;min-height:0;height:100%;margin:0;grid-template-columns:230px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:0}
- .content-menu{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:6px;padding:22px 14px;background:#172131;border-right:1px solid #344154;overflow:auto}
+ .project-home{width:100%;max-width:none;min-height:0;height:100%;margin:0;grid-template-columns:230px minmax(0,1fr);grid-template-rows:minmax(0,1fr);grid-template-areas:'menu view';gap:0}
+ .content-menu{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:6px;padding:22px 14px;background:#172131;border-top:0;border-right:1px solid #344154;overflow:auto}
  .content-menu button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:48px;padding:11px 14px;font-size:14px;text-align:left;border-color:transparent;background:transparent}
  .content-menu button svg{width:22px;height:22px}
  .content-menu button:hover{background:#202d3f;color:#e8edf5}
