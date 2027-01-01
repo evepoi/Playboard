@@ -40,7 +40,13 @@ jobs:
           fi
       - name: Verify deployed API
         run: |
-          curl --fail --silent --show-error --retry 5 --retry-all-errors https://playboard-api.evepoi.workers.dev/api/health | jq -e '.service == "playboard-api" and .database == "ok" and .version == "0.1.0" and .authVersion == 1 and .saveVersion == 1 and .timeModel == "server-standard-v1" and .railStaging == 1 and .railOwnerConfigured == true'
+          READY=false
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/health | jq -e '.service == "playboard-api" and .database == "ok" and .version == "0.1.0" and .authVersion == 1 and .saveVersion == 1 and .timeModel == "server-standard-v1" and .railStaging == 1 and .railOwnerConfigured == true' >/dev/null; then READY=true; break; fi
+            sleep 5
+          done
+          curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/health | jq '{service,database,railStaging,railOwnerConfigured}'
+          test "$READY" = true
           curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/time | jq -e '.serverTime | type == "number"'
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' https://playboard-api.evepoi.workers.dev/api/auth/me)" = 401
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"credential":"invalid"}' https://playboard-api.evepoi.workers.dev/api/auth/google)" = 401
