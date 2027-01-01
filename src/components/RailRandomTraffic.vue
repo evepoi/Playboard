@@ -1,15 +1,16 @@
 <script setup>
 import {computed,shallowRef,ref,watch,onMounted,onBeforeUnmount} from 'vue'
 import DtsSprite from './DtsSprite.vue'
+import {readTrafficSnapshot,registerTrafficSnapshot} from '../lib/rail-viewer-cache.mjs'
 import {canCouple} from '../lib/rail-coupling.mjs'
 import {createRandomTraffic} from '../lib/rail-random-traffic.mjs'
 import {CATENARY_SPAN_METERS,PREVIEW_METERS_PER_PIXEL,sidingBlend,stationSidingPaths,fittedPreviewZoom} from '../lib/rail-run-preview.mjs'
-const props=defineProps({fleet:{type:Array,required:true},title:{type:String,default:'랜덤 운행 관람'}})
+const props=defineProps({fleet:{type:Array,required:true},title:{type:String,default:'랜덤 운행 관람'},persistenceKey:String})
 const stageEl=ref(null),stageWidth=ref(700),stageHeight=ref(96),paused=ref(false),visibleTrains=shallowRef([])
 const elements=new Map()
 const rawWidth=rows=>rows.reduce((sum,v)=>sum+v.crop.w*v.count,0)
 const longest=computed(()=>Math.max(0,...props.fleet.flatMap(f=>[f.forward,f.reverse].map(rows=>rawWidth(rows)*(f.couplingEnabled&&canCouple(rows)?2:1)))))
-const previewZoom=computed(()=>fittedPreviewZoom(stageWidth.value,longest.value))
+const previewZoom=ref(2)
 const metersPerPixel=computed(()=>PREVIEW_METERS_PER_PIXEL*2/previewZoom.value)
 const middleY=66,trackGap=computed(()=>9*previewZoom.value/2)
 const backY=computed(()=>middleY-trackGap.value/2),frontY=computed(()=>middleY+trackGap.value/2)
@@ -17,16 +18,36 @@ const backStopY=computed(()=>backY.value-trackGap.value),frontStopY=computed(()=
 const branchPaths=computed(()=>stationSidingPaths(stageWidth.value,backY.value,frontY.value,backStopY.value,frontStopY.value))
 const branchWires=computed(()=>{const h=28*previewZoom.value/2;return stationSidingPaths(stageWidth.value,backY.value-h,frontY.value-h,backStopY.value-h,frontStopY.value-h)})
 const stageStyle=computed(()=>({'--mast-spacing':CATENARY_SPAN_METERS/metersPerPixel.value+'px','--back-main-y':backY.value+'px','--front-main-y':frontY.value+'px','--wire-height':-28*previewZoom.value/2+'px','--mast-height':-36*previewZoom.value/2+'px'}))
-let engine=null,renderedVersion=-1,frameId=0,lastTime=0,observer=null
+let engine=null,renderedVersion=-1,frameId=0,lastTime=0,observer=null,releaseSnapshot=()=>{},geometry=null,pending=null
 function measure(){stageWidth.value=stageEl.value?.clientWidth||700;stageHeight.value=stageEl.value?.clientHeight||96}
+function nextGeometry(){const zoom=fittedPreviewZoom(stageWidth.value,longest.value);return {width:stageWidth.value,zoom,metersPerPixel:PREVIEW_METERS_PER_PIXEL*2/zoom}}
 function reset(){
- engine=createRandomTraffic(props.fleet,{width:stageWidth.value,zoom:previewZoom.value,metersPerPixel:metersPerPixel.value})
- visibleTrains.value=[];elements.clear();renderedVersion=-1;lastTime=0
+ const saved=props.persistenceKey?readTrafficSnapshot(props.persistenceKey):null
+ geometry=saved?.geometry??nextGeometry();previewZoom.value=geometry.zoom
+ engine=createRandomTraffic(props.fleet,{...geometry,snapshot:saved?.engine})
+ if(saved)paused.value=!!saved.paused
+ visibleTrains.value=engine.trains;elements.clear();renderedVersion=engine.version;lastTime=0
+ reconcile()
 }
+function reconcile(){
+ if(!engine)return
+ const next=nextGeometry()
+ if(next.width===geometry.width&&Math.abs(next.zoom-geometry.zoom)<1e-6){
+  pending=null;engine.setDraining(false);engine.setFleet(props.fleet);return
+ }
+ // Never resize or restart a moving train to accommodate a longer new consist.
+ pending={geometry:next,fleet:props.fleet};engine.setDraining(true);applyPending()
+}
+function applyPending(){
+ if(!pending||engine.trains.length)return
+ geometry=pending.geometry;previewZoom.value=geometry.zoom
+ engine.setGeometry(geometry);engine.setFleet(pending.fleet);engine.setDraining(false);pending=null
+}
+function capture(){return engine?{geometry,engine:engine.snapshot(),paused:paused.value}:null}
 function bindTrain(id,el){if(el)elements.set(id,el);else elements.delete(id)}
 function frame(timestamp){
  const dt=lastTime?Math.min(.1,Math.max(0,(timestamp-lastTime)/1000)):0;lastTime=timestamp
- if(engine&&!paused.value)engine.step(dt,id=>elements.get(id)?.offsetWidth||0)
+ if(engine&&!paused.value){engine.step(dt,id=>elements.get(id)?.offsetWidth||0);applyPending()}
  if(engine&&engine.version!==renderedVersion){visibleTrains.value=engine.trains;renderedVersion=engine.version}
  if(engine){
   const transforms=[]
@@ -47,12 +68,12 @@ function frame(timestamp){
  frameId=requestAnimationFrame(frame)
 }
 onMounted(()=>{
- measure();reset();if(typeof ResizeObserver!=='undefined'){observer=new ResizeObserver(measure);observer.observe(stageEl.value)}
+ measure();reset();if(props.persistenceKey)releaseSnapshot=registerTrafficSnapshot(props.persistenceKey,capture);if(typeof ResizeObserver!=='undefined'){observer=new ResizeObserver(measure);observer.observe(stageEl.value)}
  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)paused.value=true
  frameId=requestAnimationFrame(frame)
 })
-watch(()=>[props.fleet,stageWidth.value],reset,{deep:true})
-onBeforeUnmount(()=>{observer?.disconnect();cancelAnimationFrame(frameId)})
+watch(()=>[props.fleet,stageWidth.value],()=>props.persistenceKey?reconcile():reset(),{deep:true})
+onBeforeUnmount(()=>{releaseSnapshot();observer?.disconnect();cancelAnimationFrame(frameId)})
 </script>
 <template>
  <section class="run-preview" :aria-label="title">

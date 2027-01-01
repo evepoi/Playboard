@@ -146,7 +146,7 @@ onUnmounted(()=>{
 })
 </script>
 <template>
- <WorldPreview ref="view" :standard-clock="standardClock" :clock-mode="clockMode" :sync-busy="busy||!!conflict||clockMode==='loading'" :rail-signed-in="readySession" :rail-cloud-save="saveRailFormation" :rail-cloud-list="listRailFormations">
+ <WorldPreview ref="view" :standard-clock="standardClock" :clock-mode="clockMode" :sync-busy="busy||!!conflict||clockMode==='loading'" :rail-signed-in="readySession" :rail-viewer-key="readySession?String(user.id):'guest'" :rail-cloud-save="saveRailFormation" :rail-cloud-list="listRailFormations">
   <template #account>
    <section class="sync-strip" aria-label="세이브 동기화">
     <div v-if="readySession" class="sync-row"><span class="sync-user">{{user.name}}</span><button :disabled="busy||!!conflict" @click="saveRemote()">서버 저장</button><button :disabled="busy||!!conflict" @click="saveRemote({logout:true})">로그아웃</button></div>

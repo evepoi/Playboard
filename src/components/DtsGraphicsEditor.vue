@@ -7,7 +7,7 @@ import DtsSprite from './DtsSprite.vue'
 import {lampReferenceFrame} from '../lib/rail-coupling.mjs'
 import {validSpriteCrop} from '../lib/dts-formation.mjs'
 import {parseSideSpriteSets,relatedGraphicScripts} from '../lib/dts-side-sprites.mjs'
-const props=defineProps({signedIn:Boolean,cloudSave:Function,cloudList:Function})
+const props=defineProps({signedIn:Boolean,viewerKey:String,cloudSave:Function,cloudList:Function})
 const categories=[{id:'locomotive',label:'기관차·일반열차'},{id:'metro',label:'도시철도'},{id:'wagon',label:'객차·화차'}]
 const entries=catalog.entries.map(entry=>{const parts=entry.path.split('/');return {...entry,category:parts[1],family:parts[2],name:parts.at(-1)}})
 const category=ref('locomotive'),family=ref('KTX'),query=ref(''),savedVersion=ref(0)
@@ -38,7 +38,7 @@ function listSaved(force=false){
  listInFlight=promise;return promise
 }
 async function saveSaved(payload){const receipt=await props.cloudSave(payload);clearListCache();savedVersion.value++;return receipt}
-watch(()=>props.signedIn,clearListCache)
+watch(()=>[props.signedIn,props.viewerKey],clearListCache)
 function onLoad(event){width.value=event.target.naturalWidth;height.value=event.target.naturalHeight;imageError.value=false}
 function selectSide(set){selectedSetId.value=set.id}
 function paletteData(set){
@@ -100,7 +100,7 @@ watch(selected,async entry=>{
   <div class="dts-tabs" role="group" aria-label="차량 분류">
    <button v-for="item in categories" :key="item.id" type="button" :aria-pressed="category===item.id" @click="chooseCategory(item.id)">{{item.label}} <small>{{entries.filter(e=>e.category===item.id).length}}</small></button>
   </div>
-  <RailFleetPreview :signed-in="props.signedIn" :cloud-list="listSaved" :saved-version="savedVersion" />
+  <RailFleetPreview :signed-in="props.signedIn" :viewer-key="props.viewerKey" :cloud-list="listSaved" :saved-version="savedVersion" />
   <div class="dts-workspace">
    <div class="dts-picker">
     <label>차량 계열<select v-model="family"><option value="">전체 계열</option><option v-for="item in families" :key="item" :value="item">{{item}}</option></select></label>

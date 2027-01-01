@@ -4,11 +4,13 @@ import {coupledVehicles,canCouple} from './rail-coupling.mjs'
 
 // Local, independent traffic queues. No server clock or saved train state is
 // mutated. Each direction reserves its main line until the train has cleared.
-export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math.random}){
- const lanes=['left','right'].map(direction=>({direction,stop:null,pass:null,lastId:null,nextAt:0,passesLeft:0,passAt:0,dwellUntil:0}))
+export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math.random,snapshot=null}){
+ const freshLanes=['left','right'].map(direction=>({direction,stop:null,pass:null,lastId:null,nextAt:0,passesLeft:0,passAt:0,dwellUntil:0}))
  const range=(min,max)=>min+(max-min)*random()
- let time=0,version=0,serial=0
- for(const lane of lanes)lane.nextAt=range(.6,5.2)
+ const restored=snapshot?.schema===1&&Array.isArray(snapshot.lanes)&&snapshot.lanes.length===2
+ const lanes=restored?JSON.parse(JSON.stringify(snapshot.lanes)):freshLanes
+ let time=restored?snapshot.time:0,version=restored?snapshot.version:0,serial=restored?snapshot.serial:0,draining=false
+ if(!restored)for(const lane of lanes)lane.nextAt=range(.6,5.2)
  const side=direction=>direction==='left'?'forward':'reverse'
  const choose=lane=>{
   const available=fleet.filter(f=>f[side(lane.direction)]?.length)
@@ -87,11 +89,11 @@ export function createRandomTraffic(fleet,{width,zoom,metersPerPixel,random=Math
      if(!lane.pass&&lane.passesLeft===0&&time>=lane.dwellUntil&&time>=lane.passAt)phase(stop,'departing')
     }
    }
-   if(!lane.stop&&!lane.pass&&time>=lane.nextAt){
+   if(!draining&&!lane.stop&&!lane.pass&&time>=lane.nextAt){
     // A through-only movement is just as valid as an arrival at a platform.
     spawn(lane,random()<.47?'stop':'pass')
    }
   }
  }
- return {step,get trains(){return lanes.flatMap(lane=>[lane.stop,lane.pass].filter(Boolean))},get version(){return version},get time(){return time}}
+ return {step,setFleet(next){fleet=next},setDraining(value){draining=!!value},setGeometry(next){if(lanes.some(l=>l.stop||l.pass))return false;width=next.width;zoom=next.zoom;metersPerPixel=next.metersPerPixel;return true},snapshot(){return JSON.parse(JSON.stringify({schema:1,time,version,serial,lanes}))},get trains(){return lanes.flatMap(lane=>[lane.stop,lane.pass].filter(Boolean))},get version(){return version},get time(){return time}}
 }
