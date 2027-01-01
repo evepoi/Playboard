@@ -86,17 +86,6 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
        <p>{{currentDialogue.text}}</p>
       </div>
      </section>
-     <section class="luna-npcs" aria-label="NPC 전신 프로필">
-      <h2>NPC</h2>
-      <div class="npc-grid">
-       <figure v-for="npc in lunaNpcs" :key="npc.id" class="npc-profile">
-        <button type="button" class="npc-image-button" :aria-label="npc.name+' 전신 이미지 확대'" @click="openNpcImage(npc)">
-         <img :src="npcImage(npc.image)" :alt="npc.name+' NPC 전신 이미지'" width="1086" height="1448" decoding="async" />
-        </button>
-        <figcaption>{{npc.name}}</figcaption>
-       </figure>
-      </div>
-     </section>
      <div v-if="!projectEntries.length" class="project-empty"><p>등록된 프로젝트가 없습니다.</p></div>
      <article v-for="project in projectEntries" :key="project.id" class="project-entry"><h2>{{project.title}}</h2><p v-if="project.description">{{project.description}}</p></article>
     </template>
@@ -153,15 +142,6 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .npc-dialogue-text strong{font-size:15px;font-weight:650;color:#f2e3c2}
 .npc-dialogue-text p{font:14px/1.6 system-ui,sans-serif;color:#e8edf5;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:600px){.luna-dialogue{gap:12px;padding:10px}.npc-dialogue-profile{flex-basis:108px;width:108px}.npc-dialogue-text{gap:6px}.npc-dialogue-text p{font-size:13px}}
-.luna-npcs{display:grid;gap:10px;min-width:0}
-.luna-npcs h2{font:650 16px/1.4 system-ui,sans-serif;margin:0;color:#e8edf5}
-.npc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),220px));gap:12px;align-items:start}
-.npc-profile{margin:0;min-width:0;border:1px solid #344154;border-radius:9px;overflow:hidden;background:#172131}
-.npc-image-button{display:block;width:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;cursor:zoom-in}
-.npc-image-button:active{transform:none}
-.npc-image-button:focus-visible{outline:2px solid #d8b97e;outline-offset:-3px}
-.npc-image-button img{display:block;width:100%;height:auto;aspect-ratio:3/4;object-fit:contain}
-.npc-profile figcaption{padding:9px 12px;color:#e8edf5;font-size:14px;font-weight:650}
 .npc-lightbox{padding:0;border:1px solid #526177;border-radius:12px;background:#172131;color:#e8edf5;max-width:96vw;max-height:94dvh;width:max-content;overflow:auto;box-shadow:0 16px 60px #0009}
 .npc-lightbox::backdrop{background:rgba(6,10,18,.82)}
 .npc-lightbox-inner{display:grid;justify-items:center}
