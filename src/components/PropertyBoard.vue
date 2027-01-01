@@ -1,12 +1,12 @@
 <script setup>
 import {computed,ref,onMounted,onUnmounted,watch} from 'vue'
 import {SKILLS,skillRank,personalLevel,skillPoints,ownedLimit,canBuyType,repairPrice,growthExperience,xpProgress,XP_PER_LEVEL} from '../../worker/src/property-skills.mjs'
-import {jobCycle,jobSlots,activeJobs,jobQuote,visibleJobs} from '../../worker/src/property-jobs.mjs'
-import {freshEstate,visibleListings,purchaseCost,sellAmount,rentPerPeriod,marketCycle,RENT_MS,MAX_PROPERTIES,saleWindow,saleNet,validSalePrice,gradeFor,upgradeQuote} from '../../worker/src/property-market.mjs'
+import {jobCycle,jobSlots,activeJobs,jobQuote,visibleJobs,starterJobs} from '../../worker/src/property-jobs.mjs'
+import {freshEstate,visibleListings,purchaseCost,sellAmount,rentPerPeriod,marketCycle,propertyMarket,RENT_MS,MAX_PROPERTIES,saleWindow,saleNet,validSalePrice,gradeFor,upgradeQuote} from '../../worker/src/property-market.mjs'
 const props=defineProps({state:Object,now:Number,readOnly:Boolean,accountMode:Boolean,message:String})
 const emit=defineEmits(['action'])
 const estate=computed(()=>props.state??freshEstate())
-const market=ref(null),loading=ref(false),error=ref(false)
+const market=ref(propertyMarket(props.now)),error=ref(false)
 const listings=computed(()=>visibleListings(estate.value,market.value,props.now))
 const playerLevel=computed(()=>personalLevel(estate.value)),points=computed(()=>skillPoints(estate.value)),capacity=computed(()=>ownedLimit(estate.value))
 const growthNotice=ref('');let noticeTimer
@@ -14,7 +14,7 @@ watch(()=>[props.state,growthExperience(estate.value)],([state,xp],[previous,old
 const appraisalUnlocked=computed(()=>skillRank(estate.value,'appraisal')>0)
 const tradableOnly=ref(true)
 const tabKey='playboard.property.tab';let restoredTab=null;try{const saved=sessionStorage.getItem(tabKey);if(['owned','market','skills','jobs'].includes(saved))restoredTab=saved}catch{}
-const tab=ref(restoredTab??'owned'),panel=ref(null),jobBoard=ref(null),jobLoading=ref(false),jobError=ref(false)
+const tab=ref(restoredTab??'owned'),panel=ref(null),jobBoard=ref(starterJobs(props.now)),jobError=ref(false)
 const ongoing=computed(()=>activeJobs(estate.value)),jobOffers=computed(()=>visibleJobs(estate.value,jobBoard.value,props.now))
 function setTab(value){tab.value=value;try{sessionStorage.setItem(tabKey,value)}catch{}if(panel.value)panel.value.scrollTop=0;if(value==='market')loadMarket();if(value==='jobs')loadJobs()}
 let selectedInitial=!!restoredTab
@@ -26,29 +26,8 @@ const grades=['일반','개선','고급','프리미엄']
 const ownListing=p=>estate.value.owned.some(x=>x.sale?.id===p.id)
 const saleLabel=p=>{const window=saleWindow(p,p.sale.price);if(!window)return '높은 희망가 · 유저 매수 대기';const [a,b]=window;return b>=1440?a/1440+'~'+b/1440+'일':b<=120?a+'~'+b+'분':a/60+'~'+b/60+'시간'}
 const countdown=ms=>{const s=Math.max(0,Math.ceil(ms/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+'일 ':'')+(h?h+'시간 ':'')+(m?m+'분 ':'')+(s%60)+'초'}
-async function loadMarket(){
- if(loading.value||tab.value!=='market')return
- loading.value=true
- try{
-  const r=await fetch('https://playboard-api.evepoi.workers.dev/api/properties',{cache:'no-store'})
-  if(!r.ok)throw Error('market')
-  const data=await r.json()
-  if(!Number.isInteger(data.cycle)||!Array.isArray(data.listings)||!Number.isFinite(data.nextAt))throw Error('format')
-  if(!market.value||market.value.cycle!==data.cycle||JSON.stringify(market.value.listings)!==JSON.stringify(data.listings))market.value=data;error.value=false
- }catch{error.value=true}
- finally{loading.value=false}
-}
-async function loadJobs(){
- if(tab.value!=='jobs'||jobLoading.value)return
- jobLoading.value=true
- try{
-  const response=await fetch('https://playboard-api.evepoi.workers.dev/api/property/jobs',{cache:'no-store'})
-  if(!response.ok)throw Error('jobs')
-  const data=await response.json();if(!Array.isArray(data.jobs)||!Number.isInteger(data.cycle))throw Error('jobs')
-  if(!jobBoard.value||jobBoard.value.cycle!==data.cycle||JSON.stringify(jobBoard.value.jobs)!==JSON.stringify(data.jobs))jobBoard.value=data;jobError.value=false
- }catch{jobError.value=true}
- finally{jobLoading.value=false}
-}
+function loadMarket(){if(market.value.cycle!==marketCycle(props.now))market.value=propertyMarket(props.now)}
+function loadJobs(){if(jobBoard.value.cycle!==jobCycle(props.now))jobBoard.value=starterJobs(props.now)}
 function act(action,p){
  if(props.readOnly)return
  if(action==='buy'&&!confirm(p.region+' '+p.type+' 매입\n총 비용 '+money(purchaseCost(p))+'\n매입할까요?'))return
@@ -78,7 +57,7 @@ watch(()=>jobCycle(props.now),loadJobs)
  <nav class="estate-tabs" aria-label="부동산 메뉴">
   <button :class="{chosen:tab==='jobs'}" :aria-pressed="tab==='jobs'" @click="setTab('jobs')">외주 업무</button>
   <button :class="{chosen:tab==='owned'}" :aria-pressed="tab==='owned'" @click="setTab('owned')">보유 부동산 · {{estate.owned.length}}</button>
-  <button :class="{chosen:tab==='market'}" :aria-pressed="tab==='market'" @click="setTab('market')">서버 매물</button>
+  <button :class="{chosen:tab==='market'}" :aria-pressed="tab==='market'" @click="setTab('market')">매물</button>
   <button :class="{chosen:tab==='skills'}" :aria-pressed="tab==='skills'" @click="setTab('skills')">성장 · {{points}}P</button>
  </nav>
  <div v-if="message" class="estate-message" role="status">{{message}}</div>
@@ -108,7 +87,7 @@ watch(()=>jobCycle(props.now),loadJobs)
  </template><template v-else-if="tab==='market'">
  <div class="estate-title"><strong>서버 매물</strong><span v-if="market">신규 공급 {{countdown(market.nextAt-now)}}</span></div>
  <div class="estate-controls"><button :class="{chosen:sort==='price'}" @click="sort='price'">낮은 가격</button><button v-if="appraisalUnlocked" :class="{chosen:sort==='value'}" @click="sort='value'">예상 차익</button><button :class="{chosen:tradableOnly}" @click="tradableOnly=!tradableOnly">{{tradableOnly?'거래 가능':'전체 매물'}}</button><button @click="loadMarket">새로고침</button></div>
- <p v-if="error&&!market" class="estate-empty">서버 매물 연결 재시도 중 · 보유 부동산은 계속 진행돼요.</p>
+ <p v-if="error&&!market" class="estate-empty">서버 매물 확인 중</p>
  <p v-else-if="!sorted.length" class="estate-empty">{{!market?'서버 매물 불러오는 중':'현재 남은 매물 없음'}}</p>
  <article v-for="p in sorted" :key="p.id" class="estate-card">
   <div class="estate-row"><strong>{{p.region}} · {{p.type}}</strong><span>{{p.area}}㎡ · {{conditions[p.condition]}} · {{grades[gradeFor(p)]}}<span v-if="p.source==='player'"> · 유저 매물</span></span></div>
@@ -122,8 +101,8 @@ watch(()=>jobCycle(props.now),loadJobs)
   <div class="estate-title"><strong>{{estate.independent?'부동산 외주':'부동산 실무 보조'}}</strong><span>작업 {{ongoing.length}} / {{jobSlots(estate)}}</span></div>
   <div class="estate-row"><span>성장 Lv.{{playerLevel}}</span><span>경험치 {{xpProgress(estate)}} / {{XP_PER_LEVEL}}</span></div>
   <article v-for="j in ongoing" :key="j.id" class="estate-card"><div class="estate-row"><strong>{{j.name}}</strong><span>{{money(j.pay)}}</span></div><div class="estate-job">{{countdown(j.end-now)}} 남음</div><div class="estate-progress"><i :style="{width:Math.max(0,Math.min(100,(now-j.start)/(j.end-j.start)*100))+'%'}"></i></div></article>
-  <div class="estate-title"><strong>서버 외주 업무</strong><span v-if="jobBoard">신규 업무 {{countdown(jobBoard.nextAt-now)}}</span></div>
-  <p v-if="jobError&&!jobBoard" class="estate-empty">업무 서버 연결 재시도 중</p><p v-else-if="!jobOffers.length" class="estate-empty">{{!jobBoard?'업무 불러오는 중':'새로운 업무를 기다리는 중'}}</p>
+  <div class="estate-title"><strong>외주 업무</strong><span v-if="jobBoard">신규 업무 {{countdown(jobBoard.nextAt-now)}}</span></div>
+  <p v-if="jobError&&!jobBoard" class="estate-empty">업무 목록 확인 중</p><p v-else-if="!jobOffers.length" class="estate-empty">{{!jobBoard?'업무 불러오는 중':'새로운 업무를 기다리는 중'}}</p>
   <article v-for="j in jobOffers" :key="j.id" class="estate-card"><div class="estate-row"><strong>{{j.name}}</strong><span>{{countdown(jobQuote(estate,j).minutes*60000)}}</span></div><div class="estate-job">{{j.description}}</div><div class="estate-actions"><strong class="positive">{{money(jobQuote(estate,j).pay)}}</strong><button :disabled="readOnly||ongoing.length>=jobSlots(estate)" @click="emit('action','job',j.id)">수락</button></div></article>
   <p class="estate-empty">접속하지 않아도 진행 · 완료 시 보수 및 경험 획득</p>
  </template><template v-else>
