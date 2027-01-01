@@ -4,6 +4,18 @@ import projectEntries from '../data/project-entries.json'
 import {readBoardSave,writeBoardSave,exportBoardSave,isPristineBoardSave} from '../lib/board-save.mjs'
 const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
 const now=ref(props.standardClock()),world=ref(null)
+const menus=[
+ {id:'rail',label:'철도',icon:'M6 19l-2 2m14-2 2 2M7 3h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-3 9h16M8 15h.01M16 15h.01'},
+ {id:'air',label:'항공',icon:'M12 2v20M12 7 3 13v3l9-3 9 3v-3l-9-6ZM12 18l-4 3m4-3 4 3'},
+ {id:'ship',label:'선박',icon:'M4 13V8h16v5M8 8V4h8v4M3 17l-1-3 10-4 10 4-1 3M2 19c2 0 2 2 5 2s3-2 5-2 2 2 5 2 3-2 5-2'},
+ {id:'luna',label:'루나 프로젝트',icon:'M6 5h3m6 0h3a2 2 0 0 1 2 2v13H4V7a2 2 0 0 1 2-2Zm3-2h6v4H9ZM8 11h8m-8 4h8'}
+]
+const MENU_KEY='playboard.menu.v1'
+function savedMenu(){try{const id=sessionStorage.getItem(MENU_KEY);return menus.some(m=>m.id===id)?id:'rail'}catch{return 'rail'}}
+const activeMenu=ref(savedMenu())
+const activeLabel=computed(()=>menus.find(m=>m.id===activeMenu.value)?.label||'철도')
+function selectMenu(id){activeMenu.value=id;try{sessionStorage.setItem(MENU_KEY,id)}catch{}}
+
 function exportSave(){return exportBoardSave(world.value,props.standardClock())}
 function importSave(save){
  if(!save||typeof save!=='object'||Array.isArray(save))return
@@ -30,9 +42,18 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
   <slot name="account"/>
   <main data-pb-scroll>
    <section class="project-home" aria-label="프로젝트 보드">
-    <div class="project-heading"><h1>프로젝트</h1></div>
-    <div v-if="!projectEntries.length" class="project-empty"><p>등록된 프로젝트가 없습니다.</p></div>
-    <article v-for="project in projectEntries" :key="project.id" class="project-entry"><h2>{{project.title}}</h2><p v-if="project.description">{{project.description}}</p></article>
+    <nav class="content-menu" aria-label="콘텐츠 메뉴">
+     <button v-for="menu in menus" :key="menu.id" type="button" :aria-pressed="activeMenu===menu.id" @click="selectMenu(menu.id)">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="menu.icon"/></svg>
+      <span>{{menu.label}}</span>
+     </button>
+    </nav>
+    <div class="project-heading"><h1>{{activeLabel}}</h1></div>
+    <template v-if="activeMenu==='luna'">
+     <div v-if="!projectEntries.length" class="project-empty"><p>등록된 프로젝트가 없습니다.</p></div>
+     <article v-for="project in projectEntries" :key="project.id" class="project-entry"><h2>{{project.title}}</h2><p v-if="project.description">{{project.description}}</p></article>
+    </template>
+    <div v-else class="project-empty"><p>준비 중</p></div>
    </section>
   </main>
  </div>
@@ -57,6 +78,12 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .board main{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-start!important;padding:16px 14px;gap:12px;overflow:auto!important}
 
 .project-home{width:100%;max-width:760px;margin:0 auto;display:grid;gap:14px}
+.content-menu{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;width:100%}
+.content-menu button{appearance:none;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;min-width:0;min-height:70px;padding:10px 3px;border:1px solid #344154;border-radius:9px;background:#192332;color:#aab8ca;font:600 12px/1.25 system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.content-menu button svg{width:23px;height:23px;flex:none}
+.content-menu button[aria-pressed="true"]{background:#253347;color:#f2e3c2;border-color:#b49a6b;box-shadow:inset 0 -2px #d8b97e}
+.content-menu button:focus-visible{outline:2px solid #d8b97e;outline-offset:2px}
+@media(max-width:360px){.content-menu{gap:5px}.content-menu button{font-size:10px;min-height:64px;gap:6px}.content-menu button svg{width:21px;height:21px}}
 .project-heading{display:flex;align-items:center;justify-content:space-between;padding:8px 0 10px;border-bottom:1px solid #344154}
 .project-heading h1{font:650 18px/1.4 system-ui,sans-serif;margin:0;color:#e8edf5}
 .project-empty{padding:34px 0;text-align:center;color:#8fa0b6;font-size:13px}
