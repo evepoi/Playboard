@@ -93,7 +93,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <summary><strong>민영 사진첩</strong><span>{{minyoungPhotos.length}}장</span></summary>
       <p v-if="!minyoungPhotos.length" class="album-empty">아직 등록된 사진이 없습니다.</p>
       <div v-else class="album-grid">
-       <button v-for="photo in minyoungPhotos" :key="photo.id" type="button" class="album-photo" :aria-label="photo.title+' 이미지 확대'" @click="openNpcImage({name:photo.title,image:photo.image,scene:true})">
+       <button v-for="photo in minyoungPhotos" :key="photo.id" type="button" class="album-photo" :class="{'album-photo-full':photo.kind==='profile'}" :aria-label="photo.title+' 이미지 확대'" @click="openNpcImage({name:photo.title,image:photo.image,scene:true})">
         <img :src="npcImage(photo.image)" :alt="photo.title+' 가상 장면'" loading="lazy" decoding="async" />
         <span>{{photo.title}}</span><small>{{dateFormat.format(Date.parse(photo.capturedAt)).replaceAll('-','.')}} {{timeFormat.format(Date.parse(photo.capturedAt))}}</small>
        </button>
@@ -201,6 +201,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .album-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
 .album-photo{display:grid;gap:4px;text-align:left;padding:6px;min-width:0;background:#202c3d;border:1px solid #344154;border-radius:8px;color:#e8edf5;cursor:zoom-in}
 .album-photo img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;display:block;border-radius:5px}
+.album-photo-full img{object-fit:contain;background:#c8c8c8}
 .album-photo span{font-size:12px;font-weight:650;overflow-wrap:anywhere}.album-photo small{font-size:10px;color:#aab8ca}
 @media(min-width:1024px) and (hover:hover) and (pointer:fine){.album-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>

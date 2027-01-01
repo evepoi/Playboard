@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "id": "park-min-young-fullbody-profile",
+    "npcId": "park-min-young",
+    "projectId": null,
+    "kind": "profile",
+    "title": "민영 전신 프로필",
+    "image": "npc/park-min-young-hline.webp",
+    "capturedAt": "2027-01-01T23:33:00+09:00",
+    "fictional": true
+  }
+]
