@@ -29,13 +29,23 @@ jobs:
       - run: node --test src/*.test.mjs
       - run: npx --yes wrangler@4 d1 migrations apply playboard-db --remote
       - run: npx --yes wrangler@4 deploy
+      - name: Configure private rail publisher owner
+        env:
+          PLAYBOARD_OWNER_EMAIL: ${{ secrets.PLAYBOARD_OWNER_EMAIL }}
+        run: |
+          if [ -n "$PLAYBOARD_OWNER_EMAIL" ]; then
+            printf '%s' "$PLAYBOARD_OWNER_EMAIL" | npx --yes wrangler@4 secret put PLAYBOARD_OWNER_EMAIL
+          else
+            echo '::warning::Rail owner secret not configured; public publishing remains restricted.'
+          fi
       - name: Verify deployed API
         run: |
-          curl --fail --silent --show-error --retry 5 --retry-all-errors https://playboard-api.evepoi.workers.dev/api/health | jq -e '.service == "playboard-api" and .database == "ok" and .version == "0.1.0" and .authVersion == 1 and .saveVersion == 1 and .timeModel == "server-standard-v1"'
+          curl --fail --silent --show-error --retry 5 --retry-all-errors https://playboard-api.evepoi.workers.dev/api/health | jq -e '.service == "playboard-api" and .database == "ok" and .version == "0.1.0" and .authVersion == 1 and .saveVersion == 1 and .timeModel == "server-standard-v1" and .railStaging == 1 and .railOwnerConfigured == true'
           curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/time | jq -e '.serverTime | type == "number"'
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' https://playboard-api.evepoi.workers.dev/api/auth/me)" = 401
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"credential":"invalid"}' https://playboard-api.evepoi.workers.dev/api/auth/google)" = 401
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' https://playboard-api.evepoi.workers.dev/api/save)" = 401
+          test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' https://playboard-api.evepoi.workers.dev/api/rail/formations)" = 401
           test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{}' https://playboard-api.evepoi.workers.dev/api/save)" = 401
           for attempt in $(seq 1 12); do
             if curl --fail --silent --show-error https://playboard-api.evepoi.workers.dev/api/properties | jq -e '(.serverTime|type == "number") and (.cycle|type == "number") and (.nextAt > .serverTime) and (.listings|length >= 3) and all(.listings[]; .asking > 0 and .appraisal > 0 and .npcAt > 0)' >/dev/null; then

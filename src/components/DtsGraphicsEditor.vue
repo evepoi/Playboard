@@ -5,6 +5,7 @@ import DtsFormationForm from './DtsFormationForm.vue'
 import DtsSprite from './DtsSprite.vue'
 import {validSpriteCrop} from '../lib/dts-formation.mjs'
 import {parseSideSpriteSets,relatedGraphicScripts} from '../lib/dts-side-sprites.mjs'
+const props=defineProps({signedIn:Boolean,cloudSave:Function,cloudList:Function})
 const categories=[{id:'locomotive',label:'기관차·일반열차'},{id:'metro',label:'도시철도'},{id:'wagon',label:'객차·화차'}]
 const entries=catalog.entries.map(entry=>{const parts=entry.path.split('/');return {...entry,category:parts[1],family:parts[2],name:parts.at(-1)}})
 const category=ref('locomotive'),family=ref('KTX'),query=ref('')
@@ -113,7 +114,7 @@ watch(selected,async entry=>{
      <p class="dts-note">차량 이미지를 아래 편성 영역에 드래그하면 한 량씩 연결됩니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
-    <DtsFormationForm ref="formationForm" :chroma-key="chromaKey" :crop="crop" :direction="activeDirection" :sprite-set="activeSet?.id" :directions="activeSet?.directions" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />
+    <DtsFormationForm ref="formationForm" :signed-in="props.signedIn" :cloud-save="props.cloudSave" :cloud-list="props.cloudList" :chroma-key="chromaKey" :crop="crop" :direction="activeDirection" :sprite-set="activeSet?.id" :directions="activeSet?.directions" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />
    </div>
   </div>
   <Teleport to="body"><div v-if="dragGhost" class="dts-drag-ghost" :style="{left:dragGhost.x+8+'px',top:dragGhost.y+8+'px'}"><DtsSprite :source-url="dragGhost.sourceUrl" :crop="dragGhost.crop" :source-width="dragGhost.sourceWidth" :source-height="dragGhost.sourceHeight" :zoom="2" :chroma-key="dragGhost.chromaKey" /></div></Teleport>

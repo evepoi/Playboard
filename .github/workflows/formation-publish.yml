@@ -1,0 +1,77 @@
+name: Publish staged rail formations
+on:
+  schedule:
+    - cron: '0 15 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview pending count without writing to repository or cloud'
+        type: boolean
+        default: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: playboard-rail-formation-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read only saves made before Korean midnight
+        working-directory: worker
+        run: |
+          CUTOFF=$(node -e 'const DAY=86400000,KST=32400000; console.log(Math.floor((Date.now()+KST)/DAY)*DAY-KST)')
+          npx --yes wrangler@4 d1 execute playboard-db --remote --json --command "SELECT save_id,formation_id,payload,saved_at FROM rail_formation_staging WHERE published_at IS NULL AND saved_at < $CUTOFF ORDER BY saved_at,save_id" > "$RUNNER_TEMP/formation-staging.json"
+      - name: Validate and merge staged public formation data
+        id: merge
+        run: node scripts/publish-rail-formations.mjs "$RUNNER_TEMP/formation-staging.json" src/data/rail-formations.json "$RUNNER_TEMP/formation-ack.sql"
+      - name: Verify merged data
+        if: steps.merge.outputs.pending != '0'
+        run: node --test tests/dts-rail-publish.test.js
+      - name: Commit staged formations once
+        id: publish
+        if: steps.merge.outputs.pending != '0' && (github.event_name == 'schedule' || inputs.dry_run == false)
+        run: |
+          git config user.name "Playboard"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ "${{ steps.merge.outputs.changed }}" = "true" ]; then
+            git add src/data/rail-formations.json
+            git commit -m "Publish staged rail formations ($(TZ=Asia/Seoul date +%F))"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          else
+            git pull --ff-only origin main
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Deploy published formation data
+        if: steps.publish.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHED_SHA: ${{ steps.publish.outputs.sha }}
+        run: |
+          gh workflow run pages.yml --ref main
+          RUN_ID=""
+          for i in $(seq 1 30); do
+            RUN_ID=$(gh run list --workflow pages.yml --commit "$PUBLISHED_SHA" --event workflow_dispatch --limit 5 --json databaseId --jq '.[0].databaseId // empty')
+            if [ -n "$RUN_ID" ]; then break; fi
+            sleep 5
+          done
+          test -n "$RUN_ID"
+          gh run watch "$RUN_ID" --exit-status --interval 10
+      - name: Mark only the committed saves as published
+        if: steps.publish.outcome == 'success'
+        working-directory: worker
+        run: npx --yes wrangler@4 d1 execute playboard-db --remote --command "$(cat "$RUNNER_TEMP/formation-ack.sql")"

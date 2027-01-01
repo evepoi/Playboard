@@ -2,6 +2,7 @@ import {TIME_MODEL,CUTOVER} from './time-model.mjs';
 import {propertyOnlySave} from './property-only-save.mjs';
 import {sharedMarket,accountState,propertyAction} from './property-account.mjs';
 import {starterJobs} from './property-jobs.mjs';
+import {normalizeRailFormation,normalizedOwnerEmail,isVerifiedRailOwner} from './rail-formation-stage.mjs';
 const CLIENT_ID = "180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com";
 const ORIGIN = "https://evepoi.github.io";
 const decode = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")), c=>c.charCodeAt(0));
@@ -23,7 +24,7 @@ async function verify(token) {
   if(!jwk) throw Error("invalid");
   const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
   if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,decode(c),new TextEncoder().encode(a+"."+b))) throw Error("invalid");
-  return {id:p.sub,name:typeof p.name==="string"?p.name.slice(0,200):"Player"};
+  return {id:p.sub,name:typeof p.name==="string"?p.name.slice(0,200):"Player",email:p.email,emailVerified:p.email_verified};
 }
 export default {
  async fetch(request,env){
@@ -40,7 +41,8 @@ export default {
       await env.DB.prepare("SELECT id FROM playboard_users LIMIT 1").first();
       await env.DB.prepare("SELECT token_hash FROM playboard_sessions LIMIT 1").first();
       await env.DB.prepare("SELECT user_id FROM playboard_saves LIMIT 1").first();
-      return json({service:"playboard-api",saveVersion:1,version:"0.1.0",authVersion:1,timeModel:TIME_MODEL,database:"ok",serverTime:Date.now()});
+      await env.DB.prepare("SELECT save_id FROM rail_formation_staging LIMIT 1").first();
+      return json({service:"playboard-api",saveVersion:1,version:"0.1.0",authVersion:1,timeModel:TIME_MODEL,database:"ok",railStaging:1,railOwnerConfigured:!!normalizedOwnerEmail(env.PLAYBOARD_OWNER_EMAIL),serverTime:Date.now()});
     }catch{return json({service:"playboard-api",database:"unavailable"},503);}
   }
   try{
@@ -86,17 +88,42 @@ export default {
       if(result.meta.changes!==1)return json({error:"save_conflict"},409);
       return json({revision:body.revision+1,updatedAt:now});
     }
+
+    if(path==="/api/rail/formations"&&(method==="GET"||method==="POST")){
+      const token=request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9-]{72})$/)?.[1];
+      if(!token)return json({error:"unauthorized"},401);
+      const session=await env.DB.prepare("SELECT user_id,rail_owner_hash FROM playboard_sessions WHERE token_hash=? AND expires_at>?").bind(await hash(token),Date.now()).first();
+      if(!session)return json({error:"unauthorized"},401);
+      const owner=normalizedOwnerEmail(env.PLAYBOARD_OWNER_EMAIL);
+      if(!owner)return json({error:"publisher_not_configured"},503);
+      if(session.rail_owner_hash!==await hash("rail-owner:"+owner))return json({error:"publish_owner_required"},403);
+      if(method==="GET"){
+        const result=await env.DB.prepare("SELECT save_id,formation_id,payload,saved_at,published_at FROM (SELECT *,ROW_NUMBER() OVER(PARTITION BY formation_id ORDER BY saved_at DESC,save_id DESC) AS ordering FROM rail_formation_staging WHERE user_id=?) WHERE ordering=1 ORDER BY saved_at DESC LIMIT 100").bind(session.user_id).all();
+        return json({formations:result.results.map(row=>({saveId:row.save_id,formationId:row.formation_id,formation:JSON.parse(row.payload),savedAt:row.saved_at,publishedAt:row.published_at}))});
+      }
+      if(Number(request.headers.get("Content-Length"))>262144)return json({error:"too_large"},413);
+      const raw=await request.text();if(new TextEncoder().encode(raw).length>262144)return json({error:"too_large"},413);
+      let input;try{input=JSON.parse(raw)}catch{return json({error:"invalid_json"},400)}
+      const formation=normalizeRailFormation(input);if(!formation)return json({error:"invalid_formation"},400);
+      const formationId=await hash("rail-formation:"+session.user_id+":"+formation.name.normalize("NFKC").toLowerCase()),payload=JSON.stringify(formation);
+      const last=await env.DB.prepare("SELECT save_id,payload,saved_at,published_at FROM rail_formation_staging WHERE formation_id=? AND user_id=? ORDER BY saved_at DESC,save_id DESC LIMIT 1").bind(formationId,session.user_id).first();
+      if(last?.payload===payload)return json({formationId,saveId:last.save_id,savedAt:last.saved_at,publishedAt:last.published_at,unchanged:true});
+      const saveId=crypto.randomUUID(),now=Date.now();
+      await env.DB.prepare("INSERT INTO rail_formation_staging(save_id,formation_id,user_id,payload,saved_at) VALUES(?,?,?,?,?)").bind(saveId,formationId,session.user_id,payload,now).run();
+      return json({formationId,saveId,savedAt:now,publishedAt:null},201);
+    }
     if(method==="POST" && path==="/api/auth/google"){
       let user;
       try{user=await verify((await request.json()).credential);}catch{return json({error:"invalid_google_credential"},401);}
       const now=Date.now(), expiresAt=now+86400000;
       const token=crypto.randomUUID()+crypto.randomUUID();
+      const railOwnerHash=isVerifiedRailOwner(user.email,user.emailVerified,env.PLAYBOARD_OWNER_EMAIL)?await hash("rail-owner:"+normalizedOwnerEmail(env.PLAYBOARD_OWNER_EMAIL)):null;
       await env.DB.batch([
         env.DB.prepare("INSERT INTO playboard_users(id,name,created_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name").bind(user.id,user.name,now),
         env.DB.prepare("DELETE FROM playboard_sessions WHERE expires_at<=?").bind(now),
-        env.DB.prepare("INSERT INTO playboard_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await hash(token),user.id,expiresAt)
+        env.DB.prepare("INSERT INTO playboard_sessions(token_hash,user_id,expires_at,rail_owner_hash) VALUES(?,?,?,?)").bind(await hash(token),user.id,expiresAt,railOwnerHash)
       ]);
-      return json({user,token,expiresAt});
+      return json({user:{id:user.id,name:user.name},token,expiresAt});
     }
     if((method==="GET" && path==="/api/auth/me") || (method==="POST" && path==="/api/auth/logout")){
       const token=request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9-]{72})$/)?.[1];

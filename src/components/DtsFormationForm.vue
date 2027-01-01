@@ -2,7 +2,7 @@
 import {computed,ref,watch} from 'vue'
 import DtsSprite from './DtsSprite.vue'
 import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
-const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String,direction:Number,spriteSet:String,directions:Object,chromaKey:{type:Boolean,default:true}})
+const props=defineProps({sourcePath:String,sourceUrl:String,width:Number,height:Number,crop:{type:Object,required:true},repository:String,revision:String,direction:Number,spriteSet:String,directions:Object,chromaKey:{type:Boolean,default:true},signedIn:Boolean,cloudSave:Function,cloudList:Function})
 
 const name=ref(''),vehicleName=ref(''),role=ref('lead'),count=ref(1),formations=ref({7:[],3:[]}),notice=ref('')
 const vehicles=computed({get:()=>formations.value[props.direction]||formations.value[7],set:value=>{formations.value[props.direction]=value}})
@@ -12,6 +12,7 @@ const roles=[{id:'lead',label:'선두차'},{id:'middle',label:'중간차'},{id:'
 const roleLabel=id=>roles.find(r=>r.id===id)?.label||id
 let uid=0
 const movingId=ref(null),dropAt=ref(null),formRoot=ref(null)
+const cloudBusy=ref(false),cloudNotice=ref(''),cloudRows=ref([]),cloudOpen=ref(false)
 let rowPointer=null
 watch(()=>[props.sourcePath,props.spriteSet],([path,set])=>{vehicleName.value=set||path?.split('/').at(-1)?.replace(/\.png$/i,'')||''},{immediate:true})
 const valid=computed(()=>!!props.sourcePath&&validSpriteCrop(props.crop,props.width,props.height)&&Number.isInteger(count.value)&&count.value>0&&count.value<=100&&vehicleName.value.trim().length>0)
@@ -64,6 +65,50 @@ function endRowDrag(event){
 function cancelRowDrag(){rowPointer=null;movingId.value=null;clearDrop()}
 function move(index,direction){const target=index+direction;if(target<0||target>=vehicles.value.length)return;const rows=vehicles.value;[rows[index],rows[target]]=[rows[target],rows[index]]}
 function remove(index){vehicles.value.splice(index,1)}
+const dateLabel=value=>new Date(value).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+async function saveCloud(){
+ if(!canExport.value||!props.signedIn||!props.cloudSave||cloudBusy.value)return
+ cloudBusy.value=true;cloudNotice.value=''
+ try{
+  const receipt=await props.cloudSave(JSON.parse(json.value))
+  cloudNotice.value=receipt.publishedAt?'동일한 편성이 이미 발행되어 있습니다.':'클라우드 임시 저장 완료 · 다음 한국시간 자정 발행 예정'
+  if(cloudOpen.value)await refreshCloudRows()
+ }catch(error){cloudNotice.value=error.message||'저장을 확인하지 못했습니다.'}
+ finally{cloudBusy.value=false}
+}
+async function refreshCloudRows(){
+ const data=await props.cloudList();cloudRows.value=Array.isArray(data.formations)?data.formations:[]
+}
+async function openCloud(){
+ if(!props.signedIn||!props.cloudList||cloudBusy.value)return
+ if(cloudOpen.value){cloudOpen.value=false;return}
+ cloudBusy.value=true;cloudNotice.value=''
+ try{await refreshCloudRows();cloudOpen.value=true}catch(error){cloudNotice.value=error.message||'목록을 불러오지 못했습니다.'}
+ finally{cloudBusy.value=false}
+}
+function sheetInfo(path){
+ const url='https://raw.githubusercontent.com/'+props.repository+'/'+props.revision+'/'+path.split('/').map(encodeURIComponent).join('/')
+ return new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve({url,width:image.naturalWidth,height:image.naturalHeight});image.onerror=()=>reject(Error('원본 그래픽을 불러오지 못했습니다.'));image.src=url})
+}
+async function restoreCloud(row){
+ if(cloudBusy.value)return
+ const stored=row?.formation
+ if(stored?.source?.repository!==props.repository||stored.source.revision!==props.revision){cloudNotice.value='원본 그래픽 리비전이 달라 지금은 불러올 수 없어요.';return}
+ if((formations.value[7].length||formations.value[3].length)&&!confirm('현재 편성 초안을 저장된 편성으로 바꿀까요?'))return
+ cloudBusy.value=true;cloudNotice.value=''
+ try{
+  const sources=new Map()
+  const read=async(side)=>Promise.all(side.vehicles.map(async row=>{
+   if(!sources.has(row.sourcePath))sources.set(row.sourcePath,sheetInfo(row.sourcePath))
+   const image=await sources.get(row.sourcePath)
+   if(!validSpriteCrop(row.crop,image.width,image.height))throw Error('원본 그래픽 좌표가 올바르지 않습니다.')
+   return {...row,id:++uid,sourceUrl:image.url,sourceWidth:image.width,sourceHeight:image.height}
+  }))
+  const [forward,reverse]=await Promise.all([read(stored.formations.forward),read(stored.formations.reverse)])
+  formations.value={7:forward,3:reverse};name.value=stored.name;cloudNotice.value='클라우드 편성을 불러왔습니다.'
+ }catch(error){cloudNotice.value=error.message||'편성을 불러오지 못했습니다.'}
+ finally{cloudBusy.value=false}
+}
 async function copyJson(){try{await navigator.clipboard.writeText(json.value);notice.value='편성 JSON을 복사했습니다.'}catch{notice.value='아래 JSON을 직접 선택해서 복사해 주세요.'}}
 function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(name.value.trim()||'formation').replace(/[^\p{L}\p{N}_-]+/gu,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 </script>
@@ -98,6 +143,11 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
     <div><button type="button" :disabled="index===0" aria-label="위로 이동" @click="move(index,-1)">↑</button><button type="button" :disabled="index===vehicles.length-1" aria-label="아래로 이동" @click="move(index,1)">↓</button><button type="button" @click="remove(index)">삭제</button></div>
    </div>
   </div>
+  <div class="cloud-actions"><button type="button" class="cloud-save" :disabled="!canExport||!signedIn||cloudBusy" @click="saveCloud">{{cloudBusy?'처리 중…':'클라우드 임시 저장'}}</button><button type="button" :disabled="!signedIn||cloudBusy" @click="openCloud">{{cloudOpen?'저장 목록 접기':'클라우드 저장 목록'}}</button></div>
+  <p class="selection-note" v-if="!signedIn">구글 로그인 후 클라우드 임시 저장을 이용할 수 있어요.</p>
+  <p class="selection-note">저장한 편성은 매일 한국시간 자정에 공개 GitHub 자료로 발행됩니다.</p>
+  <p v-if="cloudNotice" role="status" class="selection-note">{{cloudNotice}}</p>
+  <div v-if="cloudOpen" class="cloud-list"><p v-if="!cloudRows.length" class="selection-note">저장된 편성이 없습니다.</p><div v-for="row in cloudRows" :key="row.formationId" class="cloud-row"><div><strong>{{row.formation.name}}</strong><small>{{dateLabel(row.savedAt)}} · {{row.publishedAt?'발행 완료':'자정 발행 예정'}}</small></div><button type="button" :disabled="cloudBusy" @click="restoreCloud(row)">불러오기</button></div></div>
   <div class="export-buttons"><button type="button" :disabled="!canExport" @click="copyJson">양방향 JSON 복사</button><button type="button" :disabled="!canExport" @click="downloadJson">양방향 JSON 저장</button></div>
   <p v-if="!canExport" class="selection-note">순방향과 역방향 편성을 각각 만들면 저장할 수 있습니다.</p>
   <details v-if="formations[7].length||formations[3].length"><summary>편성 데이터 보기</summary><textarea readonly :value="json" aria-label="편성 JSON"></textarea></details>
@@ -135,4 +185,5 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
 .track-end{align-self:stretch;min-width:64px;display:grid;place-content:center;flex:none;margin-left:6px;border:1px dashed #39485c;border-radius:6px;color:#d8b97e;font-size:16px;text-align:center}
 .track-end span{font-size:10px;color:#b9c7d8}
 .formation-row,.track-group{cursor:grab;touch-action:none;user-select:none}
+.cloud-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.formation-form .cloud-save{background:#304056;color:#f2e3c2;border-color:#c5a56b}.cloud-list{display:grid;gap:6px}.cloud-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid #344154;border-radius:6px}.cloud-row>div{display:grid;gap:3px;min-width:0}.cloud-row strong{overflow-wrap:anywhere}.cloud-row small{font-size:11px;color:#aab8ca}
 </style>

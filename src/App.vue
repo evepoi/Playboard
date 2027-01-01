@@ -32,6 +32,24 @@ async function request(path,options={}){
  if(!res.ok)throw Object.assign(Error('HTTP '+res.status),{status:res.status})
  return res.json()
 }
+async function railCloudRequest(method,formation){
+ if(!readySession.value)throw Error('구글 로그인 후 사용할 수 있어요.')
+ const done=beginProtectedRequest()
+ try{
+  const res=await fetch(API+'/api/rail/formations',{method,cache:'no-store',headers:{Authorization:'Bearer '+token,...(method==='POST'?{'Content-Type':'application/json'}:{})},...(method==='POST'?{body:JSON.stringify(formation)}:{})})
+  const data=await res.json()
+  if(!res.ok){
+   if(res.status===401)throw Error('로그인 세션이 만료됐어요. 다시 로그인해 주세요.')
+   if(data.error==='publish_owner_required')throw Error('발행 권한이 확인되지 않았어요. 지정 구글 계정으로 로그아웃 후 다시 로그인해 주세요.')
+   if(data.error==='publisher_not_configured')throw Error('발행 계정 연결이 아직 준비되지 않았어요.')
+   if(data.error==='invalid_formation')throw Error('순·역방향 편성 데이터가 올바르지 않아요.')
+   throw Error('클라우드 저장을 확인하지 못했어요.')
+  }
+  return data
+ }finally{done()}
+}
+const saveRailFormation=formation=>railCloudRequest('POST',formation)
+const listRailFormations=()=>railCloudRequest('GET')
 function remember(revision,digest){
  const data={revision,digest}
  writeJson(localStorage,metaKey(user.value.id),data);localStorage.setItem(OWNER,user.value.id);base.value=data
@@ -128,7 +146,7 @@ onUnmounted(()=>{
 })
 </script>
 <template>
- <WorldPreview ref="view" :standard-clock="standardClock" :clock-mode="clockMode" :sync-busy="busy||!!conflict||clockMode==='loading'">
+ <WorldPreview ref="view" :standard-clock="standardClock" :clock-mode="clockMode" :sync-busy="busy||!!conflict||clockMode==='loading'" :rail-signed-in="readySession" :rail-cloud-save="saveRailFormation" :rail-cloud-list="listRailFormations">
   <template #account>
    <section class="sync-strip" aria-label="세이브 동기화">
     <div v-if="readySession" class="sync-row"><span class="sync-user">{{user.name}}</span><button :disabled="busy||!!conflict" @click="saveRemote()">서버 저장</button><button :disabled="busy||!!conflict" @click="saveRemote({logout:true})">로그아웃</button></div>

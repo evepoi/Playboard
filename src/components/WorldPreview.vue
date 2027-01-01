@@ -24,7 +24,7 @@ async function openNpcImage(npc){
 function closeNpcImage(){if(imageDialog.value?.open)imageDialog.value.close()}
 function onNpcImageClosed(){selectedNpc.value=null;releaseImagePreview?.();releaseImagePreview=null}
 
-const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
+const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean,railSignedIn:Boolean,railCloudSave:Function,railCloudList:Function})
 const now=ref(props.standardClock()),world=ref(null)
 const visibleProjects=computed(()=>visibleProjectQueue(projectEntries,now.value))
 const currentDialogue=computed(()=>resolveLunaDialogue(lunaDialogues,lunaNpcs,visibleProjects.value,now.value))
@@ -107,7 +107,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <LunaProjectCard v-for="(project,index) in visibleProjects" :key="project.id" :project="project" :now="now" :number="index+1" />
      </div>
     </template>
-    <DtsGraphicsEditor v-else-if="currentMenu==='rail-editor'" />
+    <DtsGraphicsEditor v-else-if="currentMenu==='rail-editor'" :signed-in="railSignedIn" :cloud-save="railCloudSave" :cloud-list="railCloudList" />
     <div v-else class="project-empty"><p>준비 중</p></div>
     </div>
    </section>
