@@ -20,14 +20,14 @@ const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,p
 const cropPreview=computed(()=>validSpriteCrop(props.crop,props.width,props.height))
 
 function insertVehicle(data,index){
- if(!data?.sourcePath||data.direction!==props.direction||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
+ if(!data?.sourcePath||data.direction!==7||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
  const row={...data,id:++uid,crop:{...data.crop},directions:Object.fromEntries(Object.entries(data.directions||{}).map(([n,frame])=>[n,{...frame}]))}
  vehicles.value.splice(index,0,row)
  notice.value='편성에 차량을 추가했습니다.'
 }
 function addVehicle(){
  if(!valid.value)return
- insertVehicle({name:vehicleName.value.trim(),role:role.value,count:count.value,sourcePath:props.sourcePath,sourceUrl:props.sourceUrl,sourceWidth:props.width,sourceHeight:props.height,crop:props.crop,chromaKey:props.chromaKey,direction:props.direction,spriteSet:props.spriteSet,directions:props.directions},vehicles.value.length)
+ insertVehicle({name:vehicleName.value.trim(),role:role.value,count:count.value,sourcePath:props.sourcePath,sourceUrl:props.sourceUrl,sourceWidth:props.width,sourceHeight:props.height,crop:props.crop,chromaKey:props.chromaKey,direction:7,spriteSet:props.spriteSet,directions:props.directions},vehicles.value.length)
 }
 function hitDrop(x,y){
  const root=formRoot.value,target=document.elementFromPoint(x,y),slot=target?.closest('[data-dts-drop-index]')
@@ -80,7 +80,7 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
    <div v-if="vehicles.length" class="track-end" :class="{'drop-highlight':dropAt===vehicles.length}" :data-dts-drop-index="vehicles.length">＋<span>뒤에 연결</span></div>
   </div>
   <div class="vehicle-form">
-   <p class="selection-note">위의 차량을 선택하거나 드래그하세요. 편성에 필요한 그래픽 정보는 자동으로 적용됩니다.</p>
+   <p class="selection-note">원본 7번 차량을 원하는 순서로 선택하거나 드래그하세요. 편성에 필요한 그래픽 정보는 자동으로 적용됩니다.</p>
    <div class="vehicle-fields">
     <label>차량명<input v-model="vehicleName" placeholder="차량명" /></label>
     <label>차량 구분<select v-model="role"><option v-for="r in roles" :key="r.id" :value="r.id">{{r.label}}</option></select></label>

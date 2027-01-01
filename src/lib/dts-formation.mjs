@@ -30,6 +30,6 @@ export function reorderFormation(rows,from,insertBefore){
 export function bidirectionalFormationExport(name,repository,revision,formations){
  return {name:name.trim(),source:{repository,revision},order:'left-to-right',formations:{
   forward:{direction:7,travel:'left',vehicles:formationExport(name,repository,revision,formations[7]||[]).vehicles},
-  reverse:{direction:3,travel:'right',vehicles:formationExport(name,repository,revision,formations[3]||[]).vehicles}
+  reverse:{direction:7,travel:'right',vehicles:formationExport(name,repository,revision,formations[3]||[]).vehicles}
  }}
 }

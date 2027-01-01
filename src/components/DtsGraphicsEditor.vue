@@ -20,19 +20,19 @@ const rawRoot='https://raw.githubusercontent.com/'+catalog.repository+'/'+catalo
 const rawUrl=path=>rawRoot+path.split('/').map(encodeURIComponent).join('/')
 const sourceUrl=computed(()=>selected.value?rawUrl(selected.value.path):'')
 const githubUrl=computed(()=>selected.value?'https://github.com/'+catalog.repository+'/blob/'+catalog.revision+'/'+selected.value.path.split('/').map(encodeURIComponent).join('/'):'')
-const visibleSets=computed(()=>sets.value.map(set=>({...set,directions:Object.fromEntries(Object.entries(set.directions).filter(([n,f])=>n===String(activeDirection.value)&&validSpriteCrop(f,width.value,height.value)))})).filter(set=>Object.keys(set.directions).length))
+const visibleSets=computed(()=>sets.value.map(set=>({...set,directions:Object.fromEntries(Object.entries(set.directions).filter(([n,f])=>n==='7'&&validSpriteCrop(f,width.value,height.value)))})).filter(set=>Object.keys(set.directions).length))
 const activeSet=computed(()=>visibleSets.value.find(set=>set.id===selectedSetId.value)||visibleSets.value[0]||null)
 const activeDirection=ref(7)
-const crop=computed(()=>activeSet.value?.directions[activeDirection.value]||{x:0,y:0,w:0,h:0})
+const crop=computed(()=>activeSet.value?.directions[7]||{x:0,y:0,w:0,h:0})
 const scriptCache=new Map();let lookup=0
 function chooseCategory(value){category.value=value;family.value='';query.value=''}
 function onLoad(event){width.value=event.target.naturalWidth;height.value=event.target.naturalHeight;imageError.value=false}
 function selectSide(set){selectedSetId.value=set.id}
 function chooseDirection(n){cancelVehicleDrag();activeDirection.value=n}
 function startVehicleDrag(event,set){
- const frame=set.directions[activeDirection.value];if(!selected.value||!frame||event.button!==0)return
+ const frame=set.directions[7];if(!selected.value||!frame||event.button!==0)return
  selectSide(set)
- pointerDrag={pointerId:event.pointerId,x:event.clientX,y:event.clientY,data:{name:set.id,sourcePath:selected.value.path,sourceUrl:sourceUrl.value,sourceWidth:width.value,sourceHeight:height.value,crop:{...frame},direction:activeDirection.value,spriteSet:set.id,directions:{[activeDirection.value]:{...frame}},chromaKey:chromaKey.value}}
+ pointerDrag={pointerId:event.pointerId,x:event.clientX,y:event.clientY,data:{name:set.id,sourcePath:selected.value.path,sourceUrl:sourceUrl.value,sourceWidth:width.value,sourceHeight:height.value,crop:{...frame},direction:7,spriteSet:set.id,directions:{7:{...frame}},chromaKey:chromaKey.value}}
  event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId)
 }
 function moveVehicleDrag(event){
@@ -99,14 +99,14 @@ watch(selected,async entry=>{
      <div class="dts-detail-head"><h2 :title="selected.path">{{selected.name}}</h2><a :href="githubUrl" target="_blank" rel="noopener noreferrer">원본 파일</a></div>
      <div class="dts-controls"><div role="group" aria-label="편성 진행 방향"><button type="button" :aria-pressed="activeDirection===7" @click="chooseDirection(7)">← 순방향</button><button type="button" :aria-pressed="activeDirection===3" @click="chooseDirection(3)">역방향 →</button></div><div><label class="chroma-toggle"><input v-model="chromaKey" type="checkbox" /> 파란 배경 제거</label><button v-for="factor in [1,2,3]" :key="factor" type="button" :aria-pressed="zoom===factor" @click="zoom=factor">{{factor}}×</button></div></div>
      <img class="source-probe" :key="selected.path" :src="sourceUrl" alt="" aria-hidden="true" @load="onLoad" @error="imageError=true" />
-     <div class="dts-canvas" aria-label="선택한 진행 방향 차량 스프라이트">
+     <div class="dts-canvas" aria-label="원본 7번 차량 스프라이트">
       <p v-if="loading">원본 PNML 방향 정의 불러오는 중…</p>
       <p v-else-if="imageError||definitionError">원본 그래픽 또는 방향 정의를 불러오지 못했어요. <a :href="githubUrl" target="_blank" rel="noopener noreferrer">원본 확인</a></p>
       <p v-else-if="!width">원본 이미지 불러오는 중…</p>
-      <p v-else-if="!visibleSets.length">선택 가능한 {{activeDirection}}번 방향 정의가 없습니다. 로고·마스크 등 보조 그래픽일 수 있습니다.</p>
+      <p v-else-if="!visibleSets.length">선택 가능한 7번 그래픽 정의가 없습니다. 로고·마스크 등 보조 그래픽일 수 있습니다.</p>
       <div v-else class="side-list">
-       <button v-for="set in visibleSets" :key="set.id" type="button" class="side-option" :title="set.id" :aria-label="set.id+' '+activeDirection+'번 선택'" :aria-pressed="activeSet?.id===set.id" @pointerdown="startVehicleDrag($event,set)" @pointermove="moveVehicleDrag" @pointerup="endVehicleDrag" @pointercancel="cancelVehicleDrag" @lostpointercapture="cancelVehicleDrag" @click="selectSide(set)">
-        <DtsSprite :source-url="sourceUrl" :crop="set.directions[activeDirection]" :source-width="width" :source-height="height" :zoom="zoom" :chroma-key="chromaKey" />
+       <button v-for="set in visibleSets" :key="set.id" type="button" class="side-option" :title="set.id" :aria-label="set.id+' 7번 선택'" :aria-pressed="activeSet?.id===set.id" @pointerdown="startVehicleDrag($event,set)" @pointermove="moveVehicleDrag" @pointerup="endVehicleDrag" @pointercancel="cancelVehicleDrag" @lostpointercapture="cancelVehicleDrag" @click="selectSide(set)">
+        <DtsSprite :source-url="sourceUrl" :crop="set.directions[7]" :source-width="width" :source-height="height" :zoom="zoom" :chroma-key="chromaKey" />
        </button>
       </div>
      </div>
