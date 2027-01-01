@@ -17,3 +17,10 @@ export function removeBlueBackground(pixels,width,height){
  while(head<tail){const p=queue[head++],x=p%width,y=Math.floor(p/width);visit(x-1,y);visit(x+1,y);visit(x,y-1);visit(x,y+1)}
  return removed
 }
+
+// Trim only fully transparent side columns in a formation preview.
+export function opaqueHorizontalBounds(pixels,width,height){
+ let left=width,right=-1
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(pixels[(y*width+x)*4+3]!==0){left=Math.min(left,x);right=Math.max(right,x)}
+ return right<left?{left:0,width}:{left,width:right-left+1}
+}

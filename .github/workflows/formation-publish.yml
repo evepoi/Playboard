@@ -38,18 +38,24 @@ jobs:
       - name: Validate and merge staged public formation data
         id: merge
         run: node scripts/publish-rail-formations.mjs "$RUNNER_TEMP/formation-staging.json" src/data/rail-formations.json "$RUNNER_TEMP/formation-ack.sql"
+      - name: Check DTS upstream graphics revision
+        id: catalog
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/refresh-dts-catalog.mjs
       - name: Verify merged data
-        if: steps.merge.outputs.pending != '0'
-        run: node --test tests/dts-rail-publish.test.js
+        if: steps.merge.outputs.pending != '0' || steps.catalog.outputs.changed == 'true'
+        run: node --test tests/dts-rail-publish.test.js tests/dts-refresh.test.js
       - name: Commit staged formations once
         id: publish
-        if: steps.merge.outputs.pending != '0' && (github.event_name == 'schedule' || inputs.dry_run == false)
+        if: (steps.merge.outputs.pending != '0' || steps.catalog.outputs.changed == 'true') && (github.event_name == 'schedule' || inputs.dry_run == false)
         run: |
           git config user.name "Playboard"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if [ "${{ steps.merge.outputs.changed }}" = "true" ]; then
-            git add src/data/rail-formations.json
-            git commit -m "Publish staged rail formations ($(TZ=Asia/Seoul date +%F))"
+          if [ "${{ steps.merge.outputs.changed }}" = "true" ] || [ "${{ steps.catalog.outputs.changed }}" = "true" ]; then
+            git add src/data/rail-formations.json src/data/dts-graphics.json
+            git commit -m "Publish rail formations and refresh DTS graphics ($(TZ=Asia/Seoul date +%F))"
             git pull --rebase origin main
             git push origin HEAD:main
           else
@@ -72,6 +78,6 @@ jobs:
           test -n "$RUN_ID"
           gh run watch "$RUN_ID" --exit-status --interval 10
       - name: Mark only the committed saves as published
-        if: steps.publish.outcome == 'success'
+        if: steps.publish.outcome == 'success' && steps.merge.outputs.pending != '0'
         working-directory: worker
         run: npx --yes wrangler@4 d1 execute playboard-db --remote --command "$(cat "$RUNNER_TEMP/formation-ack.sql")"

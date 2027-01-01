@@ -4,6 +4,7 @@ import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import projectEntries from '../data/project-entries.json'
 import LunaProjectCard from './LunaProjectCard.vue'
 import DtsGraphicsEditor from './DtsGraphicsEditor.vue'
+import RailFormationBoard from './RailFormationBoard.vue'
 import {visibleProjectQueue} from '../lib/luna-project-schedule.mjs'
 import lunaNpcs from '../data/luna-npcs.json'
 import lunaDialogues from '../data/luna-dialogues.json'
@@ -108,6 +109,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
      </div>
     </template>
     <DtsGraphicsEditor v-else-if="currentMenu==='rail-editor'" :signed-in="railSignedIn" :cloud-save="railCloudSave" :cloud-list="railCloudList" />
+    <RailFormationBoard v-else-if="currentMenu==='rail'" />
     <div v-else class="project-empty"><p>준비 중</p></div>
     </div>
    </section>

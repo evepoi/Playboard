@@ -13,14 +13,14 @@ function loadSheet(url){
 </script>
 <script setup>
 import {computed,ref,watch,nextTick,onBeforeUnmount} from 'vue'
-import {removeBlueBackground} from '../lib/dts-chroma-key.mjs'
-const props=defineProps({sourceUrl:{type:String,required:true},crop:{type:Object,required:true},sourceWidth:{type:Number,required:true},sourceHeight:{type:Number,required:true},zoom:{type:Number,default:1},chromaKey:{type:Boolean,default:true}})
-const canvas=ref(null),fallback=ref(false),keyed=ref(0)
+import {removeBlueBackground,opaqueHorizontalBounds} from '../lib/dts-chroma-key.mjs'
+const props=defineProps({sourceUrl:{type:String,required:true},crop:{type:Object,required:true},sourceWidth:{type:Number,required:true},sourceHeight:{type:Number,required:true},zoom:{type:Number,default:1},chromaKey:{type:Boolean,default:true},trimHorizontal:{type:Boolean,default:false}})
+const canvas=ref(null),fallback=ref(false),keyed=ref(0),renderWidth=ref(0)
 let renderId=0
-const size=computed(()=>({width:props.crop.w*props.zoom+'px',height:props.crop.h*props.zoom+'px'}))
+const size=computed(()=>({width:(renderWidth.value||props.crop.w)*props.zoom+'px',height:props.crop.h*props.zoom+'px'}))
 const rawStyle=computed(()=>({...size.value,backgroundImage:'url("'+props.sourceUrl+'")',backgroundSize:props.sourceWidth*props.zoom+'px '+props.sourceHeight*props.zoom+'px',backgroundPosition:-props.crop.x*props.zoom+'px '+(-props.crop.y*props.zoom)+'px'}))
 async function render(){
- const id=++renderId;fallback.value=false;keyed.value=0
+ const id=++renderId;fallback.value=false;keyed.value=0;renderWidth.value=props.crop.w
  if(!props.sourceUrl||!props.crop.w||!props.crop.h)return
  try{
   const image=await loadSheet(props.sourceUrl)
@@ -31,13 +31,17 @@ async function render(){
   context.imageSmoothingEnabled=false
   context.clearRect(0,0,c.w,c.h)
   context.drawImage(image,c.x,c.y,c.w,c.h,0,0,c.w,c.h)
-  if(props.chromaKey){
-   const data=context.getImageData(0,0,c.w,c.h);keyed.value=removeBlueBackground(data.data,c.w,c.h)
-   if(keyed.value)context.putImageData(data,0,0)
+  if(props.chromaKey||props.trimHorizontal){
+   const data=context.getImageData(0,0,c.w,c.h)
+   if(props.chromaKey)keyed.value=removeBlueBackground(data.data,c.w,c.h)
+   const bounds=props.trimHorizontal?opaqueHorizontalBounds(data.data,c.w,c.h):{left:0,width:c.w}
+   if(bounds.width!==c.w){el.width=bounds.width;context.putImageData(data,-bounds.left,0)}
+   else if(keyed.value)context.putImageData(data,0,0)
+   renderWidth.value=bounds.width
   }
- }catch{if(id===renderId)fallback.value=true}
+ }catch{if(id===renderId){renderWidth.value=props.crop.w;fallback.value=true}}
 }
-watch(()=>[props.sourceUrl,props.crop.x,props.crop.y,props.crop.w,props.crop.h,props.chromaKey],render,{immediate:true,flush:'post'})
+watch(()=>[props.sourceUrl,props.crop.x,props.crop.y,props.crop.w,props.crop.h,props.chromaKey,props.trimHorizontal],render,{immediate:true,flush:'post'})
 onBeforeUnmount(()=>{renderId++})
 </script>
 <template>

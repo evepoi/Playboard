@@ -1,24 +1,27 @@
 <script setup>
 import {computed,ref} from 'vue'
 import DtsSprite from './DtsSprite.vue'
+import catalog from '../data/dts-graphics.json'
+import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
 const props=defineProps({repository:String,revision:String,direction:Number,signedIn:Boolean,cloudSave:Function,cloudList:Function})
 
+const draftRevision=ref(props.revision)
+const resolver=createDtsResolver(catalog)
 const name=ref(''),formations=ref({7:[],3:[]}),notice=ref('')
 const vehicles=computed({get:()=>formations.value[props.direction]||formations.value[7],set:value=>{formations.value[props.direction]=value}})
 const countDirection=direction=>formations.value[direction].reduce((sum,row)=>sum+row.count,0)
 const canExport=computed(()=>!!name.value.trim()&&formations.value[7].length>0&&formations.value[3].length>0)
-const roles=[{id:'lead',label:'선두차'},{id:'middle',label:'중간차'},{id:'tail',label:'후미차'},{id:'engine',label:'기관차'},{id:'wagon',label:'객차·화차'}]
-const roleLabel=id=>roles.find(r=>r.id===id)?.label||id
 let uid=0
 const movingId=ref(null),dropAt=ref(null),formRoot=ref(null)
 const cloudBusy=ref(false),cloudNotice=ref(''),cloudRows=ref([]),cloudOpen=ref(false)
 let rowPointer=null
 const total=computed(()=>vehicles.value.reduce((sum,row)=>sum+row.count,0))
-const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,props.revision,formations.value),null,2))
+const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value),null,2))
 
 function insertVehicle(data,index){
  if(!data?.sourcePath||data.direction!==7||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
+ if(draftRevision.value!==props.revision){if(formations.value[7].length||formations.value[3].length){notice.value='이전 원본으로 복원한 편성입니다. 새 그래픽을 추가하려면 기존 차량을 모두 제거하세요.';return}draftRevision.value=props.revision}
  const row={...data,id:++uid,crop:{...data.crop},directions:Object.fromEntries(Object.entries(data.directions||{}).map(([n,frame])=>[n,{...frame}]))}
  vehicles.value.splice(index,0,row)
  notice.value='편성에 차량을 추가했습니다.'
@@ -80,26 +83,19 @@ async function openCloud(){
  try{await refreshCloudRows();cloudOpen.value=true}catch(error){cloudNotice.value=error.message||'목록을 불러오지 못했습니다.'}
  finally{cloudBusy.value=false}
 }
-function sheetInfo(path){
- const url='https://raw.githubusercontent.com/'+props.repository+'/'+props.revision+'/'+path.split('/').map(encodeURIComponent).join('/')
- return new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve({url,width:image.naturalWidth,height:image.naturalHeight});image.onerror=()=>reject(Error('원본 그래픽을 불러오지 못했습니다.'));image.src=url})
-}
 async function restoreCloud(row){
  if(cloudBusy.value)return
  const stored=row?.formation
- if(stored?.source?.repository!==props.repository||stored.source.revision!==props.revision){cloudNotice.value='원본 그래픽 리비전이 달라 지금은 불러올 수 없어요.';return}
+ if(stored?.source?.repository!==props.repository){cloudNotice.value='지원하지 않는 원본 그래픽입니다.';return}
  if((formations.value[7].length||formations.value[3].length)&&!confirm('현재 편성 초안을 저장된 편성으로 바꿀까요?'))return
  cloudBusy.value=true;cloudNotice.value=''
  try{
-  const sources=new Map()
-  const read=async(side)=>Promise.all(side.vehicles.map(async row=>{
-   if(!sources.has(row.sourcePath))sources.set(row.sourcePath,sheetInfo(row.sourcePath))
-   const image=await sources.get(row.sourcePath)
-   if(!validSpriteCrop(row.crop,image.width,image.height))throw Error('원본 그래픽 좌표가 올바르지 않습니다.')
-   return {...row,id:++uid,sourceUrl:image.url,sourceWidth:image.width,sourceHeight:image.height}
-  }))
-  const [forward,reverse]=await Promise.all([read(stored.formations.forward),read(stored.formations.reverse)])
-  formations.value={7:forward,3:reverse};name.value=stored.name;cloudNotice.value='클라우드 편성을 불러왔습니다.'
+  const read=async(side,latest)=>Promise.all(side.vehicles.map(async row=>({...await resolver.resolve(row,stored.source.revision,{latest}),id:++uid})))
+  const both=latest=>Promise.all([read(stored.formations.forward,latest),read(stored.formations.reverse,latest)])
+  let forward,reverse,usedLatest=true
+  try{[forward,reverse]=await both(true)}catch(error){if(stored.source.revision===props.revision)throw error;usedLatest=false;[forward,reverse]=await both(false)}
+  formations.value={7:forward,3:reverse};name.value=stored.name;draftRevision.value=usedLatest?props.revision:stored.source.revision
+  cloudNotice.value=usedLatest?'클라우드 편성을 불러왔습니다.':'변경된 원본에서 일부 차량을 찾지 못해 저장 당시 그래픽으로 복원했습니다.'
  }catch(error){cloudNotice.value=error.message||'편성을 불러오지 못했습니다.'}
  finally{cloudBusy.value=false}
 }
@@ -114,14 +110,14 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
   <div class="formation-track" role="list" aria-label="차량을 끌어서 연결하는 편성 영역"  :data-dts-drop-index="vehicles.length">
    <div v-if="!vehicles.length" class="track-empty" :class="{'drop-highlight':dropAt===0}">차량 그래픽을 클릭하거나 끌어놓으세요.</div>
    <div v-for="(row,index) in vehicles" :key="row.id" class="track-group" :class="{'drop-highlight':dropAt===index,'dragging':movingId===row.id}" role="listitem" :title="row.name+' · '+row.count+'량'" :aria-label="row.name+' '+row.count+'량 편성 순서 '+(index+1)" :data-dts-drop-index="index" @pointerdown="startRowDrag($event,row)" @pointermove="moveRowDrag" @pointerup="endRowDrag" @pointercancel="cancelRowDrag" @lostpointercapture="cancelRowDrag">
-    <DtsSprite v-for="n in row.count" :key="n" :source-url="row.sourceUrl" :crop="row.crop" :source-width="row.sourceWidth" :source-height="row.sourceHeight" :zoom="2" :chroma-key="row.chromaKey" />
+    <DtsSprite v-for="n in row.count" :key="n" :source-url="row.sourceUrl" :crop="row.crop" :source-width="row.sourceWidth" :source-height="row.sourceHeight" :zoom="2" :chroma-key="row.chromaKey" :trim-horizontal="true" />
    </div>
    <div v-if="vehicles.length" class="track-end" :class="{'drop-highlight':dropAt===vehicles.length}" :data-dts-drop-index="vehicles.length">＋<span>뒤에 연결</span></div>
   </div>
   <div class="formation-list" aria-label="편성 순서">
    <p v-if="!vehicles.length" class="selection-note">편성에 추가한 차량이 없습니다.</p>
    <div v-for="(row,index) in vehicles" :key="row.id" class="formation-row" :data-dts-drop-index="index" @pointerdown="startRowDrag($event,row)" @pointermove="moveRowDrag" @pointerup="endRowDrag" @pointercancel="cancelRowDrag" @lostpointercapture="cancelRowDrag">
-    <strong>{{index+1}}. {{row.name}}</strong><span>{{roleLabel(row.role)}} × {{row.count}}량</span>
+    <strong>{{vehicles.slice(0,index).reduce((sum,vehicle)=>sum+vehicle.count,0)+1}}호차</strong><span v-if="row.count>1">{{row.count}}량</span>
     <div><button type="button" :disabled="index===0" aria-label="위로 이동" @click="move(index,-1)">↑</button><button type="button" :disabled="index===vehicles.length-1" aria-label="아래로 이동" @click="move(index,1)">↓</button><button type="button" @click="remove(index)">삭제</button></div>
    </div>
   </div>
@@ -154,10 +150,10 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
 .formation-track{display:flex;align-items:center;min-height:74px;overflow:auto;scrollbar-width:none;min-width:0;border:1px dashed #526177;border-radius:8px;padding:8px;background:#101722;box-sizing:border-box}
 .formation-track::-webkit-scrollbar{display:none}
 .track-empty{flex:1;min-width:180px;display:grid;place-items:center;color:#aab8ca;font-size:12px;min-height:54px;border-radius:5px}
-.track-group{display:flex;align-items:center;flex:none;cursor:grab;min-height:52px;box-sizing:border-box;border-left:2px solid transparent;border-radius:5px}
+.track-group{display:flex;align-items:center;flex:none;cursor:grab;min-height:52px;box-sizing:border-box;border-radius:0}
 .track-group:active,.formation-row:active{cursor:grabbing}
 .track-group.dragging{opacity:.4}
-.drop-highlight{background:#d8b97e20;border-left-color:#d8b97e;outline:1px solid #d8b97e;outline-offset:-1px}
+.drop-highlight{background:#d8b97e20;outline:1px solid #d8b97e;outline-offset:-1px}
 .track-end{align-self:stretch;min-width:64px;display:grid;place-content:center;flex:none;margin-left:6px;border:1px dashed #39485c;border-radius:6px;color:#d8b97e;font-size:16px;text-align:center}
 .track-end span{font-size:10px;color:#b9c7d8}
 .formation-row,.track-group{cursor:grab;touch-action:none;user-select:none}
