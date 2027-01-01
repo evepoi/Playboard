@@ -16,9 +16,9 @@ export const PREVIEW_METERS_PER_PIXEL=0.4
 // Representative open-line span for visual simulation, not a site-specific design.
 export const CATENARY_SPAN_METERS=60
 export const CATENARY_SPAN_PIXELS=CATENARY_SPAN_METERS/PREVIEW_METERS_PER_PIXEL
-export function passTravelSeconds(speed,stageWidth,trainWidth){
+export function passTravelSeconds(speed,stageWidth,trainWidth,metersPerPixel=PREVIEW_METERS_PER_PIXEL){
  const value=validRunSpeed(speed)?speed:DEFAULT_RUN_SPEED_KMH
- const distance=(Math.max(1,stageWidth)+Math.max(0,trainWidth))*PREVIEW_METERS_PER_PIXEL
+ const distance=(Math.max(1,stageWidth)+Math.max(0,trainWidth))*metersPerPixel
  return distance/(value/3.6)
 }
 export function runTiming(speed,stageWidth=700,mainWidth=384,passingWidth=384){
@@ -31,10 +31,10 @@ export function runTiming(speed,stageWidth=700,mainWidth=384,passingWidth=384){
 
 // The siding train stays centered from 30% to 70% of its cycle.
 // Both through trains clear their own main lines before the siding departure.
-export function sidingRunTiming(speed,stageWidth,mainWidth,forwardWidth,reverseWidth){
- const mainTravel=passTravelSeconds(speed,stageWidth,mainWidth)
- const forwardDuration=forwardWidth>0?passTravelSeconds(speed,stageWidth,forwardWidth):0
- const reverseDuration=reverseWidth>0?passTravelSeconds(speed,stageWidth,reverseWidth):0
+export function sidingRunTiming(speed,stageWidth,mainWidth,forwardWidth,reverseWidth,metersPerPixel=PREVIEW_METERS_PER_PIXEL){
+ const mainTravel=passTravelSeconds(speed,stageWidth,mainWidth,metersPerPixel)
+ const forwardDuration=forwardWidth>0?passTravelSeconds(speed,stageWidth,forwardWidth,metersPerPixel):0
+ const reverseDuration=reverseWidth>0?passTravelSeconds(speed,stageWidth,reverseWidth,metersPerPixel):0
  const longest=Math.max(forwardDuration,reverseDuration),entryDelay=2
  const duration=Math.max(mainTravel*3+3,(longest+1)/.4)
  const dwellStart=entryDelay+duration*.30,dwellEnd=entryDelay+duration*.70
@@ -43,4 +43,24 @@ export function sidingRunTiming(speed,stageWidth,mainWidth,forwardWidth,reverseW
  return {duration,entryDelay,dwellStart,dwellEnd,forwardDuration,reverseDuration,
   forwardDelay:entryDelay+duration*.5-forwardDuration/2-stagger,
   reverseDelay:entryDelay+duration*.5-reverseDuration/2+stagger}
+}
+
+// A center siding connected to both main tracks at each end.
+// Car centers enter and leave along the same cubic curves as the rail drawing.
+export const SIDING_START=.08,SIDING_JOIN=.14
+export function sidingBlend(x,width){
+ if(!Number.isFinite(x)||!(width>0))return 0
+ const ratio=x/width,edge=Math.min(ratio,1-ratio)
+ const t=Math.max(0,Math.min(1,(edge-SIDING_START)/(SIDING_JOIN-SIDING_START)))
+ return t*t*(3-2*t)
+}
+export function sidingPaths(width,backY,centerY,frontY){
+ const a=width*SIDING_START,b=width*SIDING_JOIN,c=width-b,d=width-a,delta=(b-a)/3
+ const left=y=>`M ${a} ${y} C ${a+delta} ${y} ${b-delta} ${centerY} ${b} ${centerY}`
+ const right=y=>`M ${c} ${centerY} C ${c+delta} ${centerY} ${d-delta} ${y} ${d} ${y}`
+ return [left(backY),left(frontY),`M ${b} ${centerY} H ${c}`,right(backY),right(frontY)]
+}
+export function fittedPreviewZoom(stageWidth,longestRawWidth){
+ if(!(longestRawWidth>0))return 2
+ return Math.min(2,Math.max(.05,stageWidth*(1-2*SIDING_JOIN-.02)/longestRawWidth))
 }
