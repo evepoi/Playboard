@@ -9,9 +9,9 @@ import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {TRAIN_TYPES,sameLiveryFolder,matchLiveryFrames,liveryFits,resolveLiverySides} from '../lib/rail-livery.mjs'
 import {parseSideSpriteSets,relatedGraphicScripts} from '../lib/dts-side-sprites.mjs'
 import {dtsRawUrl} from '../lib/dts-resolver.mjs'
-import {formationsForFile} from '../lib/dts-file-formations.mjs'
+import {formationDraftKey,formationsForMode} from '../lib/dts-file-formations.mjs'
 import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
-const props=defineProps({repository:String,revision:String,sourcePath:String,active:{type:Boolean,default:true},signedIn:Boolean,cloudSave:Function,cloudList:Function})
+const props=defineProps({repository:String,revision:String,sourcePath:String,mode:{type:String,default:'fixed'},active:{type:Boolean,default:true},signedIn:Boolean,cloudSave:Function,cloudList:Function})
 
 const draftRevision=ref(props.revision)
 const resolver=createDtsResolver(catalog)
@@ -32,12 +32,12 @@ const canExport=computed(()=>!!name.value.trim()&&validRunSpeed(speedKmh.value)&
 let uid=0
 const movingId=ref(null),dropAt=ref(null),formRoot=ref(null)
 const cloudBusy=ref(false),cloudNotice=ref(''),cloudRows=ref([]),cloudOpen=ref(false)
-const fileRows=computed(()=>formationsForFile(cloudRows.value,props.sourcePath))
+const fileRows=computed(()=>formationsForMode(cloudRows.value,props.mode,props.sourcePath))
 const drafts=new Map(),touched=ref(false)
 let fileSequence=0,cloudFetched=false,listPromise=null
 const hasDraft=()=>touched.value||!!name.value.trim()||!!formations.value[7].length||!!formations.value[3].length
 let rowPointer=null
-const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value,speedKmh.value,couplingEnabled.value,{trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value.map(l=>({...l,frames:Object.fromEntries(baseRows.value.filter(r=>Object.hasOwn(l.frames,r.spriteSet)).map(r=>[r.spriteSet,l.frames[r.spriteSet]]))}))}),null,2))
+const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value,speedKmh.value,couplingEnabled.value,{formationMode:props.mode,trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value.map(l=>({...l,frames:Object.fromEntries(baseRows.value.filter(r=>Object.hasOwn(l.frames,r.spriteSet)).map(r=>[r.spriteSet,l.frames[r.spriteSet]]))}))}),null,2))
 
 const liveryScriptCache=new Map()
 async function readLiveryScript(path){
@@ -78,7 +78,8 @@ function insertVehicle(data,direction,index){
  formations.value[direction].splice(index,0,row);touched.value=true;selectTrack(direction)
  notice.value='편성에 차량을 추가했습니다.'
 }
-function addFromPalette(data){const direction=activeDirection.value;insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},direction,formations.value[direction].length)}
+function vehicleRole(data){return data.sourcePath.startsWith('src/wagon/')?'wagon':spriteRole(data.spriteSet)}
+function addFromPalette(data){const direction=activeDirection.value;insertVehicle({...data,role:vehicleRole(data),count:1},direction,formations.value[direction].length)}
 function hitDrop(x,y){
  const root=formRoot.value,target=document.elementFromPoint(x,y),slot=target?.closest('[data-dts-drop-index]')
  if(!root||!slot||!root.contains(slot))return null
@@ -90,7 +91,7 @@ function previewDrop(x,y){dropAt.value=hitDrop(x,y)}
 function clearDrop(){dropAt.value=null}
 function dropFromPalette(data,x,y){
  const target=hitDrop(x,y)
- if(target)insertVehicle({...data,role:spriteRole(data.spriteSet),count:1},target.direction,target.index)
+ if(target)insertVehicle({...data,role:vehicleRole(data),count:1},target.direction,target.index)
  clearDrop()
 }
 defineExpose({previewDrop,clearDrop,dropFromPalette,addFromPalette})
@@ -138,6 +139,10 @@ async function autoRestore(sequence){
  if(!props.sourcePath||!props.signedIn||!props.cloudList||hasDraft())return
  try{await refreshCloudRows();if(sequence===fileSequence&&!hasDraft()&&fileRows.value[0])await restoreCloud(fileRows.value[0],true,sequence)}catch{if(sequence===fileSequence)cloudNotice.value='저장 편성 목록을 불러오지 못했습니다.'}
 }
+function newFreeFormation(){
+ if(props.mode!=='free'||(hasDraft()&&!confirm('새 자유편성을 시작할까요? 현재 초안만 비워지며 저장 자료는 유지됩니다.')))return
+ fileSequence++;cancelRowDrag();drafts.delete('free:');name.value='';formations.value={7:[],3:[]};draftRevision.value=props.revision;speedKmh.value=DEFAULT_RUN_SPEED_KMH;couplingEnabled.value=false;trainType.value='';baseLiveryName.value='';liveries.value=[];previewLivery.value=null;activeDirection.value=7;touched.value=true;notice.value='새 자유편성을 시작했습니다.';cloudNotice.value=''
+}
 function switchFile(next,previous){
  if(previous&&hasDraft())drafts.set(previous,{name:name.value,formations:formations.value,revision:draftRevision.value,speed:speedKmh.value,couplingEnabled:couplingEnabled.value,trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value,active:activeDirection.value,touched:touched.value})
  fileSequence++;cancelRowDrag();notice.value='';cloudNotice.value='';cloudOpen.value=false
@@ -156,6 +161,7 @@ async function restoreCloud(row,automatic=false,sequence=fileSequence){
  if(!automatic&&cloudBusy.value)return
  if(sequence!==fileSequence||automatic&&hasDraft())return
  const stored=row?.formation
+ if((stored?.formationMode==='free'?'free':'fixed')!==props.mode){cloudNotice.value='현재 편성 방식과 다른 저장 자료입니다.';return}
  if(stored?.source?.repository!==props.repository){cloudNotice.value='지원하지 않는 원본 그래픽입니다.';return}
  if(!automatic&&(formations.value[7].length||formations.value[3].length)&&!confirm('현재 편성 초안을 저장된 편성으로 바꿀까요?'))return
  if(!automatic)cloudBusy.value=true;cloudNotice.value=''
@@ -172,12 +178,13 @@ async function restoreCloud(row,automatic=false,sequence=fileSequence){
 }
 async function copyJson(){try{await navigator.clipboard.writeText(json.value);notice.value='편성 JSON을 복사했습니다.'}catch{notice.value='아래 JSON을 직접 선택해서 복사해 주세요.'}}
 function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(name.value.trim()||'formation').replace(/[^\p{L}\p{N}_-]+/gu,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-watch(()=>props.sourcePath,switchFile,{immediate:true})
+watch(()=>formationDraftKey(props.mode,props.sourcePath),switchFile,{immediate:true})
 watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=false;fileSequence++}else void autoRestore(fileSequence)})
 </script>
 <template>
  <section ref="formRoot" class="formation-form" aria-label="편성 세팅">
-  <div class="form-heading"><h2>편성 세팅</h2><span>← {{countDirection(7)}}량 · {{countDirection(3)}}량 →</span></div>
+  <div class="form-heading"><h2>{{mode==='free'?'자유편성 세팅':'편성 세팅'}}</h2><span>← {{countDirection(7)}}량 · {{countDirection(3)}}량 →</span></div>
+  <div v-if="mode==='free'" class="free-header"><p class="selection-note">원본 파일을 바꿔도 현재 편성은 유지됩니다. 기관차·객차·화차를 순서대로 연결하세요.</p><button type="button" @click="newFreeFormation">새 편성</button></div>
   <div class="formation-basics"><label class="form-name">편성명<input v-model="name" @input="touched=true" placeholder="예: KTX-이음 6량" /></label><label class="speed-field">최고속도 (km/h)<input v-model.number="speedKmh" @input="touched=true" type="number" min="10" max="600" step="1" /></label></div>
   <label>열차 종류<select v-model="trainType" @change="touched=true"><option value="">미분류</option><option v-for="kind in TRAIN_TYPES" :key="kind.id" :value="kind.id">{{kind.label}}</option></select></label>
   <label class="coupling-field"><input v-model="couplingEnabled" @change="touched=true" type="checkbox" /> 복합열차 허용 (단독·중련)</label>
@@ -192,7 +199,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
     <div v-if="formations[track.id].length" class="track-end" :class="{'drop-highlight':isDrop(track.id,formations[track.id].length)}" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click="selectTrack(track.id)">＋</div>
    </div>
   </div>
-  <div class="livery-section">
+  <div v-if="mode==='fixed'" class="livery-section">
    <div class="form-heading"><h2>도색 설정</h2><span>{{1+liveries.length}}개 도색</span></div>
    <label>기본 도색명<input v-model="baseLiveryName" @input="touched=true" maxlength="80" placeholder="기본 도색" /></label>
    <div class="livery-add"><label>추가 도색 그래픽<select v-model="liveryPath" @change="liveryName=liveryPath?displayFile(liveryPath):''"><option value="">선택</option><option v-for="entry in liveryCandidates" :key="entry.path" :value="entry.path">{{displayFile(entry.path)}}</option></select></label><label>도색명<input v-model="liveryName" maxlength="80" placeholder="도색명" /></label><button type="button" :disabled="liveryBusy||!liveryPath||!formations[7].length||!formations[3].length||liveries.length>=12" @click="addLivery">추가</button></div>
@@ -207,7 +214,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
   <p class="selection-note" v-if="!signedIn">구글 로그인 후 클라우드 임시 저장을 이용할 수 있어요.</p>
   <p class="selection-note">저장한 편성은 매일 한국시간 자정에 공개 GitHub 자료로 발행됩니다.</p>
   <p v-if="cloudNotice" role="status" class="selection-note">{{cloudNotice}}</p>
-  <div v-if="cloudOpen" class="cloud-list"><p v-if="!fileRows.length" class="selection-note">이 파일에 저장된 편성이 없습니다.</p><div v-for="row in fileRows" :key="row.formationId" class="cloud-row"><div><strong>{{row.formation.name}}</strong><small>{{dateLabel(row.savedAt)}} · {{row.publishedAt?'발행 완료':'자정 발행 예정'}}</small></div><button type="button" :disabled="cloudBusy" @click="restoreCloud(row)">불러오기</button></div></div>
+  <div v-if="cloudOpen" class="cloud-list"><p v-if="!fileRows.length" class="selection-note">{{mode==='free'?'저장된 자유편성이 없습니다.':'이 파일에 저장된 편성이 없습니다.'}}</p><div v-for="row in fileRows" :key="row.formationId" class="cloud-row"><div><strong>{{row.formation.name}}</strong><small>{{dateLabel(row.savedAt)}} · {{row.publishedAt?'발행 완료':'자정 발행 예정'}}</small></div><button type="button" :disabled="cloudBusy" @click="restoreCloud(row)">불러오기</button></div></div>
   <div class="export-buttons"><button type="button" :disabled="!canExport" @click="copyJson">양방향 JSON 복사</button><button type="button" :disabled="!canExport" @click="downloadJson">양방향 JSON 저장</button></div>
   <p v-if="!validRunSpeed(speedKmh)" class="selection-note">최고속도는 10~600km/h 사이로 입력하세요.</p>
   <p v-else-if="!canExport" class="selection-note">편성명과 순방향·역방향 편성을 모두 설정하면 저장할 수 있습니다.</p>
@@ -222,7 +229,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
 .formation-form label{display:grid;gap:5px;min-width:0;color:#b9c7d8;font-size:12px}
 .formation-form :is(input,select,button,textarea){font:inherit;color:#e8edf5;background:#202c3d;border:1px solid #39485c;border-radius:6px;padding:8px;min-width:0;box-sizing:border-box}
 .formation-form input,.formation-form select{width:100%}.formation-basics{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,150px);gap:8px}.speed-field input{text-align:right;font-variant-numeric:tabular-nums}
-.formation-form .coupling-field{display:flex;align-items:center;gap:8px;color:#d8b97e}.formation-form .coupling-field input{width:16px;height:16px;margin:0;accent-color:#c5a56b;cursor:pointer}
+.free-header{display:flex;align-items:center;justify-content:space-between;gap:8px}.formation-form .coupling-field{display:flex;align-items:center;gap:8px;color:#d8b97e}.formation-form .coupling-field input{width:16px;height:16px;margin:0;accent-color:#c5a56b;cursor:pointer}
 .livery-section{display:grid;gap:8px;padding:10px;border:1px solid #344154;border-radius:8px}.livery-add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:8px}.livery-row{display:flex;align-items:center;gap:6px}.livery-row span{flex:1;min-width:0;overflow-wrap:anywhere}.livery-row small{color:#d8b97e}.formation-form button{cursor:pointer;white-space:nowrap}.formation-form button:disabled{opacity:.45;cursor:default}
 .selection-note{margin:0;color:#aab8ca;font-size:12px;line-height:1.5}
 .export-buttons{justify-content:flex-end}.formation-form summary{cursor:pointer;color:#d8b97e;font-size:12px}

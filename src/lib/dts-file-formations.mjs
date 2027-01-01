@@ -6,5 +6,10 @@ export function formationFile(record){
 }
 export function formationsForFile(records,path){
  if(!path)return []
- return records.filter(record=>formationFile(record)===path).sort((a,b)=>Number(b.savedAt||0)-Number(a.savedAt||0))
+ return records.filter(record=>(record?.formation??record)?.formationMode!=='free'&&formationFile(record)===path).sort((a,b)=>Number(b.savedAt||0)-Number(a.savedAt||0))
+}
+
+export const formationDraftKey=(mode,path)=>mode==='free'?'free:':path||null
+export function formationsForMode(records,mode,path){
+ return mode==='free'?records.filter(record=>(record?.formation??record)?.formationMode==='free').sort((a,b)=>Number(b.savedAt||0)-Number(a.savedAt||0)):formationsForFile(records,path)
 }

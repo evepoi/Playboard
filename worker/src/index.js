@@ -105,7 +105,7 @@ export default {
       const raw=await request.text();if(new TextEncoder().encode(raw).length>262144)return json({error:"too_large"},413);
       let input;try{input=JSON.parse(raw)}catch{return json({error:"invalid_json"},400)}
       const formation=normalizeRailFormation(input);if(!formation)return json({error:"invalid_formation"},400);
-      const formationId=await hash("rail-formation:"+session.user_id+":"+formation.name.normalize("NFKC").toLowerCase()),payload=JSON.stringify(formation);
+      const formationId=await hash((formation.formationMode==="free"?"rail-free-formation:":"rail-formation:")+session.user_id+":"+formation.name.normalize("NFKC").toLowerCase()),payload=JSON.stringify(formation);
       const last=await env.DB.prepare("SELECT save_id,payload,saved_at,published_at FROM rail_formation_staging WHERE formation_id=? AND user_id=? ORDER BY saved_at DESC,save_id DESC LIMIT 1").bind(formationId,session.user_id).first();
       if(last?.payload===payload)return json({formationId,saveId:last.save_id,savedAt:last.saved_at,publishedAt:last.published_at,unchanged:true});
       const saveId=crypto.randomUUID(),now=Date.now();

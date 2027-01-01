@@ -7,6 +7,7 @@ export function normalizeRailFormation(input){
  const name=shortText(input?.name,80),source=input?.source
  if(!name||source?.repository!=='DTS-NewGRF/DTS_World'||!(/^[a-f0-9]{40}$/.test(source.revision))||input.order!=='left-to-right')return null
  if(input.couplingEnabled!==undefined&&typeof input.couplingEnabled!=='boolean')return null
+ if(input.formationMode!==undefined&&input.formationMode!=='free'&&input.formationMode!=='fixed')return null
  if(input.trainType!==undefined&&!trainTypes.has(input.trainType))return null
  const baseLiveryName=input.baseLiveryName===undefined?undefined:shortText(input.baseLiveryName,80)
  if(baseLiveryName===null)return null
@@ -47,7 +48,7 @@ export function normalizeRailFormation(input){
    seen.add(path);liveries.push({name:liveryName,sourcePath:path,revision:livery.revision,frames:Object.fromEntries(entries)})
   }
  }
- return {name,source:{repository:source.repository,revision:source.revision},order:'left-to-right',...(speed===undefined?{}:{speedKmh:speed}),...(input.couplingEnabled===true?{couplingEnabled:true}:{}),...(input.trainType?{trainType:input.trainType}:{}),...(baseLiveryName?{baseLiveryName}:{}),...(liveries.length?{liveries}:{}),formations}
+ return {name,source:{repository:source.repository,revision:source.revision},order:'left-to-right',...(speed===undefined?{}:{speedKmh:speed}),...(input.couplingEnabled===true?{couplingEnabled:true}:{}),...(input.formationMode==='free'?{formationMode:'free'}:{}),...(input.trainType?{trainType:input.trainType}:{}),...(baseLiveryName?{baseLiveryName}:{}),...(liveries.length?{liveries}:{}),formations}
 }
 export function normalizedOwnerEmail(value){
  return typeof value==='string'&&value.trim().length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())?value.trim().toLowerCase():''
