@@ -1,19 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-test('Playboard runs locally, with login and deliberate save actions only, no worker polling',async()=>{
+import {readBoardSave,exportBoardSave,writeBoardSave,isPristineBoardSave,BOARD_SAVE_KEY} from '../src/lib/board-save.mjs'
+const storage=entries=>{const map=new Map(entries);let writes=0;return {map,get writes(){return writes},getItem:k=>map.get(k),setItem:(k,v)=>{writes++;map.set(k,v)}}}
+test('the new project board does not advance, reset, or show old property gameplay',async()=>{
  const app=await readFile(new URL('../src/App.vue',import.meta.url),'utf8')
  const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8')
- const property=await readFile(new URL('../src/components/PropertyBoard.vue',import.meta.url),'utf8')
  assert.match(app,/standardClock=\(\)=>clock.now\(\)/)
  assert.match(app,/API\+'\/api\/time'/)
  assert.match(world,/표준시간/)
  assert.match(app,/await synchronizeLogin\(\)/)
  assert.match(app,/\/api\/save/)
  assert.doesNotMatch(app,/setInterval|\/api\/property\/state/)
- assert.doesNotMatch(world,/propertyRequest|serverEstate|BroadcastChannel|accountMode|props.readOnly/)
- assert.match(world,/localStorage.setItem\(KEY/)
- assert.doesNotMatch(property,/workers.dev|fetch\(/)
- assert.match(property,/propertyMarket\(props.now\)/)
- assert.match(property,/starterJobs\(props.now\)/)
+ assert.match(world,/aria-label="프로젝트 보드"/)
+ assert.doesNotMatch(world,/PropertyBoard|settleEstate|propertyAction|부동산 초기화/)
+})
+test('legacy user save is read without modifying storage or automatic progression',()=>{
+ const raw={timeModel:'server-standard-v1',propertyGame:{cash:12345,owned:[{id:'abc'}]},custom:{note:'keep'}}
+ const s=storage([[BOARD_SAVE_KEY,JSON.stringify(raw)]])
+ const loaded=readBoardSave(s)
+ assert.deepEqual(loaded,raw);assert.equal(s.writes,0)
+ assert.deepEqual(exportBoardSave(loaded,100),raw)
+ assert.equal(isPristineBoardSave(loaded),false)
+ writeBoardSave(s,loaded);assert.equal(s.writes,1)
+})
+test('new empty board is pristine without creating a local or cloud record on entry',()=>{
+ const s=storage([])
+ assert.equal(isPristineBoardSave(readBoardSave(s)),true);assert.equal(s.writes,0)
 })
