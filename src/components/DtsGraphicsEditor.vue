@@ -9,7 +9,7 @@ const entries=catalog.entries.map(entry=>{const parts=entry.path.split('/');retu
 const category=ref('locomotive'),family=ref('KTX'),query=ref('')
 const selectedPath=ref('src/locomotive/KTX/KTX_Eum/KTX_Eum.png')
 const zoom=ref(2),width=ref(0),height=ref(0),imageError=ref(false),loading=ref(false),definitionError=ref(false)
-const sets=ref([]),selectedSetId=ref(''),direction=ref(3)
+const sets=ref([]),selectedSetId=ref('')
 const families=computed(()=>[...new Set(entries.filter(e=>e.category===category.value).map(e=>e.family))].sort((a,b)=>a.localeCompare(b)))
 const filtered=computed(()=>{const q=query.value.trim().toLowerCase();return entries.filter(e=>e.category===category.value&&(!family.value||e.family===family.value)&&(!q||e.path.toLowerCase().includes(q)))})
 const selected=computed(()=>filtered.value.find(e=>e.path===selectedPath.value)||filtered.value[0]||null)
@@ -17,14 +17,14 @@ const rawRoot='https://raw.githubusercontent.com/'+catalog.repository+'/'+catalo
 const rawUrl=path=>rawRoot+path.split('/').map(encodeURIComponent).join('/')
 const sourceUrl=computed(()=>selected.value?rawUrl(selected.value.path):'')
 const githubUrl=computed(()=>selected.value?'https://github.com/'+catalog.repository+'/blob/'+catalog.revision+'/'+selected.value.path.split('/').map(encodeURIComponent).join('/'):'')
-const visibleSets=computed(()=>sets.value.map(set=>({...set,directions:Object.fromEntries(Object.entries(set.directions).filter(([,f])=>validSpriteCrop(f,width.value,height.value)))})).filter(set=>Object.keys(set.directions).length))
+const visibleSets=computed(()=>sets.value.map(set=>({...set,directions:Object.fromEntries(Object.entries(set.directions).filter(([n,f])=>n==='7'&&validSpriteCrop(f,width.value,height.value)))})).filter(set=>Object.keys(set.directions).length))
 const activeSet=computed(()=>visibleSets.value.find(set=>set.id===selectedSetId.value)||visibleSets.value[0]||null)
-const activeDirection=computed(()=>activeSet.value?.directions[direction.value]?direction.value:activeSet.value?.directions[3]?3:7)
-const crop=computed(()=>activeSet.value?.directions[activeDirection.value]||{x:0,y:0,w:0,h:0})
+const activeDirection=7
+const crop=computed(()=>activeSet.value?.directions[activeDirection]||{x:0,y:0,w:0,h:0})
 const scriptCache=new Map();let lookup=0
 function chooseCategory(value){category.value=value;family.value='';query.value=''}
 function onLoad(event){width.value=event.target.naturalWidth;height.value=event.target.naturalHeight;imageError.value=false}
-function selectSide(set,n){selectedSetId.value=set.id;direction.value=n}
+function selectSide(set){selectedSetId.value=set.id}
 function spriteStyle(frame){return {width:frame.w*zoom.value+'px',height:frame.h*zoom.value+'px',backgroundImage:'url("'+sourceUrl.value+'")',backgroundSize:width.value*zoom.value+'px '+height.value*zoom.value+'px',backgroundPosition:-frame.x*zoom.value+'px '+(-frame.y*zoom.value)+'px'}}
 async function fetchScript(path){
  if(!scriptCache.has(path)){
@@ -34,7 +34,7 @@ async function fetchScript(path){
  return scriptCache.get(path)
 }
 watch(selected,async entry=>{
- const request=++lookup;zoom.value=2;width.value=0;height.value=0;imageError.value=false;definitionError.value=false;sets.value=[];selectedSetId.value='';direction.value=3
+ const request=++lookup;zoom.value=2;width.value=0;height.value=0;imageError.value=false;definitionError.value=false;sets.value=[];selectedSetId.value=''
  if(!entry){loading.value=false;return}
  loading.value=true
  try{
@@ -78,23 +78,23 @@ watch(selected,async entry=>{
      <div class="dts-detail-head"><div><h2>{{selected.name}}</h2><p>{{selected.path}}</p></div><a :href="githubUrl" target="_blank" rel="noopener noreferrer">원본 파일</a></div>
      <div class="dts-controls"><span>{{width?width+' × '+height+' px':'원본 불러오는 중'}} · {{Math.ceil(selected.bytes/1024)}} KB</span><div><button v-for="factor in [1,2,3]" :key="factor" type="button" :aria-pressed="zoom===factor" @click="zoom=factor">{{factor}}×</button></div></div>
      <img class="source-probe" :key="selected.path" :src="sourceUrl" alt="" aria-hidden="true" @load="onLoad" @error="imageError=true" />
-     <div class="dts-canvas" aria-label="3번 7번 차량 스프라이트 선택">
+     <div class="dts-canvas" aria-label="7번 왼쪽 진행 차량 스프라이트 선택">
       <p v-if="loading">원본 PNML 방향 정의 불러오는 중…</p>
       <p v-else-if="imageError||definitionError">원본 그래픽 또는 방향 정의를 불러오지 못했어요. <a :href="githubUrl" target="_blank" rel="noopener noreferrer">원본 확인</a></p>
       <p v-else-if="!width">원본 이미지 불러오는 중…</p>
-      <p v-else-if="!visibleSets.length">선택 가능한 3번·7번 방향 정의가 없습니다. 로고·마스크 등 보조 그래픽일 수 있습니다.</p>
+      <p v-else-if="!visibleSets.length">선택 가능한 7번 방향 정의가 없습니다. 로고·마스크 등 보조 그래픽일 수 있습니다.</p>
       <div v-else class="side-list">
        <div v-for="(set,index) in visibleSets" :key="set.id" class="side-row">
         <div class="side-name"><strong>{{index+1}}. {{set.id}}</strong></div>
         <div class="side-options">
-         <button v-for="n in [3,7]" :key="n" type="button" :disabled="!set.directions[n]" :aria-pressed="activeSet?.id===set.id&&activeDirection===n" @click="selectSide(set,n)">
-          <span>{{n}}번</span><i v-if="set.directions[n]" class="side-sprite" :style="spriteStyle(set.directions[n])"></i><small v-else>정의 없음</small>
+         <button type="button" :aria-pressed="activeSet?.id===set.id" @click="selectSide(set)">
+          <span>← 7번</span><i class="side-sprite" :style="spriteStyle(set.directions[7])"></i>
          </button>
         </div>
        </div>
       </div>
      </div>
-     <p class="dts-note">원본 PNML 기준 3번·7번 방향만 표시합니다. 선택한 차량의 좌표는 아래 폼에 자동 입력됩니다.</p>
+     <p class="dts-note">원본 PNML 기준 7번(← 진행 방향)만 표시합니다. 선택한 차량의 좌표는 아래 폼에 자동 입력됩니다.</p>
     </template>
     <p v-else>그래픽을 선택하세요.</p>
     <DtsFormationForm  :crop="crop" :direction="activeDirection" :sprite-set="activeSet?.id" :directions="activeSet?.directions" :source-path="selected?.path" :source-url="sourceUrl" :width="width" :height="height" :repository="catalog.repository" :revision="catalog.revision" />

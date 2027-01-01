@@ -28,7 +28,7 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
   <div class="form-heading"><h2>편성 세팅</h2><span>{{total}}량</span></div>
   <label class="form-name">편성명<input v-model="name" placeholder="예: KTX-이음 6량" /></label>
   <div class="vehicle-form">
-   <p class="selection-note">위의 3번·7번 방향 중 원하는 차량을 선택하세요. 원본 좌표가 자동 입력됩니다.</p>
+   <p class="selection-note">위의 7번(← 진행 방향)에서 원하는 차량을 선택하세요. 원본 좌표가 자동 입력됩니다.</p>
    <div class="vehicle-fields">
     <label>차량명<input v-model="vehicleName" placeholder="차량명" /></label>
     <label>차량 구분<select v-model="role"><option v-for="r in roles" :key="r.id" :value="r.id">{{r.label}}</option></select></label>
@@ -52,7 +52,7 @@ function downloadJson(){const blob=new Blob([json.value+'\n'],{type:'application
   <div class="export-buttons"><button type="button" :disabled="!name.trim()||!vehicles.length" @click="copyJson">JSON 복사</button><button type="button" :disabled="!name.trim()||!vehicles.length" @click="downloadJson">JSON 저장</button></div>
   <details v-if="vehicles.length"><summary>편성 데이터 보기</summary><textarea readonly :value="json" aria-label="편성 JSON"></textarea></details>
   <p v-if="notice" role="status" class="selection-note">{{notice}}</p>
-  <p class="selection-note">편성 데이터는 원본 경로·스프라이트 세트·3번/7번 좌표를 기록합니다. 저장소 자동 수정은 하지 않습니다.</p>
+  <p class="selection-note">편성 데이터는 원본 경로·스프라이트 세트·7번 좌표를 기록합니다. 저장소 자동 수정은 하지 않습니다.</p>
  </section>
 </template>
 <style scoped>
