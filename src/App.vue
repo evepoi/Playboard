@@ -5,13 +5,16 @@ import {beginProtectedRequest,setPendingSave} from './lib/update-safety.mjs'
 import {decideLoginSync,saveDigest,validRemote} from './lib/login-sync.mjs'
 import {createStandardClock} from './lib/standard-clock.mjs'
 const API='https://playboard-api.evepoi.workers.dev'
-const clock=window.__playboardStandardClock??=createStandardClock({fetchTime:async()=>{
- const res=await fetch(API+'/api/time',{cache:'no-store',signal:AbortSignal.timeout(6000)})
- if(!res.ok)throw Error('time unavailable')
- return res.json()
+const clock=window.__playboardStandardClockV2??=createStandardClock({fetchTime:async()=>{
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000)
+ try{
+  const res=await fetch(API+'/api/time',{cache:'no-store',signal:controller.signal})
+  if(!res.ok)throw Error('time unavailable')
+  return await res.json()
+ }finally{clearTimeout(timer)}
 }})
 const clockMode=ref(clock.mode)
-const standardClock=()=>clock.now()
+const standardClock=()=>{if(clock.hasDrift())recoverClock();return clock.now()}
 const GOOGLE_CLIENT='180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com'
 const SESSION='playboard.sync.session.v1',OWNER='playboard.sync.owner.v1',BACKUP='playboard.sync.backup.v1'
 const metaKey=id=>'playboard.sync.meta.v1:'+id
@@ -110,8 +113,19 @@ async function continueLocal(){
  try{if(token)await request('/api/auth/logout',{method:'POST'})}catch{}
  finally{conflict.value=null;clearSession();notice.value='기기 기록 유지';busy.value=false;done()}
 }
-onMounted(()=>{clock.sync().then(mode=>{if(alive)clockMode.value=mode});if(!token)loadGoogle()})
-onUnmounted(()=>{alive=false})
+function updateClockMode(mode){if(alive)clockMode.value=mode}
+function recoverClock(){if(!document.hidden&&navigator.onLine!==false)clock.resume().then(updateClockMode)}
+onMounted(()=>{
+ clock.sync().then(updateClockMode);if(!token)loadGoogle()
+ document.addEventListener('visibilitychange',recoverClock)
+ window.addEventListener('pageshow',recoverClock)
+ window.addEventListener('focus',recoverClock)
+ window.addEventListener('online',recoverClock)
+})
+onUnmounted(()=>{
+ alive=false;document.removeEventListener('visibilitychange',recoverClock)
+ window.removeEventListener('pageshow',recoverClock);window.removeEventListener('focus',recoverClock);window.removeEventListener('online',recoverClock)
+})
 </script>
 <template>
  <WorldPreview ref="view" :standard-clock="standardClock" :clock-mode="clockMode" :sync-busy="busy||!!conflict||clockMode==='loading'">

@@ -59,9 +59,9 @@ function onVisible(){if(!document.hidden)updateClock()}
 onMounted(()=>{
  world.value=readBoardSave(localStorage)
  desktopMedia.addEventListener('change',updateDesktop)
- updateClock();timer=setInterval(updateClock,1000);document.addEventListener('visibilitychange',onVisible)
+ updateClock();timer=setInterval(updateClock,1000);document.addEventListener('visibilitychange',onVisible);window.addEventListener('pageshow',onVisible);window.addEventListener('focus',onVisible)
 })
-onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);desktopMedia.removeEventListener('change',updateDesktop);releaseImagePreview?.()})
+onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('pageshow',onVisible);window.removeEventListener('focus',onVisible);desktopMedia.removeEventListener('change',updateDesktop);releaseImagePreview?.()})
 </script>
 <template>
  <div class="board">
