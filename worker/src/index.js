@@ -3,6 +3,7 @@ import {propertyOnlySave} from './property-only-save.mjs';
 import {sharedMarket,accountState,propertyAction} from './property-account.mjs';
 import {starterJobs} from './property-jobs.mjs';
 import {normalizeRailFormation,normalizedOwnerEmail,isVerifiedRailOwner,sameFixedFormationBase} from './rail-formation-stage.mjs';
+import {normalizeRailOperations} from './rail-operations.mjs';
 const CLIENT_ID = "180344237319-401i6hqov75l755mlf2u99bljkr276bb.apps.googleusercontent.com";
 const ORIGIN = "https://evepoi.github.io";
 const decode = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")), c=>c.charCodeAt(0));
@@ -99,7 +100,8 @@ export default {
       if(session.rail_owner_hash!==await hash("rail-owner:"+owner))return json({error:"publish_owner_required"},403);
       if(method==="GET"){
         const result=await env.DB.prepare("SELECT save_id,formation_id,payload,saved_at,published_at FROM (SELECT *,ROW_NUMBER() OVER(PARTITION BY formation_id ORDER BY saved_at DESC,save_id DESC) AS ordering FROM rail_formation_staging WHERE user_id=?) WHERE ordering=1 ORDER BY saved_at DESC").bind(session.user_id).all();
-        return json({formations:result.results.map(row=>({saveId:row.save_id,formationId:row.formation_id,formation:JSON.parse(row.payload).deleted===true?null:JSON.parse(row.payload),deleted:JSON.parse(row.payload).deleted===true,savedAt:row.saved_at,publishedAt:row.published_at}))});
+        const rows=result.results.map(row=>({...row,data:JSON.parse(row.payload)})),config=rows.find(row=>row.data.recordType==='rail-operations');
+        return json({operations:config?{...config.data,savedAt:config.saved_at,publishedAt:config.published_at}:null,formations:rows.filter(row=>row.data.recordType!=='rail-operations').map(row=>({saveId:row.save_id,formationId:row.formation_id,formation:row.data.deleted===true?null:row.data,deleted:row.data.deleted===true,savedAt:row.saved_at,publishedAt:row.published_at}))});
       }
       if(Number(request.headers.get("Content-Length"))>262144)return json({error:"too_large"},413);
       const raw=await request.text();if(new TextEncoder().encode(raw).length>262144)return json({error:"too_large"},413);
@@ -108,13 +110,25 @@ export default {
         const id=input?.formationId,expected=input?.savedAt;
         if(typeof id!=="string"||!/^[a-f0-9]{64}$/.test(id)||!Number.isSafeInteger(expected)||expected<=0)return json({error:"invalid_formation"},400);
         const last=await env.DB.prepare("SELECT save_id,payload,saved_at,published_at FROM rail_formation_staging WHERE formation_id=? AND user_id=? ORDER BY saved_at DESC,save_id DESC LIMIT 1").bind(id,session.user_id).first();
-        if(!last)return json({error:"formation_not_found"},404);
+        if(!last||JSON.parse(last.payload).recordType==='rail-operations')return json({error:"formation_not_found"},404);
         if(JSON.parse(last.payload).deleted===true)return json({formationId:id,deleted:true,savedAt:last.saved_at});
         if(last.saved_at!==expected)return json({error:"formation_conflict"},409);
         const saveId=crypto.randomUUID(),now=Math.max(Date.now(),last.saved_at+1);
         const result=await env.DB.prepare("INSERT INTO rail_formation_staging(save_id,formation_id,user_id,payload,saved_at) SELECT ?,?,?,?,? WHERE (SELECT save_id FROM rail_formation_staging WHERE formation_id=? AND user_id=? ORDER BY saved_at DESC,save_id DESC LIMIT 1)=?").bind(saveId,id,session.user_id,JSON.stringify({deleted:true}),now,id,session.user_id,last.save_id).run();
         if(result.meta.changes!==1)return json({error:"formation_conflict"},409);
         return json({formationId:id,deleted:true,savedAt:now},201);
+      }
+      if(input?.recordType==='rail-operations'){
+        const config=normalizeRailOperations(input),expected=input.expectedSavedAt;
+        if(!config||!Number.isSafeInteger(expected)||expected<0)return json({error:'invalid_operations'},400);
+        const id=await hash('rail-operations:'+session.user_id),payload=JSON.stringify(config);
+        const last=await env.DB.prepare("SELECT save_id,payload,saved_at,published_at FROM rail_formation_staging WHERE formation_id=? AND user_id=? ORDER BY saved_at DESC,save_id DESC LIMIT 1").bind(id,session.user_id).first();
+        if(last?.payload===payload)return json({operations:{...config,savedAt:last.saved_at,publishedAt:last.published_at}});
+        if((last?.saved_at??0)!==expected)return json({error:'formation_conflict'},409);
+        const saveId=crypto.randomUUID(),now=Math.max(Date.now(),(last?.saved_at??0)+1);
+        const result=await env.DB.prepare("INSERT INTO rail_formation_staging(save_id,formation_id,user_id,payload,saved_at) SELECT ?,?,?,?,? WHERE COALESCE((SELECT save_id FROM rail_formation_staging WHERE formation_id=? AND user_id=? ORDER BY saved_at DESC,save_id DESC LIMIT 1),'')=?").bind(saveId,id,session.user_id,payload,now,id,session.user_id,last?.save_id??'').run();
+        if(result.meta.changes!==1)return json({error:'formation_conflict'},409);
+        return json({operations:{...config,savedAt:now,publishedAt:null}},201);
       }
       const formation=normalizeRailFormation(input);if(!formation)return json({error:"invalid_formation"},400);
       const formationId=await hash((formation.formationMode==="free"?"rail-free-formation:":"rail-formation:")+session.user_id+":"+formation.name.normalize("NFKC").toLowerCase()),payload=JSON.stringify(formation);

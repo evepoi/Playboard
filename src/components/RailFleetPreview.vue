@@ -4,12 +4,12 @@ import catalog from '../data/dts-graphics.json'
 import published from '../data/rail-formations.json'
 import RailRandomTraffic from './RailRandomTraffic.vue'
 import {trafficGroup} from '../lib/rail-random-traffic.mjs'
+import {effectiveRailOperations,operationalRecords} from '../lib/rail-operations.mjs'
 import {cachedViewerFleet,rememberViewerFleet,cachedViewerRecords,rememberViewerRecords,clearViewerCache} from '../lib/rail-viewer-cache.mjs'
 import {resolveLiverySides,isRollingStockType,trainTypeLabel} from '../lib/rail-livery.mjs'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {DEFAULT_RUN_SPEED_KMH,validRunSpeed,mergeFleetRecords} from '../lib/rail-run-preview.mjs'
 const props=defineProps({signedIn:Boolean,viewerKey:String,cloudList:Function,cloudDelete:Function,savedVersion:{type:Number,default:0},active:{type:Boolean,default:true}})
-const emit=defineEmits(['edit-variant'])
 const resolver=createDtsResolver(catalog)
 const fleet=ref(cachedViewerFleet(props.viewerKey)),loading=ref(false),notice=ref('')
 const viewerStarted=ref(fleet.value.length>0)
@@ -31,12 +31,12 @@ async function resolveCar(vehicle,revision){
 }
 async function load(force=false){
  const request=++requestId,owner=props.viewerKey;loading.value=true;notice.value=''
- let staged=[]
- if(props.signedIn&&props.cloudList){try{const data=await props.cloudList(force);staged=Array.isArray(data.formations)?data.formations:[]}catch{if(request===requestId){notice.value=fleet.value.length?'목록 갱신 실패 · 기존 운행을 유지합니다.':'클라우드 편성을 불러오지 못해 발행된 자료만 표시합니다.';if(savedRecords.value.length||fleet.value.length){loading.value=false;return}}}}
+ let staged=[],cloudConfig=null
+ if(props.signedIn&&props.cloudList){try{const data=await props.cloudList(force);staged=Array.isArray(data.formations)?data.formations:[];cloudConfig=data.operations??null}catch{if(request===requestId){notice.value=fleet.value.length?'목록 갱신 실패 · 기존 운행을 유지합니다.':'클라우드 편성을 불러오지 못해 발행된 자료만 표시합니다.';if(savedRecords.value.length||fleet.value.length){loading.value=false;return}}}}
  const allRecords=mergeFleetRecords(published,staged)
  if(request!==requestId)return
  savedRecords.value=allRecords;rememberViewerRecords(owner,allRecords)
- const records=allRecords.filter(record=>!isRollingStockType(record.formation.trainType)),previous=new Map(fleet.value.map(f=>[f.id,f]));let failed=0
+ const records=operationalRecords(allRecords,effectiveRailOperations(published,cloudConfig)),previous=new Map(fleet.value.map(f=>[f.id,f]));let failed=0
  const resolved=await Promise.all(records.map(async record=>{
   const f=record.formation
   if(f.source.repository!==catalog.repository)return null
@@ -44,7 +44,7 @@ async function load(force=false){
    const [forward,reverse]=await Promise.all(['forward','reverse'].map(side=>Promise.all(f.formations[side].vehicles.map(v=>resolveCar(v,f.source.revision)))))
    if(!forward.length||!reverse.length)return null
    const liveries=(await Promise.all((f.liveries??[]).map(async l=>{try{return await resolveLiverySides(f.formations.forward.vehicles,f.formations.reverse.vehicles,l,resolveCar)}catch{failed++;return null}}))).filter(Boolean)
-   return {id:record.id,name:f.name,trainType:f.trainType??'',baseLiveryName:f.baseLiveryName??'',liveries,couplingEnabled:f.couplingEnabled===true,speedKmh:validRunSpeed(f.speedKmh)?f.speedKmh:DEFAULT_RUN_SPEED_KMH,forward,reverse}
+   return {id:record.id,name:record.displayName??f.name,trainType:f.trainType??'',baseLiveryName:f.baseLiveryName??'',liveries,couplingEnabled:f.couplingEnabled===true,speedKmh:validRunSpeed(f.speedKmh)?f.speedKmh:DEFAULT_RUN_SPEED_KMH,forward,reverse}
   }catch{failed++;return previous.get(record.id)??null}
  }))
  if(request!==requestId)return
@@ -62,9 +62,9 @@ onBeforeUnmount(()=>{requestId++})
   <header><div><h2>저장 편성 관람</h2><span>저장 {{savedRecords.length}}개 · 관람 {{runnableCount}}개</span></div><button type="button" :disabled="loading" @click="load(true)">목록 갱신</button></header>
   <p v-if="loading&&!viewerStarted">저장한 열차 편성 불러오는 중…</p>
   <p v-else-if="!viewerStarted&&!savedRecords.length">{{signedIn?'저장된 편성이 없습니다.':'발행된 편성이 없습니다. 임시 저장 편성은 로그인 후 관람할 수 있습니다.'}}</p>
-  <p v-if="savedRecords.length&&!loading&&!runnableCount">관람 가능한 운행 편성이 아직 없습니다. 저장 자료는 아래 목록에서 확인할 수 있습니다.</p>
+  <p v-if="savedRecords.length&&!loading&&!runnableCount">운행 목록에 관람 가능한 열차가 없습니다. 아래 운행 목록에서 선택하세요.</p>
   <RailRandomTraffic v-if="active&&(viewerStarted||savedRecords.length>0)" :key="viewerKey" :fleet="fleet" :persistence-key="viewerKey" layout="through" />
-  <details class="saved-inventory"><summary>전체 저장 목록 ({{savedRecords.length}})</summary><div v-if="savedRecords.length" class="saved-inventory-list"><div v-for="row in savedRecords" :key="row.id" class="saved-inventory-group"><div class="saved-inventory-row"><strong>{{row.formation.name}}</strong><span>{{trainTypeLabel(row.formation.trainType)||'미분류'}} · {{isPublished(row)?'발행 완료':'임시 저장'}}</span><button v-if="signedIn&&row.formation.formationMode!=='free'" type="button" class="variant-action" :disabled="loading||deleting||(row.formation.liveries?.length||0)>=12" @click="emit('edit-variant',row,null)">도색·개조 추가</button><button v-if="signedIn&&cloudDelete" type="button" class="delete-saved" :disabled="deleting||loading" :aria-label="row.formation.name+' 삭제'" @click="removeSaved(row)">삭제</button></div><div class="variant-inventory"><div>└ {{row.formation.baseLiveryName||'기본형'}}</div><div v-for="(variant,index) in row.formation.liveries||[]" :key="variant.id||index" class="variant-inventory-row"><span>└ {{variant.name}} · {{variant.variantType==='refit'?'개조형':'도색변경'}}</span><button v-if="signedIn&&row.formation.formationMode!=='free'&&variant.kind==='manual'" type="button" class="variant-action" :disabled="loading||deleting" @click="emit('edit-variant',row,variant)">편집</button></div></div></div></div><p v-else>{{loading?'저장 목록 확인 중…':'저장 자료가 없습니다.'}}</p></details>
+  <details class="saved-inventory"><summary>전체 저장 목록 ({{savedRecords.length}})</summary><div v-if="savedRecords.length" class="saved-inventory-list"><div v-for="row in savedRecords" :key="row.id" class="saved-inventory-group"><div class="saved-inventory-row"><strong>{{row.formation.name}}</strong><span>{{trainTypeLabel(row.formation.trainType)||'미분류'}} · {{isPublished(row)?'발행 완료':'임시 저장'}}</span><button v-if="signedIn&&cloudDelete" type="button" class="delete-saved" :disabled="deleting||loading" :aria-label="row.formation.name+' 삭제'" @click="removeSaved(row)">삭제</button></div><div class="variant-inventory"><div>└ {{row.formation.baseLiveryName||'기본형'}}</div><div v-for="(variant,index) in row.formation.liveries||[]" :key="variant.id||index" class="variant-inventory-row"><span>└ {{variant.name}} · {{variant.variantType==='refit'?'개조형':'도색변경'}}</span></div></div></div></div><p v-else>{{loading?'저장 목록 확인 중…':'저장 자료가 없습니다.'}}</p></details>
   <p v-if="unclassified">미분류 {{unclassified}}개 편성은 관람에서 제외됩니다. 편성 에디터에서 열차 종류를 지정하세요.</p>
   <p v-if="deleteNotice" role="status">{{deleteNotice}}</p>
   <p v-if="notice" role="status">{{notice}}</p>

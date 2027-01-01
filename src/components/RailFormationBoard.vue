@@ -2,13 +2,15 @@
 import {ref,onMounted} from 'vue'
 import DtsSprite from './DtsSprite.vue'
 import RailRandomTraffic from './RailRandomTraffic.vue'
-import {DEFAULT_RUN_SPEED_KMH,validRunSpeed} from '../lib/rail-run-preview.mjs'
+import {DEFAULT_RUN_SPEED_KMH,validRunSpeed,mergeFleetRecords} from '../lib/rail-run-preview.mjs'
 import catalog from '../data/dts-graphics.json'
 import published from '../data/rail-formations.json'
+import {effectiveRailOperations,operationalRecords} from '../lib/rail-operations.mjs'
+const roster=operationalRecords(mergeFleetRecords(published,[]),effectiveRailOperations(published,null))
 import {trainTypeLabel,resolveLiverySides} from '../lib/rail-livery.mjs'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 const resolver=createDtsResolver(catalog)
-const rows=ref([]),loading=ref(published.length>0),activePreview=ref('')
+const rows=ref([]),loading=ref(roster.length>0),activePreview=ref('')
 const togglePreview=id=>{activePreview.value=activePreview.value===id?'':id}
 const canRun=formation=>Object.values(formation.formations).every(side=>side.length&&side.every(v=>!v.unavailable))
 const sides=[{id:'forward',label:'← 순방향'},{id:'reverse',label:'역방향 →'}]
@@ -18,16 +20,17 @@ async function resolveVehicle(vehicle,version){
  catch{try{return {...await resolver.resolve(vehicle,version,{latest:false}),usingSaved:true}}catch{return {...vehicle,unavailable:true}}}
 }
 onMounted(async()=>{
- try{rows.value=await Promise.all(published.map(async formation=>{
+ try{rows.value=await Promise.all(roster.map(async record=>{
+  const formation=record.formation
   const resolved=await Promise.all(sides.map(async side=>[side.id,await Promise.all(formation.formations[side.id].vehicles.map(vehicle=>resolveVehicle(vehicle,formation.source.revision)))]))
   const liveries=(await Promise.all((formation.liveries??[]).map(async l=>{try{const v=await resolveLiverySides(formation.formations.forward.vehicles,formation.formations.reverse.vehicles,l,resolveVehicle);return [...v.forward,...v.reverse].some(r=>r.unavailable)?null:v}catch{return null}}))).filter(Boolean)
-  return {id:formation.id,name:formation.name,formationMode:formation.formationMode??'fixed',trainType:formation.trainType??'',baseLiveryName:formation.baseLiveryName??'',liveries,couplingEnabled:formation.couplingEnabled===true,speedKmh:validRunSpeed(formation.speedKmh)?formation.speedKmh:DEFAULT_RUN_SPEED_KMH,formations:Object.fromEntries(resolved)}
+  return {id:record.id,name:record.displayName??formation.name,formationMode:formation.formationMode??'fixed',trainType:formation.trainType??'',baseLiveryName:formation.baseLiveryName??'',liveries,couplingEnabled:formation.couplingEnabled===true,speedKmh:validRunSpeed(formation.speedKmh)?formation.speedKmh:DEFAULT_RUN_SPEED_KMH,formations:Object.fromEntries(resolved)}
  }))}finally{loading.value=false}
 })
 </script>
 <template>
  <section class="rail-board" aria-label="발행된 고정편성">
-  <header><h2>저장편성</h2><span>{{published.length}}편성</span></header>
+  <header><h2>저장편성</h2><span>{{roster.length}}편성</span></header>
   <p v-if="loading" class="empty">원본 차량 그래픽 불러오는 중…</p>
   <p v-else-if="!rows.length" class="empty">아직 발행된 편성이 없습니다. 자정 발행 후 표시됩니다.</p>
   <article v-for="formation in rows" :key="formation.id" class="rail-card">
