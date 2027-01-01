@@ -1,3 +1,4 @@
+const trainTypes=new Set(['ultra','highspeed','conventional','metro','freight'])
 const roles=new Set(['lead','middle','tail','engine','wagon'])
 const shortText=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=max&&!/[\x00-\x1f\x7f]/.test(v)?v.trim():null
 const integer=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max
@@ -6,6 +7,9 @@ export function normalizeRailFormation(input){
  const name=shortText(input?.name,80),source=input?.source
  if(!name||source?.repository!=='DTS-NewGRF/DTS_World'||!(/^[a-f0-9]{40}$/.test(source.revision))||input.order!=='left-to-right')return null
  if(input.couplingEnabled!==undefined&&typeof input.couplingEnabled!=='boolean')return null
+ if(input.trainType!==undefined&&!trainTypes.has(input.trainType))return null
+ const baseLiveryName=input.baseLiveryName===undefined?undefined:shortText(input.baseLiveryName,80)
+ if(baseLiveryName===null)return null
  const speed=input.speedKmh
  if(speed!==undefined&&!integer(speed,10,600))return null
  const formations={}
@@ -23,7 +27,27 @@ export function normalizeRailFormation(input){
   }
   formations[key]={direction:7,travel,vehicles}
  }
- return {name,source:{repository:source.repository,revision:source.revision},order:'left-to-right',...(speed===undefined?{}:{speedKmh:speed}),...(input.couplingEnabled===true?{couplingEnabled:true}:{}),formations}
+ const liveries=[]
+ if(input.liveries!==undefined){
+  if(!Array.isArray(input.liveries)||input.liveries.length>12)return null
+  const baseRows=[...formations.forward.vehicles,...formations.reverse.vehicles],basePath=baseRows[0].sourcePath,seen=new Set(),baseIds=new Set(baseRows.map(v=>v.spriteSet))
+  const folder=p=>p.slice(0,p.lastIndexOf('/'))
+  for(const livery of input.liveries){
+   const liveryName=shortText(livery?.name,80),path=livery?.sourcePath,frames=livery?.frames
+   if(!liveryName||!sourcePath(path)||path===basePath||folder(path)!==folder(basePath)||seen.has(path)||!/^[a-f0-9]{40}$/.test(livery.revision)||!frames||typeof frames!=='object'||Array.isArray(frames)||Object.keys(frames).length>200)return null
+   if(baseRows.some(v=>v.sourcePath!==basePath)||Object.keys(frames).some(k=>!baseIds.has(k)))return null
+   const entries=[]
+   for(const row of baseRows){
+    if(entries.some(([id])=>id===row.spriteSet))continue
+    const frame=Object.hasOwn(frames,row.spriteSet)?frames[row.spriteSet]:null,crop=frame?.crop,id=shortText(frame?.spriteSet,160)
+    if(!id||!/^\w+$/.test(id)||!crop||!integer(crop.x,0,8192)||!integer(crop.y,0,8192)||crop.w!==row.crop.w||crop.h!==row.crop.h||crop.x+crop.w>8192||crop.y+crop.h>8192)return null
+    const cleanCrop={x:crop.x,y:crop.y,w:crop.w,h:crop.h};for(const k of ['offsetX','offsetY'])if(integer(crop[k],-4096,4096))cleanCrop[k]=crop[k]
+    entries.push([row.spriteSet,{spriteSet:id,crop:cleanCrop}])
+   }
+   seen.add(path);liveries.push({name:liveryName,sourcePath:path,revision:livery.revision,frames:Object.fromEntries(entries)})
+  }
+ }
+ return {name,source:{repository:source.repository,revision:source.revision},order:'left-to-right',...(speed===undefined?{}:{speedKmh:speed}),...(input.couplingEnabled===true?{couplingEnabled:true}:{}),...(input.trainType?{trainType:input.trainType}:{}),...(baseLiveryName?{baseLiveryName}:{}),...(liveries.length?{liveries}:{}),formations}
 }
 export function normalizedOwnerEmail(value){
  return typeof value==='string'&&value.trim().length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())?value.trim().toLowerCase():''

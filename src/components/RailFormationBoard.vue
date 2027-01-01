@@ -6,6 +6,7 @@ import RailRunPreview from './RailRunPreview.vue'
 import {DEFAULT_RUN_SPEED_KMH,validRunSpeed} from '../lib/rail-run-preview.mjs'
 import catalog from '../data/dts-graphics.json'
 import published from '../data/rail-formations.json'
+import {trainTypeLabel,resolveLiverySides} from '../lib/rail-livery.mjs'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 const resolver=createDtsResolver(catalog)
 const rows=ref([]),loading=ref(published.length>0),activePreview=ref('')
@@ -20,7 +21,8 @@ async function resolveVehicle(vehicle,version){
 onMounted(async()=>{
  try{rows.value=await Promise.all(published.map(async formation=>{
   const resolved=await Promise.all(sides.map(async side=>[side.id,await Promise.all(formation.formations[side.id].vehicles.map(vehicle=>resolveVehicle(vehicle,formation.source.revision)))]))
-  return {id:formation.id,name:formation.name,couplingEnabled:formation.couplingEnabled===true,speedKmh:validRunSpeed(formation.speedKmh)?formation.speedKmh:DEFAULT_RUN_SPEED_KMH,formations:Object.fromEntries(resolved)}
+  const liveries=(await Promise.all((formation.liveries??[]).map(async l=>{try{const v=await resolveLiverySides(formation.formations.forward.vehicles,formation.formations.reverse.vehicles,l,resolveVehicle);return [...v.forward,...v.reverse].some(r=>r.unavailable)?null:v}catch{return null}}))).filter(Boolean)
+  return {id:formation.id,name:formation.name,trainType:formation.trainType??'',baseLiveryName:formation.baseLiveryName??'',liveries,couplingEnabled:formation.couplingEnabled===true,speedKmh:validRunSpeed(formation.speedKmh)?formation.speedKmh:DEFAULT_RUN_SPEED_KMH,formations:Object.fromEntries(resolved)}
  }))}finally{loading.value=false}
 })
 </script>
@@ -30,7 +32,7 @@ onMounted(async()=>{
   <p v-if="loading" class="empty">원본 차량 그래픽 불러오는 중…</p>
   <p v-else-if="!rows.length" class="empty">아직 발행된 편성이 없습니다. 자정 발행 후 표시됩니다.</p>
   <article v-for="formation in rows" :key="formation.id" class="rail-card">
-   <div class="rail-card-heading"><div><h3>{{formation.name}}</h3><span>{{formation.speedKmh}} km/h<span v-if="formation.couplingEnabled"> · 중련 가능</span></span></div><button v-if="canRun(formation)" type="button" :aria-expanded="activePreview===formation.id" @click="togglePreview(formation.id)">{{activePreview===formation.id?'관람 접기':'운행 관람'}}</button></div>
+   <div class="rail-card-heading"><div><h3>{{formation.name}}</h3><span>{{formation.speedKmh}} km/h<span v-if="formation.trainType"> · {{trainTypeLabel(formation.trainType)}}</span><span v-if="formation.liveries.length"> · {{1+formation.liveries.length}}개 도색</span><span v-if="formation.couplingEnabled"> · 중련 가능</span></span></div><button v-if="canRun(formation)" type="button" :aria-expanded="activePreview===formation.id" @click="togglePreview(formation.id)">{{activePreview===formation.id?'관람 접기':'운행 관람'}}</button></div>
    <div v-for="side in sides" :key="side.id" class="rail-side">
     <div class="side-heading"><strong>{{side.label}}</strong><span>{{count(formation.formations[side.id])}}량</span></div>
     <div class="rail-track" :aria-label="formation.name+' '+side.label">
@@ -43,7 +45,7 @@ onMounted(async()=>{
     </div>
     <p v-if="formation.formations[side.id].some(v=>v.usingSaved||v.unavailable)" class="warning">일부 원본 변경 · 저장 당시 그래픽을 우선 표시합니다.</p>
    </div>
-   <RailRandomTraffic v-if="activePreview===formation.id&&canRun(formation)&&formation.couplingEnabled" :fleet="[{id:formation.id,name:formation.name,couplingEnabled:true,speedKmh:formation.speedKmh,forward:formation.formations.forward,reverse:formation.formations.reverse}]" />
+   <RailRandomTraffic v-if="activePreview===formation.id&&canRun(formation)&&(formation.couplingEnabled||formation.liveries.length)" :fleet="[{id:formation.id,name:formation.name,trainType:formation.trainType,baseLiveryName:formation.baseLiveryName,liveries:formation.liveries,couplingEnabled:formation.couplingEnabled,speedKmh:formation.speedKmh,forward:formation.formations.forward,reverse:formation.formations.reverse}]" />
    <RailRunPreview v-else-if="activePreview===formation.id&&canRun(formation)" :forward="formation.formations.forward" :reverse="formation.formations.reverse" :speed-kmh="formation.speedKmh" />
   </article>
  </section>

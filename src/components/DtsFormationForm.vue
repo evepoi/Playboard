@@ -6,6 +6,9 @@ import RailRandomTraffic from './RailRandomTraffic.vue'
 import {DEFAULT_RUN_SPEED_KMH,validRunSpeed} from '../lib/rail-run-preview.mjs'
 import catalog from '../data/dts-graphics.json'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
+import {TRAIN_TYPES,sameLiveryFolder,matchLiveryFrames,liveryFits,resolveLiverySides} from '../lib/rail-livery.mjs'
+import {parseSideSpriteSets,relatedGraphicScripts} from '../lib/dts-side-sprites.mjs'
+import {dtsRawUrl} from '../lib/dts-resolver.mjs'
 import {formationsForFile} from '../lib/dts-file-formations.mjs'
 import {validSpriteCrop,bidirectionalFormationExport,spriteRole,reorderFormation} from '../lib/dts-formation.mjs'
 const props=defineProps({repository:String,revision:String,sourcePath:String,active:{type:Boolean,default:true},signedIn:Boolean,cloudSave:Function,cloudList:Function})
@@ -14,12 +17,18 @@ const draftRevision=ref(props.revision)
 const resolver=createDtsResolver(catalog)
 const speedKmh=ref(DEFAULT_RUN_SPEED_KMH),couplingEnabled=ref(false)
 const name=ref(''),formations=ref({7:[],3:[]}),notice=ref('')
-const previewFleet=computed(()=>[{id:'draft',name:name.value.trim()||'편성 미리보기',speedKmh:speedKmh.value,couplingEnabled:true,forward:formations.value[7],reverse:formations.value[3]}])
+const trainType=ref(''),baseLiveryName=ref(''),liveries=ref([]),liveryPath=ref(''),liveryName=ref(''),liveryBusy=ref(false),liveryNotice=ref(''),previewLivery=ref(null)
+const baseRows=computed(()=>[...formations.value[7],...formations.value[3]])
+const liveryCandidates=computed(()=>catalog.entries.filter(e=>sameLiveryFolder(props.sourcePath,e.path)&&!/(?:logo|2cc|mask)/i.test(e.path.split('/').at(-1))&&!liveries.value.some(l=>l.sourcePath===e.path)))
+const displayFile=path=>path.split('/').at(-1).replace(/\.png$/i,'')
+const validLiveries=computed(()=>liveries.value.every(l=>liveryFits(baseRows.value,l)))
+const previewForward=computed(()=>previewLivery.value?.forward??formations.value[7]),previewReverse=computed(()=>previewLivery.value?.reverse??formations.value[3])
+const previewFleet=computed(()=>[{id:'draft',name:name.value.trim()||'편성 미리보기',speedKmh:speedKmh.value,couplingEnabled:true,forward:previewForward.value,reverse:previewReverse.value}])
 const activeDirection=ref(7)
 const tracks=[{id:7,label:'← 순방향 편성 영역'},{id:3,label:'역방향 편성 영역 →'}]
 const selectTrack=direction=>{activeDirection.value=direction}
 const countDirection=direction=>formations.value[direction].reduce((sum,row)=>sum+row.count,0)
-const canExport=computed(()=>!!name.value.trim()&&validRunSpeed(speedKmh.value)&&formations.value[7].length>0&&formations.value[3].length>0)
+const canExport=computed(()=>!!name.value.trim()&&validRunSpeed(speedKmh.value)&&formations.value[7].length>0&&formations.value[3].length>0&&validLiveries.value)
 let uid=0
 const movingId=ref(null),dropAt=ref(null),formRoot=ref(null)
 const cloudBusy=ref(false),cloudNotice=ref(''),cloudRows=ref([]),cloudOpen=ref(false)
@@ -28,8 +37,40 @@ const drafts=new Map(),touched=ref(false)
 let fileSequence=0,cloudFetched=false,listPromise=null
 const hasDraft=()=>touched.value||!!name.value.trim()||!!formations.value[7].length||!!formations.value[3].length
 let rowPointer=null
-const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value,speedKmh.value,couplingEnabled.value),null,2))
+const json=computed(()=>JSON.stringify(bidirectionalFormationExport(name.value,props.repository,draftRevision.value,formations.value,speedKmh.value,couplingEnabled.value,{trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value.map(l=>({...l,frames:Object.fromEntries(baseRows.value.filter(r=>Object.hasOwn(l.frames,r.spriteSet)).map(r=>[r.spriteSet,l.frames[r.spriteSet]]))}))}),null,2))
 
+const liveryScriptCache=new Map()
+async function readLiveryScript(path){
+ if(!liveryScriptCache.has(path))liveryScriptCache.set(path,fetch(dtsRawUrl(props.repository,props.revision,path)).then(r=>{if(!r.ok)throw Error('도색 정의를 불러오지 못했습니다.');return r.text()}).catch(error=>{liveryScriptCache.delete(path);throw error}))
+ return liveryScriptCache.get(path)
+}
+async function addLivery(){
+ if(liveryBusy.value||!liveryPath.value||!formations.value[7].length||!formations.value[3].length||liveries.value.length>=12)return
+ const sequence=fileSequence,path=liveryPath.value,base=props.sourcePath,rows=baseRows.value.slice()
+ liveryBusy.value=true;liveryNotice.value=''
+ try{
+  if(draftRevision.value!==props.revision)throw Error('최신 원본 편성으로 복원한 후 도색을 등록하세요.')
+  let frames=null
+  for(const script of relatedGraphicScripts(path,catalog.graphicScripts)){
+   try{const sets=parseSideSpriteSets(await readLiveryScript(script),path,catalog.templateSource);frames=matchLiveryFrames(base,rows,path,sets);if(frames)break}catch{}
+  }
+  if(!frames)throw Error('차량 구성이 같지 않거나 원본 7번 정의가 없습니다. 별도 편성으로 설정하세요.')
+  const livery={name:liveryName.value.trim()||displayFile(path),sourcePath:path,revision:props.revision,frames}
+  const preview=await resolveLiverySides(formations.value[7],formations.value[3],livery,(r,rev)=>resolver.resolve(r,rev))
+  if(sequence!==fileSequence||!liveryFits(baseRows.value,livery))return
+  liveries.value.push(livery);previewLivery.value={...preview,sourcePath:path};touched.value=true;liveryPath.value='';liveryName.value='';liveryNotice.value='도색을 등록했습니다.'
+ }catch(error){if(sequence===fileSequence)liveryNotice.value=error.message||'도색을 등록하지 못했습니다.'}
+ finally{liveryBusy.value=false}
+}
+async function showLivery(livery){
+ if(liveryBusy.value)return
+ const sequence=fileSequence;liveryBusy.value=true;liveryNotice.value=''
+ try{const preview=await resolveLiverySides(formations.value[7],formations.value[3],livery,async(r,rev)=>{try{return await resolver.resolve(r,rev)}catch{return resolver.resolve(r,rev,{latest:false})}});if(sequence===fileSequence)previewLivery.value={...preview,sourcePath:livery.sourcePath}}
+ catch(error){if(sequence===fileSequence)liveryNotice.value=error.message||'도색 미리보기를 불러오지 못했습니다.'}
+ finally{liveryBusy.value=false}
+}
+function removeLivery(path){liveries.value=liveries.value.filter(l=>l.sourcePath!==path);if(previewLivery.value?.sourcePath===path)previewLivery.value=null;touched.value=true}
+watch(()=>baseRows.value.map(r=>[r.id,r.count,r.spriteSet]),()=>{previewLivery.value=null},{deep:true})
 function insertVehicle(data,direction,index){
  if(!data?.sourcePath||data.sourcePath!==props.sourcePath||data.direction!==7||!validSpriteCrop(data.crop,data.sourceWidth,data.sourceHeight))return
  if(draftRevision.value!==props.revision){if(formations.value[7].length||formations.value[3].length){notice.value='이전 원본으로 복원한 편성입니다. 새 그래픽을 추가하려면 기존 차량을 모두 제거하세요.';return}draftRevision.value=props.revision}
@@ -98,10 +139,10 @@ async function autoRestore(sequence){
  try{await refreshCloudRows();if(sequence===fileSequence&&!hasDraft()&&fileRows.value[0])await restoreCloud(fileRows.value[0],true,sequence)}catch{if(sequence===fileSequence)cloudNotice.value='저장 편성 목록을 불러오지 못했습니다.'}
 }
 function switchFile(next,previous){
- if(previous&&hasDraft())drafts.set(previous,{name:name.value,formations:formations.value,revision:draftRevision.value,speed:speedKmh.value,couplingEnabled:couplingEnabled.value,active:activeDirection.value,touched:touched.value})
+ if(previous&&hasDraft())drafts.set(previous,{name:name.value,formations:formations.value,revision:draftRevision.value,speed:speedKmh.value,couplingEnabled:couplingEnabled.value,trainType:trainType.value,baseLiveryName:baseLiveryName.value,liveries:liveries.value,active:activeDirection.value,touched:touched.value})
  fileSequence++;cancelRowDrag();notice.value='';cloudNotice.value='';cloudOpen.value=false
  const draft=drafts.get(next)
- name.value=draft?.name??'';formations.value=draft?.formations??{7:[],3:[]};draftRevision.value=draft?.revision??props.revision;speedKmh.value=draft?.speed??DEFAULT_RUN_SPEED_KMH;couplingEnabled.value=draft?.couplingEnabled===true;activeDirection.value=draft?.active??7;touched.value=draft?.touched??false
+ name.value=draft?.name??'';formations.value=draft?.formations??{7:[],3:[]};draftRevision.value=draft?.revision??props.revision;speedKmh.value=draft?.speed??DEFAULT_RUN_SPEED_KMH;couplingEnabled.value=draft?.couplingEnabled===true;trainType.value=draft?.trainType??'';baseLiveryName.value=draft?.baseLiveryName??'';liveries.value=draft?.liveries??[];liveryPath.value='';liveryName.value='';liveryNotice.value='';previewLivery.value=null;activeDirection.value=draft?.active??7;touched.value=draft?.touched??false
  if(!draft)void autoRestore(fileSequence)
 }
 async function openCloud(){
@@ -124,7 +165,7 @@ async function restoreCloud(row,automatic=false,sequence=fileSequence){
   let forward,reverse,usedLatest=true
   try{[forward,reverse]=await both(true)}catch(error){if(stored.source.revision===props.revision)throw error;usedLatest=false;[forward,reverse]=await both(false)}
   if(sequence!==fileSequence||automatic&&hasDraft())return
-  formations.value={7:forward,3:reverse};name.value=stored.name;draftRevision.value=usedLatest?props.revision:stored.source.revision;speedKmh.value=validRunSpeed(stored.speedKmh)?stored.speedKmh:DEFAULT_RUN_SPEED_KMH;couplingEnabled.value=stored.couplingEnabled===true;touched.value=true
+  formations.value={7:forward,3:reverse};name.value=stored.name;draftRevision.value=usedLatest?props.revision:stored.source.revision;speedKmh.value=validRunSpeed(stored.speedKmh)?stored.speedKmh:DEFAULT_RUN_SPEED_KMH;couplingEnabled.value=stored.couplingEnabled===true;trainType.value=stored.trainType??'';baseLiveryName.value=stored.baseLiveryName??'';liveries.value=stored.liveries??[];previewLivery.value=null;touched.value=true
   cloudNotice.value=usedLatest?'클라우드 편성을 불러왔습니다.':'변경된 원본에서 일부 차량을 찾지 못해 저장 당시 그래픽으로 복원했습니다.'
  }catch(error){if(sequence===fileSequence)cloudNotice.value=error.message||'편성을 불러오지 못했습니다.'}
  finally{if(!automatic)cloudBusy.value=false}
@@ -138,6 +179,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
  <section ref="formRoot" class="formation-form" aria-label="편성 세팅">
   <div class="form-heading"><h2>편성 세팅</h2><span>← {{countDirection(7)}}량 · {{countDirection(3)}}량 →</span></div>
   <div class="formation-basics"><label class="form-name">편성명<input v-model="name" @input="touched=true" placeholder="예: KTX-이음 6량" /></label><label class="speed-field">최고속도 (km/h)<input v-model.number="speedKmh" @input="touched=true" type="number" min="10" max="600" step="1" /></label></div>
+  <label>열차 종류<select v-model="trainType" @change="touched=true"><option value="">미분류</option><option v-for="kind in TRAIN_TYPES" :key="kind.id" :value="kind.id">{{kind.label}}</option></select></label>
   <label class="coupling-field"><input v-model="couplingEnabled" @change="touched=true" type="checkbox" /> 복합열차 허용 (단독·중련)</label>
   <div v-for="track in tracks" :key="track.id" class="track-block">
    <button type="button" class="track-heading" :aria-pressed="activeDirection===track.id" @click="selectTrack(track.id)"><strong>{{track.label}}</strong><span>{{countDirection(track.id)}}량</span></button>
@@ -150,8 +192,17 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
     <div v-if="formations[track.id].length" class="track-end" :class="{'drop-highlight':isDrop(track.id,formations[track.id].length)}" :data-dts-direction="track.id" :data-dts-drop-index="formations[track.id].length" @click="selectTrack(track.id)">＋</div>
    </div>
   </div>
+  <div class="livery-section">
+   <div class="form-heading"><h2>도색 설정</h2><span>{{1+liveries.length}}개 도색</span></div>
+   <label>기본 도색명<input v-model="baseLiveryName" @input="touched=true" maxlength="80" placeholder="기본 도색" /></label>
+   <div class="livery-add"><label>추가 도색 그래픽<select v-model="liveryPath" @change="liveryName=liveryPath?displayFile(liveryPath):''"><option value="">선택</option><option v-for="entry in liveryCandidates" :key="entry.path" :value="entry.path">{{displayFile(entry.path)}}</option></select></label><label>도색명<input v-model="liveryName" maxlength="80" placeholder="도색명" /></label><button type="button" :disabled="liveryBusy||!liveryPath||!formations[7].length||!formations[3].length||liveries.length>=12" @click="addLivery">추가</button></div>
+   <div v-for="livery in liveries" :key="livery.sourcePath" class="livery-row"><span>{{livery.name}}<small v-if="!liveryFits(baseRows,livery)"> · 차량 불일치</small></span><button type="button" :disabled="liveryBusy||!liveryFits(baseRows,livery)" @click="showLivery(livery)">미리보기</button><button type="button" :aria-label="livery.name+' 삭제'" @click="removeLivery(livery.sourcePath)">×</button></div>
+   <p v-if="liveryNotice" class="selection-note" role="status">{{liveryNotice}}</p>
+   <p v-if="previewLivery" class="selection-note">{{previewLivery.name}} 도색 미리보기 <button type="button" @click="previewLivery=null">기본 도색</button></p>
+   <p v-if="!validLiveries" class="selection-note">편성 구성이 변경되었습니다. 일치하지 않는 도색을 제거하고 다시 등록하세요.</p>
+  </div>
   <RailRandomTraffic v-if="active&&couplingEnabled&&(formations[7].length||formations[3].length)" :fleet="previewFleet" title="운행 미리보기" />
-  <RailRunPreview v-else-if="active" :forward="formations[7]" :reverse="formations[3]" :speed-kmh="speedKmh" />
+  <RailRunPreview v-else-if="active" :forward="previewForward" :reverse="previewReverse" :speed-kmh="speedKmh" />
   <div class="cloud-actions"><button type="button" class="cloud-save" :disabled="!canExport||!signedIn||cloudBusy" @click="saveCloud">{{cloudBusy?'처리 중…':'클라우드 임시 저장'}}</button><button type="button" :disabled="!signedIn||cloudBusy" @click="openCloud">{{cloudOpen?'저장 목록 접기':'클라우드 저장 목록'}}</button></div>
   <p class="selection-note" v-if="!signedIn">구글 로그인 후 클라우드 임시 저장을 이용할 수 있어요.</p>
   <p class="selection-note">저장한 편성은 매일 한국시간 자정에 공개 GitHub 자료로 발행됩니다.</p>
@@ -172,7 +223,7 @@ watch(()=>props.signedIn,signed=>{if(!signed){cloudRows.value=[];cloudFetched=fa
 .formation-form :is(input,select,button,textarea){font:inherit;color:#e8edf5;background:#202c3d;border:1px solid #39485c;border-radius:6px;padding:8px;min-width:0;box-sizing:border-box}
 .formation-form input,.formation-form select{width:100%}.formation-basics{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,150px);gap:8px}.speed-field input{text-align:right;font-variant-numeric:tabular-nums}
 .formation-form .coupling-field{display:flex;align-items:center;gap:8px;color:#d8b97e}.formation-form .coupling-field input{width:16px;height:16px;margin:0;accent-color:#c5a56b;cursor:pointer}
-.formation-form button{cursor:pointer;white-space:nowrap}.formation-form button:disabled{opacity:.45;cursor:default}
+.livery-section{display:grid;gap:8px;padding:10px;border:1px solid #344154;border-radius:8px}.livery-add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:8px}.livery-row{display:flex;align-items:center;gap:6px}.livery-row span{flex:1;min-width:0;overflow-wrap:anywhere}.livery-row small{color:#d8b97e}.formation-form button{cursor:pointer;white-space:nowrap}.formation-form button:disabled{opacity:.45;cursor:default}
 .selection-note{margin:0;color:#aab8ca;font-size:12px;line-height:1.5}
 .export-buttons{justify-content:flex-end}.formation-form summary{cursor:pointer;color:#d8b97e;font-size:12px}
 .formation-form textarea{display:block;width:100%;min-height:150px;margin-top:6px;resize:vertical;scrollbar-width:none;white-space:pre}

@@ -27,8 +27,8 @@ export function reorderFormation(rows,from,insertBefore){
  return next
 }
 
-export function bidirectionalFormationExport(name,repository,revision,formations,speedKmh,couplingEnabled=false){
- return {name:name.trim(),source:{repository,revision},order:'left-to-right',...(Number.isSafeInteger(speedKmh)&&speedKmh>=10&&speedKmh<=600?{speedKmh}:{}),...(couplingEnabled===true?{couplingEnabled:true}:{}),formations:{
+export function bidirectionalFormationExport(name,repository,revision,formations,speedKmh,couplingEnabled=false,options={}){
+ return {name:name.trim(),source:{repository,revision},order:'left-to-right',...(Number.isSafeInteger(speedKmh)&&speedKmh>=10&&speedKmh<=600?{speedKmh}:{}),...(couplingEnabled===true?{couplingEnabled:true}:{}),...(options.trainType?{trainType:options.trainType}:{}),...(options.baseLiveryName?.trim()?{baseLiveryName:options.baseLiveryName.trim()}:{}),...(options.liveries?.length?{liveries:options.liveries}:{}),formations:{
   forward:{direction:7,travel:'left',vehicles:formationExport(name,repository,revision,formations[7]||[]).vehicles},
   reverse:{direction:7,travel:'right',vehicles:formationExport(name,repository,revision,formations[3]||[]).vehicles}
  }}

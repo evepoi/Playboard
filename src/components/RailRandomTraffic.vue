@@ -2,6 +2,7 @@
 import {computed,shallowRef,ref,watch,onMounted,onBeforeUnmount} from 'vue'
 import DtsSprite from './DtsSprite.vue'
 import {readTrafficSnapshot,registerTrafficSnapshot} from '../lib/rail-viewer-cache.mjs'
+import {trainTypeLabel} from '../lib/rail-livery.mjs'
 import {canCouple} from '../lib/rail-coupling.mjs'
 import {createRandomTraffic} from '../lib/rail-random-traffic.mjs'
 import {CATENARY_SPAN_METERS,PREVIEW_METERS_PER_PIXEL,sidingBlend,stationSidingPaths,fittedPreviewZoom} from '../lib/rail-run-preview.mjs'
@@ -9,7 +10,7 @@ const props=defineProps({fleet:{type:Array,required:true},title:{type:String,def
 const stageEl=ref(null),stageWidth=ref(700),stageHeight=ref(96),paused=ref(false),visibleTrains=shallowRef([])
 const elements=new Map()
 const rawWidth=rows=>rows.reduce((sum,v)=>sum+v.crop.w*v.count,0)
-const longest=computed(()=>Math.max(0,...props.fleet.flatMap(f=>[f.forward,f.reverse].map(rows=>rawWidth(rows)*(f.couplingEnabled&&canCouple(rows)?2:1)))))
+const longest=computed(()=>Math.max(0,...props.fleet.flatMap(f=>[f,...(f.liveries??[])].flatMap(v=>[v.forward,v.reverse].map(rows=>rawWidth(rows)*(f.couplingEnabled&&canCouple(rows)?2:1))))))
 const previewZoom=ref(2)
 const metersPerPixel=computed(()=>PREVIEW_METERS_PER_PIXEL*2/previewZoom.value)
 const middleY=66,trackGap=computed(()=>9*previewZoom.value/2)
@@ -78,7 +79,7 @@ onBeforeUnmount(()=>{releaseSnapshot();observer?.disconnect();cancelAnimationFra
 <template>
  <section class="run-preview" :aria-label="title">
   <header class="run-heading"><strong>{{title}}</strong><button type="button" :aria-pressed="paused" @click="paused=!paused">{{paused?'재생':'일시정지'}}</button></header>
-  <div class="fleet-trip-label"><span v-if="!visibleTrains.length">열차 진입 대기 중</span><span v-for="train in visibleTrains" :key="train.id">{{train.direction==='left'?'←':'→'}} {{train.name}} · {{train.kind==='pass'?'통과':train.phase==='dwelling'?'정차':train.phase==='departing'?'출발':'진입'}}</span></div>
+  <div class="fleet-trip-label"><span v-if="!visibleTrains.length">열차 진입 대기 중</span><span v-for="train in visibleTrains" :key="train.id">{{train.direction==='left'?'←':'→'}} {{train.name}}<template v-if="train.trainType"> · {{trainTypeLabel(train.trainType)}}</template> · {{train.kind==='pass'?'통과':train.phase==='dwelling'?'정차':train.phase==='departing'?'출발':'진입'}}</span></div>
   <div ref="stageEl" class="run-stage" :style="stageStyle">
    <div v-for="lane in [1,2]" :key="lane" class="track-scene" :class="'track-scene-'+lane" :data-main-direction="lane===1?'right':'left'" aria-hidden="true">
     <div class="power-masts"></div><div class="power-wire"></div><div class="rail-line"></div>

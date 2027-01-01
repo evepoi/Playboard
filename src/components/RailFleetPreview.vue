@@ -4,6 +4,7 @@ import catalog from '../data/dts-graphics.json'
 import published from '../data/rail-formations.json'
 import RailRandomTraffic from './RailRandomTraffic.vue'
 import {cachedViewerFleet,rememberViewerFleet,clearViewerCache} from '../lib/rail-viewer-cache.mjs'
+import {resolveLiverySides} from '../lib/rail-livery.mjs'
 import {createDtsResolver} from '../lib/dts-resolver.mjs'
 import {DEFAULT_RUN_SPEED_KMH,validRunSpeed,mergeFleetRecords} from '../lib/rail-run-preview.mjs'
 const props=defineProps({signedIn:Boolean,viewerKey:String,cloudList:Function,savedVersion:{type:Number,default:0},active:{type:Boolean,default:true}})
@@ -25,7 +26,8 @@ async function load(force=false){
   try{
    const [forward,reverse]=await Promise.all(['forward','reverse'].map(side=>Promise.all(f.formations[side].vehicles.map(v=>resolveCar(v,f.source.revision)))))
    if(!forward.length||!reverse.length)return null
-   return {id:record.id,name:f.name,couplingEnabled:f.couplingEnabled===true,speedKmh:validRunSpeed(f.speedKmh)?f.speedKmh:DEFAULT_RUN_SPEED_KMH,forward,reverse}
+   const liveries=(await Promise.all((f.liveries??[]).map(async l=>{try{return await resolveLiverySides(f.formations.forward.vehicles,f.formations.reverse.vehicles,l,resolveCar)}catch{failed++;return null}}))).filter(Boolean)
+   return {id:record.id,name:f.name,trainType:f.trainType??'',baseLiveryName:f.baseLiveryName??'',liveries,couplingEnabled:f.couplingEnabled===true,speedKmh:validRunSpeed(f.speedKmh)?f.speedKmh:DEFAULT_RUN_SPEED_KMH,forward,reverse}
   }catch{failed++;return previous.get(record.id)??null}
  }))
  if(request!==requestId)return
