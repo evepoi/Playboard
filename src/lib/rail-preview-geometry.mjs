@@ -6,16 +6,19 @@ export function railStationProfiles(network){
   const count=n.stationLayout.tracks.length,spacing=Math.min(8,Math.max(2.5,100/Math.max(1,count-1)))
   const tracks=n.stationLayout.tracks.map((t,i)=>({...t,offset:(i-(count-1)/2)*spacing}))
   const extent=Math.max(0,...tracks.map(t=>Math.abs(t.offset)))
-  return [n.name,{tracks,extent,turnbacks:n.stationLayout.turnbacks??{}}]
+  return [n.name,{name:n.name,type:n.type,tracks,extent,defaultApproach:network.sections.find(e=>e.a===n.name||e.b===n.name)?.id??'',turnbacks:n.stationLayout.turnbacks??{}}]
  }))
 }
 function trackOffset(edge,index){return (index-(edge.trackCount-1)/2)*4}
+function accessibleTrack(profile,edge,t){return profile.type!=='turnback'||t.end!=='terminal'||(t.approach||profile.defaultApproach)===edge.id}
 function mappedStationTrack(profile,edge,offset,override=null){
  if(!profile)return null
  if(override){const match=profile.tracks.find(t=>t.id===override);if(match)return match}
- let through=profile.tracks.filter(t=>!['loop','siding'].includes(t.role))
- if(!through.length)through=profile.tracks.filter(t=>t.role!=='siding')
- if(!through.length)through=profile.tracks
+ const available=profile.tracks.filter(t=>accessibleTrack(profile,edge,t))
+ let through=available.filter(t=>!['loop','siding'].includes(t.role)&&t.end!=='terminal')
+ if(!through.length)through=available.filter(t=>t.role!=='siding')
+ if(!through.length)through=available
+ if(!through.length)return null
  if(edge.trackCount===1){
   const main=through.filter(t=>t.role==='main')
   return [...(main.length?main:through)].sort((a,b)=>Math.abs(a.offset)-Math.abs(b.offset))[0]
@@ -29,12 +32,13 @@ function stationEndpoint(p,mid,baseOffset,stationOffset){
  if(!side||!fan)return [{x:p.x,y:p.y+stationOffset},{x:p.x,y:p.y+baseOffset}]
  return [{x:p.x,y:p.y+stationOffset},{x:p.x+side*body,y:p.y+stationOffset},{x:p.x+side*fan,y:p.y+baseOffset}]
 }
+function disconnectedEndpoint(p,mid,offset){return [{x:p.x+Math.sign(mid-p.x)*Math.min(STATION_FAN_LENGTH,Math.abs(mid-p.x)),y:p.y+offset}]}
 export function railTrackPoints(edge,offset,point,profiles=null,overrides=null){
  const a=point(edge.a),b=point(edge.b),mid=(a.x+b.x)/2+offset
  const ta=mappedStationTrack(profiles?.get(edge.a),edge,offset,overrides?.get(edge.a))
  const tb=mappedStationTrack(profiles?.get(edge.b),edge,offset,overrides?.get(edge.b))
- const start=ta?stationEndpoint(a,mid,offset,ta.offset):[{x:a.x,y:a.y+offset}]
- const end=tb?stationEndpoint(b,mid,offset,tb.offset).reverse():[{x:b.x,y:b.y+offset}]
+ const start=ta?stationEndpoint(a,mid,offset,ta.offset):profiles?.get(edge.a)?.type==='turnback'?disconnectedEndpoint(a,mid,offset):[{x:a.x,y:a.y+offset}]
+ const end=tb?stationEndpoint(b,mid,offset,tb.offset).reverse():profiles?.get(edge.b)?.type==='turnback'?disconnectedEndpoint(b,mid,offset):[{x:b.x,y:b.y+offset}]
  return [...start,{x:mid,y:a.y+offset},{x:mid,y:b.y+offset},...end]
 }
 // Drawing geometry uses the declared station track order; connection fans are
@@ -44,12 +48,17 @@ export function railStationDecorations(network,profiles,point){
  for(const edge of network.sections)for(const name of [edge.a,edge.b]){
   const list=sectionsByNode.get(name)??[];list.push(edge);sectionsByNode.set(name,list)
  }
- const tracks=[],fans=[],platforms=[],turnbacks=[]
+ const tracks=[],fans=[],platforms=[],turnbacks=[],endStops=[]
  for(const [name,profile] of profiles){
   const p=point(name),edges=sectionsByNode.get(name)??[]
   for(const t of profile.tracks){
    const y=p.y+t.offset
    tracks.push({id:name+':'+t.id,name,role:t.role,points:[{x:p.x-STATION_HALF_LENGTH,y},{x:p.x+STATION_HALF_LENGTH,y}]})
+   if(t.role==='passing'&&t.hasPlatform&&!['high','low','mixed'].includes(t.left)&&!['high','low','mixed'].includes(t.right))platforms.push({id:name+':'+t.id+':platform',kind:'present',points:[{x:p.x-16,y:y-2.8},{x:p.x+16,y:y-2.8}]})
+   if(profile.type==='turnback'&&t.end==='terminal'){
+    const incoming=edges.find(e=>e.id===(t.approach||profile.defaultApproach));const other=incoming&&(incoming.a===name?incoming.b:incoming.a);const side=other?Math.sign(point(other).x-p.x)||-1:-1;const x=p.x-side*STATION_HALF_LENGTH
+    endStops.push({id:name+':'+t.id+':end',points:[{x,y:y-3},{x,y:y+3}]})
+   }
    for(const [side,offset] of [['left',-2.8],['right',2.8]])if(['high','low','mixed'].includes(t[side])){
     platforms.push({id:name+':'+t.id+':'+side,kind:t[side],points:[{x:p.x-16,y:y+offset},{x:p.x+16,y:y+offset}]})
    }
@@ -61,9 +70,9 @@ export function railStationDecorations(network,profiles,point){
   }
   for(const [side,approach] of approaches){
    const {edge,mid}=approach
-   const mapped=Array.from({length:edge.trackCount},(_,i)=>({offset:trackOffset(edge,i),track:mappedStationTrack(profile,edge,trackOffset(edge,i))}))
+   const mapped=Array.from({length:edge.trackCount},(_,i)=>({offset:trackOffset(edge,i),track:mappedStationTrack(profile,edge,trackOffset(edge,i))})).filter(m=>m.track)
    for(const t of profile.tracks){
-    if(mapped.some(m=>m.track.id===t.id))continue
+    if(!mapped.length||!accessibleTrack(profile,edge,t)||mapped.some(m=>m.track.id===t.id))continue
     if(t.role==='siding'&&side!==[...approaches.keys()][0])continue
     const closest=[...mapped].sort((a,b)=>Math.abs(a.track.offset-t.offset)-Math.abs(b.track.offset-t.offset))[0]
     fans.push({id:name+':'+side+':'+t.id,name,role:t.role,points:stationEndpoint(p,mid,closest.offset,t.offset)})
@@ -85,7 +94,7 @@ export function railStationDecorations(network,profiles,point){
    }
   }
  }
- return {tracks,fans,platforms,turnbacks}
+ return {tracks,fans,platforms,turnbacks,endStops}
 }
 export function railLoopPoints(p){
  return [{x:p.x-LOOP_HALF_WIDTH,y:p.y},{x:p.x-LOOP_STRAIGHT_HALF,y:p.y+LOOP_OFFSET},{x:p.x+LOOP_STRAIGHT_HALF,y:p.y+LOOP_OFFSET},{x:p.x+LOOP_HALF_WIDTH,y:p.y}]
@@ -105,6 +114,11 @@ export function trainLoopStation(train,direction,point){
 function loopEntry(p,neighbor){
  const side=Math.sign(neighbor.x-p.x)
  return [{x:p.x,y:p.y+LOOP_OFFSET},{x:p.x+side*LOOP_STRAIGHT_HALF,y:p.y+LOOP_OFFSET},{x:p.x+side*LOOP_HALF_WIDTH,y:p.y}]
+}
+export function stationTrackForLeg(node,leg){
+ if(!node?.stationLayout?.tracks?.length||!leg)return null
+ const profile={type:node.type,tracks:node.stationLayout.tracks.map((t,i)=>({...t,offset:i-(node.stationLayout.tracks.length-1)/2}))}
+ return mappedStationTrack(profile,{id:leg.sectionId,trackCount:leg.trackCount},(leg.trackId-1-(leg.trackCount-1)/2)*4)
 }
 export function railLegPoints(edge,leg,point,loopStation=null,profiles=null){
  const offset=(leg.trackId-1-(edge.trackCount-1)/2)*4

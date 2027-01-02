@@ -136,3 +136,13 @@ test('station interior track arrangement is independent of mainline and turnback
 test('reducing a multi-track section to one track defaults to two-way traffic without altering explicit single-track settings',()=>{assert.equal(resizeTrackConfig(defaultTrackConfig(2),1).tracks[0].direction,'both');const single=defaultTrackConfig(1);single.tracks[0].direction='forward';assert.equal(resizeTrackConfig(single,1).tracks[0].direction,'forward')})
 
 test('passing signal location has its own track plan but no passenger platform or turnback facilities',()=>{const save=updateNodeConfig({},'대피',{type:'passing',platform:'high',platformCount:2,stationLayout:{trackCount:2,tracks:[{id:2,role:'loop',left:'high'}],turnbacks:{up:{count:1}}}});const n=buildRailNetwork([{name:'단선',stations:['A','대피','B']}],{},save.railNodeSettings).stations[1];assert.equal(n.type,'passing');assert.equal(n.platformCount,null);assert.equal(n.stationLayout.tracks[1].role,'loop');assert.equal(n.stationLayout.tracks[1].left,'none');assert.equal(n.stationLayout.turnbacks.up.count,0)})
+
+test('turnback yard track arrangement retains count and terminal/continuation without platforms',()=>{
+ const route=[{name:'본선',stations:['A','회차','B']}],a=sectionKey('A','회차')
+ const data=updateNodeConfig({},'회차',{type:'turnback',platform:'high',platformCount:3,stationLayout:{trackCount:3,tracks:[{id:1,role:'main',left:'high'},{id:2,role:'turnback',end:'terminal',approach:a,left:'low'},{id:3,role:'turnback',end:'through'}]}})
+ const n=buildRailNetwork(route,{},data.railNodeSettings).stations[1]
+ assert.equal(n.stationLayout.trackCount,3);assert.equal(n.sidingCount,3);assert.equal(n.platformCount,null)
+ assert.deepEqual(n.stationLayout.tracks.map(t=>[t.role,t.end,t.approach,t.left,t.right]),[['main','through','','none','none'],['turnback','terminal',a,'none','none'],['turnback','through','','none','none']])
+ const station=normalizeStationLayout({trackCount:3,tracks:[{id:1,role:'main',left:'high'},{id:2,role:'passing',hasPlatform:false,left:'high'},{id:3,role:'passing',hasPlatform:true}]})
+ assert.equal(station.tracks[0].left,'high');assert.equal(station.tracks[1].left,'none');assert.equal(station.tracks[2].hasPlatform,true)
+})

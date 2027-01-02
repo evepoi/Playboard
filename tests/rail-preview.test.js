@@ -116,3 +116,13 @@ test('platform-free passing loops and signalling points never create passenger s
  assert.equal(previewPassengerStop({...bareStation,stationLayout:{tracks:[{role:'loop',left:'low',right:'none'}]}},t,true),false)
  assert.equal(previewPassengerStop({type:'station'},{kind:'freight'},false),false)
 })
+
+test('waypoint never has a passenger stop and intermediate through traffic continues',()=>{
+ const routes=[{name:'연결',stations:['A','W','B']}],network=buildRailNetwork(routes,{}, {W:{type:'junction'}}),p=createRailPreview(routes,network,1)
+ assert.equal(previewPassengerStop({type:'junction'},{kind:'local'}),false)
+ let passed=false;simulate(p,30,x=>{if(x.trains.some(t=>t.leg?.from==='W'||t.leg?.to==='W'))passed=true;assert.ok(x.trains.every(t=>t.station!=='W'||!['정차','회차 대기'].includes(t.wait)))})
+ assert.ok(passed)
+ const track={sectionId:'AB',trackId:1,trackCount:1}
+ assert.equal(previewPassengerStop({type:'station',stationLayout:{tracks:[{id:1,role:'passing',hasPlatform:false,left:'none',right:'none'}]}},{kind:'local',lastLeg:track}),false)
+ assert.equal(previewPassengerStop({type:'station',stationLayout:{tracks:[{id:1,role:'passing',hasPlatform:true,left:'none',right:'none'}]}},{kind:'local',lastLeg:track}),true)
+})

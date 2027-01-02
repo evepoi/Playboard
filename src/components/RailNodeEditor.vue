@@ -1,6 +1,6 @@
 <script setup>
 import {computed,ref,watch,onUnmounted} from 'vue'
-import {normalizeNodeConfig,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,normalizeStationLayout} from '../lib/rail-network.mjs'
+import {normalizeNodeConfig,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,normalizeStationLayout,isTrackLayoutType,STATION_TRACK_MAX} from '../lib/rail-network.mjs'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import RailStationLayoutEditor from './RailStationLayoutEditor.vue'
 const props=defineProps({nodes:{type:Array,required:true},network:{type:Object,required:true},busy:Boolean,saveNode:{type:Function,required:true}})
@@ -8,6 +8,10 @@ const selected=ref(''),type=ref('station'),platform=ref('unspecified'),platformC
 const rows=computed(()=>nodePlatformRows(props.network,selected.value,platformTracks.value))
 const stationType=computed(()=>isStationType(type.value))
 const isPassing=computed(()=>type.value==='passing')
+const layoutType=computed(()=>isTrackLayoutType(type.value))
+const turnbackType=computed(()=>type.value==='turnback')
+function resizeLayout(value){const count=Math.max(1,Math.min(STATION_TRACK_MAX,Math.trunc(Number(value)||1)));stationLayout.value=normalizeStationLayout({...stationLayout.value,trackCount:count},type.value)}
+function changeType(value){if(value===type.value)return;type.value=value;if(layoutType.value)stationLayout.value=normalizeStationLayout({...stationLayout.value},value)}
 const sidingType=computed(()=>isSidingType(type.value))
 const sidingRows=computed(()=>sidingAccessRows(props.network,selected.value,sidingConnections.value))
 function toggleSiding(row,enabled){
@@ -27,10 +31,10 @@ const dirtyForm=computed(()=>original.value!==''&&currentData()!==original.value
 watch(dirtyForm,dirty=>{if(dirty&&!release)release=beginProtectedRequest();else if(!dirty&&release){release();release=null}})
 onUnmounted(()=>release?.())
 watch(()=>props.nodes,nodes=>{if(!nodes.some(n=>n.name===selected.value))selected.value=nodes[0]?.name??''},{immediate:true})
-function loadNode(value){const data=normalizeNodeConfig(value);type.value=data.type;platform.value=data.platform;platformCount.value=data.platformCount;platformTracks.value=data.platformTracks??[];stationLayout.value=data.stationLayout??normalizeStationLayout({trackCount:Math.max(1,...props.network.sections.filter(s=>s.a===value?.name||s.b===value?.name).map(s=>s.trackCount))});sidingCount.value=data.sidingCount??1;sidingConnections.value=data.sidingConnections??[];original.value=currentData();}
+function loadNode(value){const data=normalizeNodeConfig(value);type.value=data.type;platform.value=data.platform;platformCount.value=data.platformCount;platformTracks.value=data.platformTracks??[];stationLayout.value=data.stationLayout??normalizeStationLayout({trackCount:Math.max(1,...props.network.sections.filter(s=>s.a===value?.name||s.b===value?.name).map(s=>s.trackCount))},data.type);sidingCount.value=data.sidingCount??1;sidingConnections.value=data.sidingConnections??[];original.value=currentData();}
 watch(node,(value,previous)=>{loadNode(value);if(value?.name!==previous?.name){notice.value='';error.value=''}},{immediate:true})
 function cancelEdit(){loadNode(node.value);error.value='';notice.value=''}
-async function save(){if(!node.value||props.busy)return;try{if(stationType.value&&platformCount.value!==null&&platformCount.value!==''&&(!Number.isSafeInteger(Number(platformCount.value))||Number(platformCount.value)<(type.value==='closed'?0:1)))throw Error('승강장 수는 올바른 정수로 입력해 주세요.');if(sidingType.value&&(!Number.isSafeInteger(Number(sidingCount.value))||Number(sidingCount.value)<1))throw Error('유치선 수를 1 이상의 정수로 입력해 주세요.');await props.saveNode(node.value.name,{type:type.value,platform:platform.value,platformCount:platformCount.value,platformTracks:platformTracks.value,stationLayout:stationLayout.value,sidingCount:sidingCount.value,sidingConnections:sidingConnections.value});notice.value='위치 설정 임시저장 완료 · 자정 발행 대기';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
+async function save(){if(!node.value||props.busy)return;try{if(stationType.value&&platformCount.value!==null&&platformCount.value!==''&&(!Number.isSafeInteger(Number(platformCount.value))||Number(platformCount.value)<(type.value==='closed'?0:1)))throw Error('승강장 수는 올바른 정수로 입력해 주세요.');if(sidingType.value&&!turnbackType.value&&(!Number.isSafeInteger(Number(sidingCount.value))||Number(sidingCount.value)<1))throw Error('유치선 수를 1 이상의 정수로 입력해 주세요.');await props.saveNode(node.value.name,{type:type.value,platform:platform.value,platformCount:platformCount.value,platformTracks:platformTracks.value,stationLayout:stationLayout.value,sidingCount:turnbackType.value?stationLayout.value.trackCount:sidingCount.value,sidingConnections:sidingConnections.value});notice.value='위치 설정 임시저장 완료 · 자정 발행 대기';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
 </script>
 <template>
  <section v-if="nodes.length" class="node-editor" aria-label="역·차고지·유치선·웨이포인트 설정">
@@ -38,7 +42,8 @@ async function save(){if(!node.value||props.busy)return;try{if(stationType.value
   <label>위치<select v-model="selected" aria-label="역·차고지·유치선·웨이포인트 선택"><option v-for="n in nodes" :key="n.name" :value="n.name">{{n.name}}{{n.routes.length>1?' · 공용':''}}</option></select></label>
   <template v-if="node">
    <div class="node-fields">
-    <label>유형<select v-model="type" aria-label="위치 유형"><option v-for="(label,key) in NODE_TYPES" :key="key" :value="key">{{label}}</option></select></label>
+    <label>유형<select :value="type" aria-label="위치 유형" @change="changeType($event.target.value)"><option v-for="(label,key) in NODE_TYPES" :key="key" :value="key">{{label}}</option></select></label>
+    <label v-if="layoutType">선로 수<input type="number" :value="stationLayout.trackCount" min="1" :max="STATION_TRACK_MAX" step="1" aria-label="위치 선로 수" @change="resizeLayout($event.target.value)" /></label>
     <label v-if="stationType">승강장<select v-model="platform" aria-label="승강장 유형"><option v-for="(label,key) in PLATFORM_TYPES" :key="key" :value="key">{{label}}</option></select></label>
     <label v-if="stationType">승강장 수<input type="number" v-model.number="platformCount" :min="type==='closed'?0:1" step="1" aria-label="승강장 수" placeholder="미설정" /></label>
    </div>
@@ -48,12 +53,12 @@ async function save(){if(!node.value||props.busy)return;try{if(stationType.value
    <div v-if="sidingType" class="platform-tracks siding-settings">
     <strong>{{NODE_TYPES[type]}} 설정</strong>
     <p>{{type==='turnback'?'종착역 뒤 또는 분기 위치에 연결해 회차할 열차를 대기시키는 시설입니다.':'역이나 웨이포인트에 연결하여 열차를 대기시키는 시설입니다.'}}</p>
-    <label>유치선 수<input type="number" v-model.number="sidingCount" min="1" step="1" aria-label="유치선 수" /></label>
+    <label v-if="!turnbackType">유치선 수<input type="number" v-model.number="sidingCount" min="1" step="1" aria-label="유치선 수" /></label>
     <strong>입·출고 연결 선로</strong>
     <p>실제 연결된 인접 구간의 선로와 진입·출고 방향을 선택하세요. 본선 최대 4선과는 별도입니다.</p>
     <label v-for="row in sidingRows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="siding-option"><input type="checkbox" :checked="row.enabled" @change="toggleSiding(row,$event.target.checked)" /><span>{{row.direction==='toward'?'진입':'출고'}} · {{row.trackId}}번 선로 · {{row.label}}</span></label>
    </div>
-   <RailStationLayoutEditor v-if="stationType||isPassing" v-model="stationLayout" :network="network" :name="node.name" :pass-only="isPassing" />
+   <RailStationLayoutEditor v-if="layoutType" v-model="stationLayout" :network="network" :name="node.name" :node-type="type" :pass-only="isPassing" :turnback-only="turnbackType" />
    <details v-if="stationType && rows.length && platformTracks.length" class="platform-tracks legacy-platforms"><summary>기존 구간별 승강장 정보</summary>
     <strong>선로·방향별 승강장</strong>
     <p>인접 구간의 선로 번호와 열차 진행 방향 기준으로 좌·우 하차 승강장을 설정하세요.</p>

@@ -57,3 +57,13 @@ test('station main and loop tracks are drawn in order and share train arrival/de
  assert.equal(geometry.tracks[1].points[0].y,arrived.y)
  assert.ok(geometry.fans.every(f=>f.points[0].y===arrived.y))
 })
+
+test('turnback terminal track has an end stop and only connects on its selected approach',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:1},bc={id:'BC',a:'B',b:'C',trackCount:1}
+ const network={sections:[ab,bc],stations:[{name:'A'},{name:'B',type:'turnback',stationLayout:{tracks:[{id:1,role:'main',end:'through'},{id:2,role:'turnback',end:'terminal',approach:'AB'}]}},{name:'C'}]}
+ const profiles=railStationProfiles(network),g=railStationDecorations(network,profiles,point)
+ assert.equal(g.endStops.length,1);assert.equal(g.fans.filter(x=>x.role==='turnback').length,1)
+ assert.equal(railTrackPoints(ab,0,point,profiles).at(-1).y,railTrackPoints(bc,0,point,profiles)[0].y)
+ const disconnected={...network,stations:[network.stations[0],{...network.stations[1],stationLayout:{tracks:[{id:1,role:'turnback',end:'terminal',approach:'AB'}]}},network.stations[2]]}
+ const detached=railTrackPoints(bc,0,point,railStationProfiles(disconnected))[0];assert.ok(detached.x>point('B').x)
+})

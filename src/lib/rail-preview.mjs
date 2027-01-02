@@ -1,10 +1,11 @@
 // Illustrative traffic until the actual fleet and timetable exist.
 // Each configured inter-location track is a preview block, not real signalling.
 import {PREVIEW_TRAIN_KINDS,previewTrainKind,railPreviewLegend,normalizeRailTrainList,normalizeRailPreviewSettings} from './rail-trains.mjs'
+import {stationTrackForLeg} from './rail-preview-geometry.mjs'
 export {PREVIEW_TRAIN_KINDS,previewTrainKind}
 const key=(a,b)=>JSON.stringify([a,b].sort())
 const blockKey=leg=>JSON.stringify([leg.sectionId,leg.trackId])
-const regularNode=node=>node&&['station','closed','junction','passing'].includes(node.type)
+const regularNode=node=>node&&(['station','closed','junction','passing'].includes(node.type)||(node.type==='turnback'&&node.stationLayout?.tracks?.some(t=>t.end==='through')))
 const passingNode=node=>['station','passing'].includes(node?.type)&&node.stationLayout?.tracks?.some(t=>t.role==='loop')
 function candidates(edge,from,kind){
  const direction=edge.a===from?'forward':'reverse'
@@ -65,7 +66,7 @@ function splitDirectionalRuns(names,edges,direction,allKinds){
  return {blocked,runs:runs.map(run=>direction==='forward'?run:[...run].reverse())}
 }
 export function railPreviewSignature(routes,network,catalog=[],settings={enabled:true,density:'normal'}){
- const base=JSON.stringify([routes.map(r=>[r.id??r.name,r.name,r.stations]),network.sections.map(s=>[s.id,s.a,s.b,s.trackCount,s.tracks.map(t=>[t.id,t.direction,t.speed,t.types])]),network.stations.map(n=>[n.name,n.type,!!passingNode(n)])])
+ const base=JSON.stringify([routes.map(r=>[r.id??r.name,r.name,r.stations]),network.sections.map(s=>[s.id,s.a,s.b,s.trackCount,s.tracks.map(t=>[t.id,t.direction,t.speed,t.types])]),network.stations.map(n=>[n.name,n.type,!!passingNode(n),n.stationLayout??null])])
  const clean=normalizeRailPreviewSettings(settings)??{enabled:true,density:'normal'}
  return !catalog.length&&clean.enabled&&clean.density==='normal'?base:base+JSON.stringify([catalog,clean])
 }
@@ -137,6 +138,9 @@ export function previewPassengerStop(node,train,meeting=false){
   const match=height=>['high','low','mixed'].includes(height)&&(!train.model?.platform||['unspecified','mixed'].includes(train.model.platform)||height==='mixed'||height===train.model.platform)
   return !!node.stationLayout?.tracks?.some(t=>t.role==='loop'&&(match(t.left)||match(t.right)))
  }
+ const track=stationTrackForLeg(node,train.lastLeg??train.leg)
+ if(track?.role==='passing')return !!track.hasPlatform
+ if(track?.role==='siding'||track&&track.left==='none'&&track.right==='none')return false
  return true
 }
 function random(preview){
@@ -189,7 +193,7 @@ export function advanceRailPreview(preview,seconds){
     // can turn back or leave the board and re-enter as a new same-direction service.
     const canReverse=!!train.paths[reverse].length
     const turn=canReverse&&(!!train.pairId||train.repeatRuns>=1||random(preview)<.68)
-    if(turn){train.direction=reverse;train.repeatRuns=0;train.wait='회차 대기'}
+    if(turn){train.direction=reverse;train.repeatRuns=0;train.wait=preview.nodes.get(train.station)?.type==='junction'?'재출발 대기':'회차 대기'}
     else{train.wait='재출발 대기';train.repeatRuns++}
     train.index=0;train.dwell=1.2+random(preview)*1.6
     // Choose another legal type, not a fixed cycle through the legend.
@@ -205,6 +209,8 @@ export function advanceRailPreview(preview,seconds){
      const middle=legs.map((leg,index)=>({leg,index})).filter(x=>x.index>0&&preview.nodes.get(x.leg.from)?.type==='station')
      if(middle.length)train.index=middle[Math.floor(random(preview)*middle.length)].index
     }
+   }else if(preview.nodes.get(train.station)?.type==='junction'&&!passengerStop){
+    startLeg(preview,train)
    }
    continue
   }
