@@ -12,10 +12,11 @@ test('DTS source graphics catalog covers all three source folders at pinned revi
  assert.equal(catalog.entries.length,527)
  assert.ok(ids.has('src/locomotive/KTX/KTX_Eum/KTX_Eum.png'))
 })
-test('PC editor uses selected pinned source graphic and credits its origin',async()=>{
+test('DTS editor source remains archived but neither its UI nor graphic viewer is mounted',async()=>{
  const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8')
  const editor=await readFile(new URL('../src/components/DtsGraphicsEditor.vue',import.meta.url),'utf8')
- assert.ok(world.includes('<DtsGraphicsEditor v-else-if="currentMenu===\'rail-editor\'"'))
+ assert.doesNotMatch(world,/DtsGraphicsEditor|RailFormationBoard/)
+ assert.match(world,/label:'노선 에디터'/)
  assert.ok(editor.includes('raw.githubusercontent.com/'))
  assert.ok(editor.includes('catalog.revision'))
  assert.ok(editor.includes('image-rendering:pixelated'))
