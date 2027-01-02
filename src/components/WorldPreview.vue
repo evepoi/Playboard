@@ -65,10 +65,10 @@ const currentDialogue=computed(()=>resolveLunaDialogue(lunaDialogues,lunaNpcs,vi
 const minyoungPhotos=computed(()=>lunaPhotos.filter(photo=>photo.npcId==='park-min-young'&&photo.fictional===true&&Number.isFinite(Date.parse(photo.capturedAt))&&Date.parse(photo.capturedAt)<=now.value).sort((a,b)=>Date.parse(b.capturedAt)-Date.parse(a.capturedAt)))
 const menus=[
  {id:'rail',label:'철도',icon:'M6 19l-2 2m14-2 2 2M7 3h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-3 9h16M8 15h.01M16 15h.01'},
- {id:'rail-world',label:'철도 월드판',title:'철도 월드판 격자',desktopOnly:true,icon:'M3 3h18v18H3ZM9 3v18M15 3v18M3 9h18M3 15h18'},
+ {id:'rail-world',label:'철도 월드판',title:'철도 월드판 격자',desktopOnly:true,pcOnly:true,icon:'M3 3h18v18H3ZM9 3v18M15 3v18M3 9h18M3 15h18'},
  {id:'rail-editor',label:'철도망',title:'철도망 설정',desktopOnly:true,icon:'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4'},
  {id:'rail-stations',label:'역',title:'역 및 철도 시설 설정',desktopOnly:true,icon:'M3 20h18M5 20V7l7-4 7 4v13M8 11h8M8 15h8'},
- {id:'rail-connections',label:'분기선로',title:'분기선로 및 회차선 설정',desktopOnly:true,icon:'M5 3v18M19 3v5l-7 7v6M5 12l7-7V3'},
+ {id:'rail-connections',label:'분기선로',title:'분기선로 및 회차선 설정',desktopOnly:true,pcOnly:true,icon:'M5 3v18M19 3v5l-7 7v6M5 12l7-7V3'},
  {id:'rail-trains',label:'열차',title:'철도 열차 설정',desktopOnly:true,icon:'M6 3h12v14H6ZM6 12h12M8 15h.01M16 15h.01M9 17l-3 4m9-4 3 4'},
  {id:'rail-timetable',label:'열차운행',title:'열차운행 등록',desktopOnly:true,icon:'M4 4h16v16H4ZM4 9h16M10 9v11M14 4v5'},
  {id:'air',label:'항공',icon:'M12 2v20M12 7 3 13v3l9-3 9 3v-3l-9-6ZM12 18l-4 3m4-3 4 3'},
@@ -82,7 +82,7 @@ const desktopMedia=window.matchMedia('(min-width: 768px) and (hover: hover) and 
 const desktopMode=ref(desktopMedia.matches),mobileRailOpen=ref(false)
 const updateDesktop=e=>{desktopMode.value=e.matches;mobileRailOpen.value=false}
 const visibleMenus=computed(()=>menus.filter(menu=>!menu.desktopOnly||desktopMode.value))
-const currentMenu=computed(()=>menus.some(menu=>menu.id===activeMenu.value)?activeMenu.value:'rail')
+const currentMenu=computed(()=>menus.some(menu=>menu.id===activeMenu.value&&(!menu.pcOnly||desktopMode.value))?activeMenu.value:'rail')
 const activeLabel=computed(()=>{const menu=menus.find(m=>m.id===currentMenu.value);return menu?.title||menu?.label||'철도'})
 function selectMenu(id){mobileRailOpen.value=!desktopMode.value&&id==='rail'?(currentMenu.value==='rail'?!mobileRailOpen.value:true):false;activeMenu.value=id;try{sessionStorage.setItem(MENU_KEY,id)}catch{}}
 
@@ -117,7 +117,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="menu.icon"/></svg>
       <span>{{menu.label}}<span v-if="!desktopMode&&menu.id==='rail'" class="rail-drop-indicator" aria-hidden="true">{{mobileRailOpen?'▾':'▴'}}</span></span>
      </button>
-     <div v-if="!desktopMode&&mobileRailOpen" class="rail-dropup" aria-label="철도 하위 메뉴"><button v-for="menu in menus.filter(m=>m.desktopOnly)" :key="menu.id" type="button" :aria-pressed="currentMenu===menu.id" @click="selectMenu(menu.id)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="menu.icon"/></svg>{{menu.label}}</button></div>
+     <div v-if="!desktopMode&&mobileRailOpen" class="rail-dropup" aria-label="철도 하위 메뉴"><button v-for="menu in menus.filter(m=>m.desktopOnly&&!m.pcOnly)" :key="menu.id" type="button" :aria-pressed="currentMenu===menu.id" @click="selectMenu(menu.id)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="menu.icon"/></svg>{{menu.label}}</button></div>
     </nav>
     <div class="content-view" data-pb-scroll @click="mobileRailOpen=false">
     <div class="project-heading"><h1>{{activeLabel}}</h1></div>
@@ -152,7 +152,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <RailRouteEditor v-if="railPublisher" :routes="railRoutes" :busy="syncBusy||railBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" />
     </template>
     <template v-else-if="currentMenu==='rail-stations'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailNodeEditor v-if="railPublisher" :nodes="railNetwork.stations" :network="railNetwork" :models="railTrains" :busy="syncBusy||railBusy" :save-node="saveNode" /><p v-if="railPublisher&&!railNetwork.stations.length" class="project-empty">철도망에서 공용구간을 먼저 등록하세요.</p></template>
-    <template v-else-if="currentMenu==='rail-connections'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailConnectionEditor v-if="railPublisher" :network="railNetwork" :busy="syncBusy||railBusy" :save-node="saveNode" /></template>
+    <template v-else-if="currentMenu==='rail-connections'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailConnectionEditor v-if="railPublisher&&desktopMode" :network="railNetwork" :busy="syncBusy||railBusy" :save-node="saveNode" /></template>
     <template v-else-if="currentMenu==='rail-trains'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTrainEditor :models="railTrains" :settings="railPreviewSettings" :has-timetables="railTimetables.length>0" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-train="saveRailTrain" :remove-train="deleteRailTrain" :save-settings="saveRailPreviewSettings" /></template>
     <template v-else-if="currentMenu==='rail-timetable'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTimetableEditor :routes="railRoutes" :network="railNetwork" :models="railTrains" :timetables="railTimetables" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-timetable="saveRailTimetable" :remove-timetable="deleteRailTimetable" :rebalance-timetables="rebalanceRailTimetables" :save-group="saveRailOperationGroup" :standard-clock="standardClock" /></template>
     <template v-else-if="currentMenu==='rail'"><div class="rail-data-status"><strong>{{railStatus}}</strong></div><RailOperationBoard key="rail-normal" :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" :timetables="railTimetables" :standard-clock="standardClock" /></template>

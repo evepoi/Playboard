@@ -23,12 +23,16 @@ test('reject invalid and duplicate names while preserving existing data',()=>{
  assert.throws(()=>upsertRailRoute(save,{id:'b',name:'a',stations:['C','D']}))
  assert.deepEqual(readRailRoutes(save)[0].stations,['A','B'])
 })
-test('both rail pages share the published or owner-staged network without restoring DTS graphics',async()=>{
+test('rail editor, operation board and world board share the published or owner-staged network without restoring DTS graphics',async()=>{
  const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8')
  assert.match(world,/<template v-else-if="currentMenu==='rail-editor'"/)
  assert.match(world,/<RailRouteEditor v-if="railPublisher" :routes="railRoutes"/)
  assert.match(world,/<template v-else-if="currentMenu==='rail'"/)
- assert.match(world,/<RailOperationBoard :routes="railRoutes"/)
+ assert.match(world,/<RailOperationBoard key="rail-normal" :routes="railRoutes"/)
+ assert.match(world,/<RailOperationBoard key="rail-world" grid-mode :routes="railRoutes" :network="railNetwork"/)
+ assert.match(world,/rail-world[^\n]+pcOnly:true/)
+ assert.match(world,/rail-connections[^\n]+pcOnly:true/)
+ assert.match(world,/<RailConnectionEditor v-if="railPublisher&&desktopMode"/)
  assert.match(world,/readRailRoutes\(railSource.value\)/)
  assert.match(world,/props.stageRailNetwork\(upsertRailRoute\(railSource.value,draft\)\)/)
  assert.doesNotMatch(world,/writeBoardSave\(localStorage,saved\)/)
