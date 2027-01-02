@@ -180,3 +180,11 @@ test('station tile SVG isolates global SVG stroke from transparent track selecti
  assert.match(tile,/\.tile-map,\.tile-toolbar svg\{fill:none;stroke:none;stroke-width:0;/)
  assert.match(tile,/\.tile-map \.track-zone\{fill:transparent;stroke:none\}/)
 })
+
+test('selecting a station rail highlights its stroke instead of covering the track area',async()=>{
+ const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
+ assert.match(tile,/:class="\{selected:selectedTrack===t.id\}"/)
+ assert.match(tile,/class="track-zone"/)
+ assert.match(tile,/\.tile-station-track.selected \.tile-rail-outer/)
+ assert.doesNotMatch(tile,/\.track-selected\{fill:/)
+})
