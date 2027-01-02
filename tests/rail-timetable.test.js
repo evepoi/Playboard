@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {buildRailNetwork,sectionKey} from '../src/lib/rail-network.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
-import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell} from '../src/lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall} from '../src/lib/rail-timetable.mjs'
 const model={id:'train',name:'완행',kind:'metro-local',cars:6,maxSpeed:100,platform:'high',weight:3,enabled:true}
 const route={id:'route',name:'노선',stations:['A','W','B','Y']}
 const nodes={A:{type:'station',platform:'high'},W:{type:'junction'},B:{type:'station',platform:'high'},Y:{type:'turnback',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'turnback',approach:sectionKey('B','Y'),end:'terminal'}]}}}
@@ -45,3 +45,20 @@ test('start and destination stations automatically connect across common section
 test('metro local defaults to a stop only on a compatible station lane',()=>{const node={type:'station',name:'역',platform:'high'},leg={sectionId:'a',trackCount:2,trackId:1,direction:'forward'};assert.equal(defaultRailDwell(node,model,leg),1);assert.equal(defaultRailDwell({...node,platform:'low'},model,leg),0);assert.equal(defaultRailDwell({...node,type:'junction'},model,leg),0);assert.equal(defaultRailDwell(node,{...model,kind:'metro-express'},leg),0)})
 
 test('scheduled turnback includes the actual departure leg for the reversing marker',()=>{const p=resolveRailTimetable(row,network,[model]),train=activeRailTimetables([p],at(9,8))[0];assert.equal(train.wait,'회차 대기');assert.equal(train.nextLeg.from,'B');assert.equal(train.nextLeg.to,'W');assert.equal(train.nextLeg.trackId,2)})
+
+test('headway dispatches every train from the origin with unique instances and stops at last departure',()=>{
+ const service={...row,headway:10,lastDeparture:'09:20'},p=resolveRailTimetable(service,network,[model])
+ assert.equal(p.error,undefined);assert.deepEqual(p.departures,[540,550,560]);assert.equal(p.headway,10);assert.equal(railTimetableConflicts(p,[]),null)
+ const start=activeRailTimetables([p],at(9,0));assert.equal(start.length,1);assert.equal(start[0].leg.from,'A');assert.equal(start[0].progress,0)
+ const second=activeRailTimetables([p],at(9,10));assert.equal(second.length,2);assert.equal(new Set(second.map(t=>t.id)).size,2)
+ const created=second.find(t=>t.departureAt===at(9,10));assert.equal(created.leg.from,'A');assert.equal(created.progress,0)
+ assert.equal(nextRailTimetableCall(p,p.calls[0],at(9,9)).time,'09:10');assert.equal(activeRailTimetables([p],at(9,37)).length,0)
+ assert.ok(railTimetableConflicts(resolveRailTimetable({...service,headway:2},network,[model]),[]))
+})
+test('untimed service starts at its saved standard time, not a random middle station',()=>{
+ const anchorAt=at(13,27,30),service={...row,departure:'',headway:10,anchorAt},p=resolveRailTimetable(service,network,[model]);assert.equal(railTimetableConflicts(p,[]),null)
+ assert.equal(activeRailTimetables([p],anchorAt-1000).length,0)
+ const start=activeRailTimetables([p],anchorAt);assert.equal(start.length,1);assert.equal(start[0].leg.from,'A');assert.equal(start[0].progress,0)
+ const next=activeRailTimetables([p],anchorAt+600000).find(t=>t.departureAt===anchorAt+600000);assert.equal(next.leg.from,'A');assert.equal(next.progress,0)
+ assert.equal(normalizeRailTimetable(service).anchorAt,anchorAt)
+})

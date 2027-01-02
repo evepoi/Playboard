@@ -14,7 +14,11 @@ export function normalizeRailTimetable(raw){
  const turnIndex=raw.turnIndex,turnMinutes=raw.turnMinutes,turnMode=raw.turnMode,turnTrack=turnMode==='station'?1:raw.turnTrack??1
  if(!integer(turnIndex,1,path.length-2)||path.length!==2*turnIndex+1||path.some((n,i)=>n!==path[path.length-1-i])||!integer(turnMinutes,1,120)||!['station','up','down','yard'].includes(turnMode)||!integer(turnTrack,1,64)||raw.dwell[turnIndex]!==0)return null
  if(legs.reduce((s,l)=>s+l.minutes,0)+raw.dwell.reduce((s,n)=>s+n,0)+turnMinutes>=DAY)return null
- return {id,name,modelId,departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],turnIndex,turnMinutes,turnMode,turnTrack}
+ const headway=raw.headway===undefined||raw.headway===null||raw.headway===''?null:raw.headway
+ if(headway!==null&&!integer(headway,1,DAY))return null
+ const lastDeparture=raw.lastDeparture??'';if(lastDeparture!==''&&(headway===null||raw.departure===''||parseRailTime(lastDeparture)===null))return null
+ const anchorAt=raw.departure===''&&Number.isSafeInteger(raw.anchorAt)&&raw.anchorAt>0?raw.anchorAt:null
+ return {id,name,modelId,departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],turnIndex,turnMinutes,turnMode,turnTrack,...(headway===null?{}:{headway}),...(lastDeparture?{lastDeparture}:{}),...(anchorAt?{anchorAt}:{})}
 }
 export function normalizeRailTimetableList(rows=[]){
  if(!Array.isArray(rows)||rows.length>2000)return null
@@ -49,6 +53,7 @@ export function resolveRailTimetable(raw,network,models){
  const row=normalizeRailTimetable(raw);if(!row)return {error:'시간표 형식을 확인해 주세요.'}
  const model=models.find(t=>t.id===row.modelId);if(!model)return {error:'등록 열차가 삭제되었거나 없습니다.'}
  const nodes=new Map(network.stations.map(n=>[n.name,n])),edges=new Map(network.sections.map(e=>[e.id,e]))
+ if(nodes.get(row.path[0])?.type!=='station')return {error:'운영역을 출발역으로 지정해 주세요.'}
  const turnNode=nodes.get(row.path[row.turnIndex])
  if(row.turnMode==='yard'&&(turnNode?.type!=='turnback'||!turnNode.stationLayout?.tracks?.some(t=>t.id===row.turnTrack&&t.role==='turnback'&&(!t.approach||t.approach===sectionKey(row.path[row.turnIndex-1],turnNode.name)))))return {error:'회차유치선을 확인해 주세요.'}
  if(row.turnMode==='station'&&turnNode?.type!=='station')return {error:'회차할 운영역을 선택해 주세요.'}
@@ -70,24 +75,68 @@ export function resolveRailTimetable(raw,network,models){
   if(duration){intervals.push({...move,start:at,end:at+duration,station:to,dwell:true,turn:turn?row.turnMode:null,turnTrack:row.turnTrack});if(arrivalSlot)resources.push({key:JSON.stringify(['station',arrivalSlot]),start:at,end:at+duration})}
   at+=duration
  }
- return {row,model,calls,intervals,resources,end:at,origin,cycle:at-origin}
+ const plan={row,model,calls,intervals,resources,end:at,origin,cycle:at-origin};const departures=railTimetableDepartures(plan)
+ return {...plan,...departures}
+}
+const localMinute=ms=>ms/60000+540
+export function railTimetableDepartures(plan){
+ const row=plan.row,repeat=row.departure===''
+ const headway=row.headway??(repeat?plan.cycle:null)
+ const first=repeat&&row.anchorAt?((localMinute(row.anchorAt)%DAY)+DAY)%DAY:plan.origin
+ if(headway===null)return {headway:null,departures:[first]}
+ // An untimed service begins when saved. Its daily dispatch cycle never puts
+ // the next day's first departure closer than the selected headway.
+ let last=repeat?first+DAY-headway:DAY-1
+ if(row.lastDeparture){last=parseRailTime(row.lastDeparture);if(last<first)last+=DAY}
+ last=Math.min(last,first+DAY-headway)
+ const departures=[]
+ for(let at=first;at<=last+1e-8&&departures.length<DAY;at+=headway)departures.push(at)
+ if(!departures.length)departures.push(first)
+ return {headway,departures}
 }
 function blockWindows(plan){
- const map=new Map(),repeat=plan.row.departure===''
- for(const i of [...plan.intervals,...(plan.resources??[])]){const key=i.key??JSON.stringify([i.sectionId,i.trackId]),rows=map.get(key)??[]
-  for(let shift=repeat?0:-DAY;shift<(repeat?Math.floor(DAY/plan.cycle)*plan.cycle:DAY);shift+=repeat?plan.cycle:DAY){const start=i.start+shift,end=i.end+shift;if(start>=DAY)break;if(end>0)rows.push([Math.max(0,start),Math.min(DAY,end)])}
+ const map=new Map()
+ const starts=plan.departures??railTimetableDepartures(plan).departures
+ for(const i of [...plan.intervals,...(plan.resources??[])]){
+  const key=i.key??JSON.stringify([i.sectionId,i.trackId]),rows=map.get(key)??[]
+  for(const [index,first] of starts.entries())for(let day=-2;day<=0;day++){
+   const shift=first-plan.origin+day*DAY,start=i.start+shift,end=i.end+shift
+   if(start<DAY&&end>0)rows.push({start:Math.max(0,start),end:Math.min(DAY,end),instance:day+':'+index})
+  }
   map.set(key,rows)
  }
- for(const rows of map.values())rows.sort((a,b)=>a[0]-b[0])
+ for(const rows of map.values())rows.sort((a,b)=>a.start-b.start||b.end-a.end)
  return map
+}
+function resourceLabel(key){const [id,track]=JSON.parse(key);return id==='station'?JSON.parse(track)[0]+' 역내 선로':JSON.parse(id).join(' ↔ ')+' '+track+'번 선로'}
+function sameServiceConflict(windows){
+ for(const [key,rows] of windows){
+  let best=null,second=null
+  for(const row of rows){
+   const previous=best?.instance===row.instance?second:best
+   if(previous&&previous.end>row.start+1e-8)return resourceLabel(key)+' 배차간격이 너무 짧아 같은 선로에 열차가 겹칩니다.'
+   if(best?.instance===row.instance){if(row.end>best.end)best=row}
+   else if(second?.instance===row.instance){if(row.end>second.end)second=row;if(second.end>best.end)[best,second]=[second,best]}
+   else if(!best||row.end>best.end){second=best;best=row}else if(!second||row.end>second.end)second=row
+  }
+ }
+ return null
 }
 export function railTimetableConflicts(plan,others){
  if(plan.error||!plan.row.enabled)return null
- const windows=blockWindows(plan)
+ // Quickly reject a dispatch interval shorter than a single occupied block.
+ if(plan.headway!==null&&plan.departures.length>1){
+  for(const [i,leg] of plan.intervals.entries()){
+   if(leg.dwell)continue
+   const after=plan.intervals[i+1],end=after?.dwell&&after.sectionId===leg.sectionId&&after.trackId===leg.trackId?after.end:leg.end
+   if(end-leg.start>plan.headway+1e-8)return leg.from+' ↔ '+leg.to+' 폐색 점유보다 배차간격이 짧습니다.'
+  }
+ }
+ const windows=blockWindows(plan),own=sameServiceConflict(windows);if(own)return own
  for(const other of others){if(other.error||!other.row.enabled||other.row.id===plan.row.id)continue
   const compare=blockWindows(other)
   for(const [key,a] of windows){const b=compare.get(key);if(!b)continue
-   let i=0,j=0;while(i<a.length&&j<b.length){if(a[i][0]<b[j][1]&&b[j][0]<a[i][1]){const [id,track]=JSON.parse(key);return other.row.name+' · '+(id==='station'?JSON.parse(track)[0]+' 역내 선로 시간 중복':JSON.parse(id).join(' ↔ ')+' '+track+'번 선로 운행 시간 중복')}if(a[i][1]<=b[j][0])i++;else j++}
+   let i=0,j=0;while(i<a.length&&j<b.length){if(a[i].start<b[j].end-1e-8&&b[j].start<a[i].end-1e-8)return other.row.name+' · '+resourceLabel(key)+' 운행 시간 중복';if(a[i].end<=b[j].start)i++;else j++}
   }
  }
  return null
@@ -99,18 +148,30 @@ export function upsertRailTimetable(source,draft,network,models){
  return {...source,railTimetables:rows}
 }
 export function removeRailTimetable(source,id){return {...source,railTimetables:readRailTimetables(source).filter(t=>t.id!==id)}}
+function lowerBound(starts,value){let lo=0,hi=starts.length;while(lo<hi){const mid=(lo+hi)>>1;if(starts[mid]<value)lo=mid+1;else hi=mid}return lo}
+export function nextRailTimetableCall(plan,call,now){
+ const local=localMinute(now),day=Math.floor(local/DAY),starts=plan.departures??railTimetableDepartures(plan).departures,offset=call.arrival-plan.origin;let next=Infinity
+ for(let d=day-2;d<=day+1;d++){const base=d*DAY,limit=Math.max(local-offset,plan.row.anchorAt?localMinute(plan.row.anchorAt):-Infinity),i=lowerBound(starts,limit-base-1e-8);if(i<starts.length){const start=base+starts[i];next=Math.min(next,start+offset)}}
+ if(!Number.isFinite(next))return null
+ return {time:formatRailTime(next-day*DAY),at:next}
+}
 export function activeRailTimetables(plans,now){
- const minute=((now/60000+540)%DAY+DAY)%DAY,result=[],blocks=new Set()
+ const local=localMinute(now),today=Math.floor(local/DAY),result=[],blocks=new Set()
  for(const plan of plans){
   if(plan.error||!plan.row.enabled)continue
-  if(plan.row.departure===''&&minute>=Math.floor(DAY/plan.cycle)*plan.cycle)continue
-  const t=plan.row.departure===''?minute%plan.cycle:minute<plan.origin?minute+DAY:minute
-  const i=plan.intervals.find(l=>t>=l.start&&t<l.end);if(!i)continue
-  const block=JSON.stringify([i.sectionId,i.trackId])
-  if(blocks.has(block))continue
-  blocks.add(block)
-  const nextLeg=i.turn?plan.intervals.find(l=>!l.dwell&&l.start>=i.end&&l.from===i.station)??null:null
-  result.push({nextLeg,id:plan.row.id,route:plan.row.name,kind:plan.model.kind,modelName:plan.model.name,platform:plan.model.platform,cars:plan.model.cars,maxSpeed:plan.model.maxSpeed,wait:i.turn?'회차 대기':i.dwell?'정차':'운행 중',leg:i,progress:i.dwell?1:(t-i.start)/(i.end-i.start),direction:i.direction,turn:i.turn,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
+  const starts=plan.departures??railTimetableDepartures(plan).departures
+  for(let day=today-2;day<=today;day++)for(let index=lowerBound(starts,local-day*DAY-plan.cycle-1e-8);index<starts.length&&day*DAY+starts[index]<=local+1e-8;index++){
+   const began=day*DAY+starts[index]
+   if(plan.row.anchorAt&&began+1e-8<localMinute(plan.row.anchorAt))continue
+   const t=Math.max(plan.origin,local-began+plan.origin)
+   if(local+1e-8<began||t>=plan.end)continue
+   const i=plan.intervals.find(l=>t>=l.start&&t<l.end);if(!i)continue
+   const block=JSON.stringify([i.sectionId,i.trackId])
+   if(blocks.has(block))continue
+   blocks.add(block)
+   const nextLeg=i.turn?plan.intervals.find(l=>!l.dwell&&l.start>=i.end&&l.from===i.station)??null:null
+   result.push({nextLeg,id:plan.row.id+':'+day+':'+index,serviceId:plan.row.id,route:plan.row.name,kind:plan.model.kind,modelName:plan.model.name,platform:plan.model.platform,cars:plan.model.cars,maxSpeed:plan.model.maxSpeed,departureAt:(began-540)*60000,wait:i.turn?'회차 대기':i.dwell?'정차':'운행 중',leg:i,progress:i.dwell?1:(t-i.start)/(i.end-i.start),direction:i.direction,turn:i.turn,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
+  }
  }
  return result
 }

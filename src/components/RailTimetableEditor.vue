@@ -5,7 +5,7 @@ import {allowedTimetableTracks,resolveRailTimetable,railTimetableConflicts,forma
 import {railStationCanStop} from '../lib/rail-preview-geometry.mjs'
 import {NODE_TYPES,stationApproaches,sectionKey} from '../lib/rail-network.mjs'
 const props=defineProps({routes:Array,network:Object,models:Array,timetables:Array,canEdit:Boolean,busy:Boolean,saveTimetable:Function,removeTimetable:Function})
-const blank=()=>({id:'',name:'',modelId:'',departure:'',enabled:true,path:[],legs:[],dwell:[],turnIndex:0,turnMinutes:2,turnMode:'station',turnTrack:1})
+const blank=()=>({id:'',name:'',modelId:'',departure:'',headway:null,lastDeparture:'',enabled:true,path:[],legs:[],dwell:[],turnIndex:0,turnMinutes:2,turnMode:'station',turnTrack:1})
 const draft=ref(blank()),from=ref(''),to=ref(''),original=ref(JSON.stringify(draft.value)),notice=ref(''),error=ref('')
 const stationOptions=computed(()=>props.network.stations.filter(n=>n.type==='station'))
 const pathError=computed(()=>from.value&&to.value&&from.value!==to.value&&!draft.value.path.length?'연결된 공용구간이 없습니다. 노선 연결을 확인해 주세요.':'')
@@ -37,6 +37,7 @@ function changeTrack(i,value){draft.value.legs[i].trackId=Number(value);if(!canS
 const plan=computed(()=>resolveRailTimetable({...draft.value,id:draft.value.id||'draft'},props.network,props.models))
 const plans=computed(()=>props.timetables.map(t=>resolveRailTimetable(t,props.network,props.models)))
 const conflict=computed(()=>railTimetableConflicts(plan.value,plans.value))
+watch(()=>[draft.value.departure,draft.value.headway],([time,headway])=>{if((!time||!headway)&&draft.value.lastDeparture)draft.value.lastDeparture=''})
 const dirty=computed(()=>props.canEdit&&JSON.stringify(draft.value)!==original.value)
 let release;watch(dirty,v=>{if(v&&!release)release=beginProtectedRequest();else if(!v&&release){release();release=null}});onUnmounted(()=>release?.())
 function reset(){draft.value=blank();original.value=JSON.stringify(draft.value);notice.value='';error.value='';from.value='';to.value=''}
@@ -56,8 +57,8 @@ const displayTime=(value,t)=>t.departure===''?value+'분':formatRailTime(value)
    <template v-if="outbound.length>=2">
     <div class="route-path"><strong>자동 연결 공용구간</strong><p>{{commonSections.join(' · ')}}</p><p>{{basePath.join(' → ')}}</p></div>
     <div class="fields"><label>등록 열차<select :value="draft.modelId" @change="chooseModel($event.target.value)"><option value="">열차 선택</option><option v-for="m in models" :key="m.id" :value="m.id">{{m.name}}</option></select></label><label>운행명<input v-model="draft.name" placeholder="예: 서울~수원 완행" required /></label></div>
-    <div v-if="model" class="fields"><label>출발 시각 (선택)<input v-model="draft.departure" type="time" /></label><label class="check"><input v-model="draft.enabled" type="checkbox" />운행 활성화</label></div>
-    <p v-if="model">시각 미입력: 왕복 반복 운행 · 시각 입력: 매일 지정 시각에 왕복 출발</p>
+    <div v-if="model" class="fields"><label>첫차 출발 시각 (선택)<input v-model="draft.departure" type="time" /></label><label>배차간격 (분)<input v-model.number="draft.headway" type="number" min="1" max="1440" step="1" placeholder="미지정" aria-label="배차간격" /></label><label v-if="draft.departure&&draft.headway">막차 출발 시각 (선택)<input v-model="draft.lastDeparture" type="time" /></label><label class="check"><input v-model="draft.enabled" type="checkbox" />운행 활성화</label></div>
+    <p v-if="model">시각 미입력: 저장 시각부터 출발역에서 운행 · 간격 미입력: 왕복 소요시간에 맞춰 반복(첫차 시각 지정 시 한 번 운행) · 간격 입력: 지정 간격마다 출발역에서 새 편성 출발</p>
     <template v-if="model">
     <div class="fields"><label>종착 회차<select :value="turnSelection" @change="chooseTurn($event.target.value)"><option v-for="o in turnOptions" :key="o.id" :value="o.id">{{o.label}}</option></select></label><label>회차 시간 (분)<input v-model.number="draft.turnMinutes" type="number" min="1" max="120" /></label>
     <label v-if="['up','down'].includes(draft.turnMode)">회차선 번호<select v-model.number="draft.turnTrack"><option v-for="n in terminal.stationLayout.turnbacks[draft.turnMode].count" :key="n" :value="n">{{n}}번</option></select></label>
@@ -71,7 +72,7 @@ const displayTime=(value,t)=>t.departure===''?value+'분':formatRailTime(value)
      </div>
     </section>
     <p>중간역 정차 시간 0분은 통과. 웨이포인트·폐역·회차유치선은 여객 정차하지 않습니다.</p>
-    <p v-if="!plan.error">왕복 {{plan.cycle}}분 · {{draft.departure?formatRailTime(plan.end)+' 복귀':'반복 운행'}}</p>
+    <p v-if="!plan.error">왕복 {{plan.cycle}}분 · {{plan.headway===null?'하루 1회':'배차 '+plan.headway+'분'}} · {{plan.departures.length}}회/일<template v-if="draft.departure||draft.anchorAt"> · 첫차 {{formatRailTime(plan.departures[0])}} / 막차 {{formatRailTime(plan.departures.at(-1))}}</template></p>
     <p v-if="plan.error" class="error">{{plan.error}}</p><p v-if="conflict" class="error">{{conflict}}</p>
     </template>
    </template>
@@ -79,7 +80,7 @@ const displayTime=(value,t)=>t.departure===''?value+'분':formatRailTime(value)
   </form>
   <section class="time-panel" aria-label="등록 시간표"><div class="heading"><strong>등록 시간표</strong><span>{{timetables.length}}개</span></div>
    <p v-if="!timetables.length">등록한 시간표가 없습니다. 시간표가 없으면 자유 관람 운행이 유지됩니다.</p>
-   <article v-for="(t,i) in timetables" :key="t.id" class="saved"><div class="heading"><strong>{{t.name}}</strong><span>{{t.enabled?'운행 허용':'운행 중지'}}</span></div><span>{{models.find(m=>m.id===t.modelId)?.name??'열차 없음'}} · {{t.departure||'반복'}} · {{t.path[0]}} ↔ {{t.path[t.turnIndex]}}</span><p v-if="plans[i].error" class="error">{{plans[i].error}}</p>
+   <article v-for="(t,i) in timetables" :key="t.id" class="saved"><div class="heading"><strong>{{t.name}}</strong><span>{{t.enabled?'운행 허용':'운행 중지'}}</span></div><span>{{models.find(m=>m.id===t.modelId)?.name??'열차 없음'}} · {{t.departure||'반복'}} · {{plans[i].error?'배차 미확정':plans[i].headway===null?'하루 1회':'배차 '+plans[i].headway+'분'}} · {{t.path[0]}} ↔ {{t.path[t.turnIndex]}}</span><p v-if="plans[i].error" class="error">{{plans[i].error}}</p>
     <details v-else><summary>순방향·역방향 운행표</summary><div v-for="(c,j) in plans[i].calls" :key="j" class="call-row"><span>{{c.station}}</span><span>{{c.turn?'회차':c.stop?'정차':j===0?'출발':j===plans[i].calls.length-1?'복귀':'통과'}}</span><span>{{displayTime(c.arrival,t)}}<template v-if="c.departure!==c.arrival"> → {{displayTime(c.departure,t)}}</template></span></div></details>
     <div v-if="canEdit" class="actions"><button type="button" @click="edit(t)">수정</button><button type="button" :disabled="busy" @click="remove(t)">삭제</button></div>
    </article>

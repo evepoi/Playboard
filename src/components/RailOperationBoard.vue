@@ -3,7 +3,7 @@ import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES} from '../lib/rail-network.mjs'
 import {createRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
 import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,railStationCanStop,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
-import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,formatRailTime} from '../lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,formatRailTime,nextRailTimetableCall} from '../lib/rail-timetable.mjs'
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
 const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true},trainModels:{type:Array,default:()=>[]},previewSettings:{type:Object,default:()=>({enabled:true,density:'normal'})},timetables:{type:Array,default:()=>[]},standardClock:{type:Function,default:()=>Date.now()}})
@@ -103,6 +103,7 @@ const previewTrains=computed(()=>{
 })
 const directionWarnings=computed(()=>{frame.value;return timetableMode.value?timetablePlans.value.warnings:preview.warnings})
 const legendModels=computed(()=>timetableMode.value?Array.from(new Map(timetablePlans.value.accepted.map(p=>[p.model.id,{id:p.model.kind,modelId:p.model.id,modelName:p.model.name}])).values()):railPreviewLegend(props.trainModels,props.previewSettings))
+const stationClockMinute=computed(()=>{frame.value;return Math.floor(props.standardClock()/60000)})
 const stationCalls=computed(()=>{
  const n=station.value;if(!n)return []
  if(timetableMode.value){
@@ -114,7 +115,7 @@ const stationCalls=computed(()=>{
     const terminal=p.row.turnMode==='yard'&&(i===p.row.turnIndex-1||i===p.row.turnIndex+1)
     if(!c.stop&&!c.turn&&!first&&!last&&!terminal)continue
     const label=first?'출발':last?'복귀':c.turn?'회차':terminal?'종착·회차 이동':'정차'
-    rows.push({id:p.row.id+':'+i,name:p.model.name,kind:p.model.kind,service:p.row.name,label,time:p.row.departure===''?'반복 · '+c.arrival+'분 경과':formatRailTime(c.arrival)+(c.departure!==c.arrival?' → '+formatRailTime(c.departure):''),at:c.arrival})
+    const next=nextRailTimetableCall(p,c,stationClockMinute.value*60000);rows.push({id:p.row.id+':'+i,name:p.model.name,kind:p.model.kind,service:p.row.name,label,time:next?'다음 '+next.time:'운행 없음',headway:p.headway===null?'하루 1회':'배차 '+p.headway+'분',at:next?.at??Infinity})
    }
   }
   return rows.sort((a,b)=>a.at-b.at)
@@ -170,7 +171,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
     <div class="network-head"><strong>{{station.name}} · 정차 열차</strong><span>{{timetableMode?'등록 시간표':'시범 운행 기준'}}</span></div>
     <span>이용 공용구간: {{station.routes.join(' · ')}}<template v-if="station.stationLayout?.platformSequence&&station.stationLayout.platformSequence!=='parallel'"> · 승강장 {{STATION_PLATFORM_SEQUENCES[station.stationLayout.platformSequence]}}</template></span>
     <div v-if="!stationCalls.length" class="empty">정차 예정 열차가 없습니다.</div>
-    <div v-for="call in stationCalls" :key="call.id" class="station-call"><svg width="36" height="16" viewBox="-18 -8 36 16" aria-hidden="true"><RailPreviewGlyph :kind="call.kind" /></svg><strong>{{call.name}}</strong><span v-if="call.service">{{call.service}}</span><span>{{call.label}}</span><span v-if="call.time">{{call.time}}</span></div>
+    <div v-for="call in stationCalls" :key="call.id" class="station-call"><svg width="36" height="16" viewBox="-18 -8 36 16" aria-hidden="true"><RailPreviewGlyph :kind="call.kind" /></svg><strong>{{call.name}}</strong><span v-if="call.service">{{call.service}}</span><span>{{call.label}}</span><span v-if="call.time">{{call.time}}</span><span v-if="call.headway">{{call.headway}}</span></div>
    </section>
   </template>
  </section>
