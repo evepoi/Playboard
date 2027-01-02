@@ -1,7 +1,7 @@
 <script setup>
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
-import {findRailTimetablePath,railTimetableCommonSections,automaticRailTurnback,automaticRailStationOptions,buildAutomaticRailLegs,resolveRailTimetable,formatRailTime,railOperationFormationList} from '../lib/rail-timetable.mjs'
+import {findRailTimetablePath,railTimetableCommonSections,automaticRailTurnback,automaticRailStationOptions,buildAutomaticRailLegs,resolveRailTimetable,formatRailTime,railOperationFormationList,railOperationStopChoice} from '../lib/rail-timetable.mjs'
 const props=defineProps({routes:Array,network:Object,models:Array,timetables:Array,canEdit:Boolean,busy:Boolean,saveTimetable:Function,removeTimetable:Function,rebalanceTimetables:Function,standardClock:{type:Function,default:()=>Date.now()}})
 const blank=()=>({id:'',from:'',to:'',modelId:'',enabled:true,stops:{},formationCars:[6]})
 const recalculating=ref(false)
@@ -21,7 +21,7 @@ const base=computed(()=>{
  return {id:draft.value.id||'draft',name:draft.value.from+' ↔ '+draft.value.to,modelId:model.value.id,formationCars:[...draft.value.formationCars],departure:'',enabled:draft.value.enabled,path:path.value,legs:path.value.slice(1).map(()=>({trackId:1,minutes:1,autoMinutes:true})),dwell:path.value.map(()=>0),turnIndex:outbound.value.length-1,...automaticRailTurnback(props.network,outbound.value,model.value),autoRoute:true,autoFleet:true,autoDispatch:true}
 })
 const options=computed(()=>base.value?path.value.map((n,i)=>automaticRailStationOptions(base.value,props.network,model.value,i)):[])
-function selected(i){if(i===0||i===path.value.length-1)return false;const opt=options.value[i];return draft.value.stops[keyFor(path.value,outbound.value.length-1,i)]??Boolean(opt?.stop&&!opt?.pass)}
+function selected(i){if(i===0||i===path.value.length-1)return false;const opt=options.value[i];return railOperationStopChoice(opt,draft.value.stops[keyFor(path.value,outbound.value.length-1,i)],model.value?.kind)}
 function toggleStop(i,value){draft.value.stops={...draft.value.stops,[keyFor(path.value,outbound.value.length-1,i)]:value==='stop'}}
 const operation=computed(()=>{
  if(!base.value)return null
@@ -45,7 +45,7 @@ async function submit(){
  if(!props.canEdit||props.busy||plan.value.error)return
  try{const saved=await props.saveTimetable({...operation.value,id:draft.value.id||crypto.randomUUID()});const p=saved?resolveRailTimetable(saved,props.network,props.models):null;reset();notice.value=p&&!p.error?'운행 등록 · 자동 배차 '+p.headway+'분 · '+Math.ceil(p.cycle/p.headway)+'편성':'운행 임시저장 완료 · 자정 발행 대기'}catch(e){error.value=e.message||'운행 등록 실패';notice.value=''}
 }
-async function recalculate(){if(props.busy||recalculating.value||!props.canEdit)return;recalculating.value=true;notice.value='';error.value='';try{await props.rebalanceTimetables();notice.value='자동 배차 재계산 완료 · 기존 운행은 마친 뒤 새 배차 적용'}catch(e){error.value=e.message||'자동 배차 재계산 실패'}finally{recalculating.value=false}}
+async function recalculate(){if(props.busy||recalculating.value||!props.canEdit)return;recalculating.value=true;notice.value='';error.value='';try{const skipped=await props.rebalanceTimetables();notice.value='자동 배차 재계산 완료 · 기존 운행은 마친 뒤 새 배차 적용'+(skipped?.length?' · 연결 규칙 확인 필요 '+skipped.length+'건':'')}catch(e){error.value=e.message||'자동 배차 재계산 실패'}finally{recalculating.value=false}}
 async function remove(t){if(!props.canEdit||props.busy||!confirm(t.name+' 운행을 삭제할까요?'))return;try{await props.removeTimetable(t.id);if(draft.value.id===t.id)reset();notice.value='운행 삭제 발행 예약 완료'}catch(e){error.value=e.message}}
 const groups=computed(()=>base.value?[{title:draft.value.to+'행',indices:Array.from({length:base.value.turnIndex+1},(_,i)=>i)},{title:draft.value.from+'행',indices:Array.from({length:base.value.turnIndex},(_,i)=>base.value.turnIndex+1+i)}]:[])
 </script>

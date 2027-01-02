@@ -46,11 +46,34 @@ export function findRailTimetablePath(network,from,to,model=null){
  for(const e of network.sections){if(!eligible(nodes.get(e.a))||!eligible(nodes.get(e.b))||model&&(!allowedTimetableTracks(network,e.a,e.b,model).length||!allowedTimetableTracks(network,e.b,e.a,model).length))continue;for(const [a,b] of [[e.a,e.b],[e.b,e.a]]){const list=adj.get(a)??[];list.push(b);adj.set(a,list)}}
  const prev=new Map([[from,null]]),queue=[from]
  if(model){
-  const best=new Map([[from,0]]),finished=new Set(),edges=new Map(network.sections.map(e=>[e.id,e]))
-  while(queue.length){queue.sort((a,b)=>best.get(a)-best.get(b));const a=queue.shift();if(finished.has(a))continue;finished.add(a);if(a===to)break
-   for(const b of adj.get(a)??[]){if(finished.has(b))continue;const edge=edges.get(sectionKey(a,b)),both=[allowedTimetableTracks(network,a,b,model),allowedTimetableTracks(network,b,a,model)],cost=both.reduce((sum,tracks)=>sum+Math.min(...tracks.map(t=>defaultRailTravelMinutes(edge,t.id,model))),0),next=best.get(a)+cost
-    if(next<(best.get(b)??Infinity)){best.set(b,next);prev.set(b,a);queue.push(b)}
+  const edges=new Map(network.sections.map(e=>[e.id,e])),pair=(a,b)=>JSON.stringify([a,b]),moves=(a,b)=>{const edge=edges.get(sectionKey(a,b));return allowedTimetableTracks(network,a,b,model).map(track=>({sectionId:edge.id,trackId:track.id,trackCount:edge.trackCount,from:a,to:b,travelDirection:(edge.topologyFrom??edge.a)===a?'down':'up'}))}
+  function legalVisit(before,current,after){
+   const node=nodes.get(current);if(!node?.stationLayout?.tracks?.length||!['station','passing'].includes(node.type))return true
+   const one=(a,b)=>moves(a,current).some(incoming=>moves(current,b).some(outgoing=>{
+    for(const stop of [false,true]){
+     const options=leg=>stop?railStationTrackOptions(node,leg,network.sections,model,true):railStationAccessibleTracks(node,leg,network.sections,model,'pass')
+     if(options(incoming).some(lane=>options(outgoing).includes(lane)))return true
+    }
+    return false
+   }))
+   return one(before,after)&&one(after,before)
+  }
+  // Incoming section matters at a branch; a shorter route can be physically
+  // unusable at its intermediate station even if its track types are allowed.
+  const best=new Map([[pair(null,from),0]]),pending=[{previous:null,name:from,cost:0,path:[from]}]
+  while(pending.length){
+   pending.sort((a,b)=>a.cost-b.cost);const item=pending.shift(),a=item.name
+   if(item.cost!==best.get(pair(item.previous,a)))continue
+   if(a===to)return item.path
+   for(const b of adj.get(a)??[]){if(item.path.includes(b)||item.previous&&!legalVisit(item.previous,a,b))continue;const edge=edges.get(sectionKey(a,b)),both=[allowedTimetableTracks(network,a,b,model),allowedTimetableTracks(network,b,a,model)],cost=both.reduce((sum,tracks)=>sum+Math.min(...tracks.map(t=>defaultRailTravelMinutes(edge,t.id,model))),0),next=item.cost+cost,k=pair(a,b)
+    if(next<(best.get(k)??Infinity)){best.set(k,next);pending.push({previous:a,name:b,cost:next,path:[...item.path,b]})}
    }
+  }
+  // Keep a physically connected but rule-invalid route visible for diagnosis
+  // when no legal alternative exists; the editor will identify the blocked station.
+  const fallback=[{name:from,cost:0}],distance=new Map([[from,0]])
+  while(fallback.length){fallback.sort((a,b)=>a.cost-b.cost);const current=fallback.shift();if(current.cost!==distance.get(current.name))continue;if(current.name===to)break
+   for(const b of adj.get(current.name)??[]){const edge=edges.get(sectionKey(current.name,b)),cost=[allowedTimetableTracks(network,current.name,b,model),allowedTimetableTracks(network,b,current.name,model)].reduce((sum,tracks)=>sum+Math.min(...tracks.map(track=>defaultRailTravelMinutes(edge,track.id,model))),0),next=current.cost+cost;if(next<(distance.get(b)??Infinity)){distance.set(b,next);prev.set(b,current.name);fallback.push({name:b,cost:next})}}
   }
  }else for(let i=0;i<queue.length;i++){const a=queue[i];if(a===to)break;for(const b of adj.get(a)??[])if(!prev.has(b)){prev.set(b,a);queue.push(b)}}
  if(!prev.has(to))return []
@@ -134,6 +157,11 @@ function automaticVisitAllowed(row,network,model,i,incoming,outgoing,stop){
  if(terminal&&row.turnMode==='station'&&terminalCrossoverTrack(node,network.sections,incoming,outgoing))return !!a?.length&&!!railStationAccessibleTracks(node,outgoing,network.sections,model,'either').length
  return a&&b?a.some(id=>b.includes(id)):Boolean((a??b)?.length)
 }
+export function railOperationStopChoice(options,explicit,kind){
+ if(!options?.stop)return false
+ if(!options?.pass)return true
+ return explicit??(kind==='metro-local')
+}
 export function automaticRailStationOptions(row,network,model,i){
  if(!model||!row.path?.length)return {pass:false,stop:false}
  const a=i===0?[null]:automaticLegChoices(row,network,model,i-1),b=i===row.path.length-1?[null]:automaticLegChoices(row,network,model,i)
@@ -155,7 +183,7 @@ export function buildAutomaticRailLegs(row,network,model){
    }
    if(best)next.push(best)
   }
-  if(!next.length)return {error:row.path[i]+' : 정차·통과 규칙에 맞는 연결 선로가 없습니다.'}
+  if(!next.length)return {error:row.path[i]+' · '+(row.dwell[i]>0?'정차':'통과')+' ('+(row.path[i-1]??'출발')+' → '+row.path[i+1]+') : 정차·통과 규칙에 맞는 연결 선로가 없습니다.'}
   states=next
  }
  const best=states.filter(x=>automaticVisitAllowed(row,network,model,row.path.length-1,x.last,null,false)).sort((a,b)=>a.cost-b.cost)[0]
@@ -167,7 +195,7 @@ export function resolveRailTimetable(raw,network,models){
  const registered=models.find(t=>t.id===row.modelId);if(!registered)return {error:'등록 열차가 삭제되었거나 없습니다.'}
  const model=row.formationCars?{...registered,cars:Math.max(...row.formationCars)}:registered
  const nodes=new Map(network.stations.map(n=>[n.name,n])),edges=new Map(network.sections.map(e=>[e.id,e]))
- if(row.autoRoute){row.dwell=row.dwell.map((n,i)=>n>0?nodes.get(row.path[i])?.stopMinutes??1:0);row.turnMinutes=nodes.get(row.path[row.turnIndex])?.turnMinutes??2;const automatic=buildAutomaticRailLegs(row,network,model);if(automatic.error)return automatic;row.legs=automatic.legs;delete row.stationTracks}
+ if(row.autoRoute){row.dwell=row.dwell.map((n,i)=>{if(i===0||i===row.path.length-1)return n>0?nodes.get(row.path[i])?.stopMinutes??1:0;const opt=automaticRailStationOptions(row,network,model,i);return n>0||(!opt.pass&&opt.stop)?nodes.get(row.path[i])?.stopMinutes??1:0});row.turnMinutes=nodes.get(row.path[row.turnIndex])?.turnMinutes??2;const automatic=buildAutomaticRailLegs(row,network,model);if(automatic.error)return automatic;row.legs=automatic.legs;delete row.stationTracks}
  const trackChanges=[]
  row.legs=row.legs.map((leg,i)=>{const from=row.path[i],to=row.path[i+1],options=allowedTimetableTracks(network,from,to,model),trackId=options.length===1&&!options.some(t=>t.id===leg.trackId)?options[0].id:leg.trackId;if(trackId!==leg.trackId)trackChanges.push({from,to,oldTrackId:leg.trackId,trackId});return {...leg,trackId,...(leg.autoMinutes?{minutes:defaultRailTravelMinutes(edges.get(sectionKey(from,to)),trackId,model)}:{})}})
  const cycleMinutes=row.legs.reduce((sum,l)=>sum+l.minutes,0)+row.dwell.reduce((sum,n)=>sum+n,0)+row.turnMinutes+(row.turnWaitOnly&&['up','down'].includes(row.turnMode)?1:0)
@@ -463,7 +491,9 @@ export function rebalanceRailOperations(source,network,models,now,draft=null){
  const automatic=all.filter(r=>r.autoRoute&&r.autoFleet&&r.enabled),manual=all.filter(r=>!automatic.includes(r))
  if(!automatic.length)return {source:{...source,railTimetables:all},schedule:draft?all.find(r=>r.id===draft.id):null}
  const old=new Map(rows.filter(r=>automatic.some(a=>a.id===r.id)).map(r=>[r.id,railRetirement(r,network,models,now)])),cutover=Math.max(now,...[...old.values()].filter(Boolean).map(r=>r.until))
- const clean=automatic.map(row=>{const r=cleanAutomaticOperation(row),plan=resolveRailTimetable({...r,headway:DAY},network,models);if(plan.error)throw Error(plan.error);return {r,plan}})
+ const clean=[],skipped=[]
+ for(const row of automatic){const r=cleanAutomaticOperation(row),plan=resolveRailTimetable({...r,headway:DAY},network,models);if(plan.error){if(row.id===draft?.id)throw Error(plan.error);skipped.push({id:row.id,name:row.name,error:plan.error});continue}clean.push({r,plan})}
+ if(!clean.length)return {source:{...source,railTimetables:all},schedule:draft?all.find(r=>r.id===draft.id):null,skipped}
  const total=new Map()
  for(const {plan} of clean){
   const own=new Map()
@@ -486,7 +516,7 @@ export function rebalanceRailOperations(source,network,models,now,draft=null){
     result.set(r.id,placed);accepted.push(resolveRailTimetable(placed,network,models))
    }catch(e){reason=e.message;failed=true;break}
   }
-  if(!failed){const newRows=all.map(r=>result.get(r.id)??r);return {source:{...source,railTimetables:newRows},schedule:draft?result.get(draft.id)??newRows.find(r=>r.id===draft.id):null}}
+  if(!failed){const newRows=all.map(r=>result.get(r.id)??r);return {source:{...source,railTimetables:newRows},schedule:draft?result.get(draft.id)??newRows.find(r=>r.id===draft.id):null,skipped}}
  }
  throw Error(reason)
 }
