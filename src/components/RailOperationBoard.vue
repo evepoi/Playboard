@@ -76,6 +76,7 @@ const previewTrains=computed(()=>{
   return position?{id:t.id,route:t.route,kind:t.kind,kindLabel:previewTrainKind(t.kind).label,wait:t.leg?'운행 중':t.wait,...verticalRailMarker(position)}:null
  }).filter(Boolean)
 })
+const directionWarnings=computed(()=>{frame.value;return preview.warnings})
 const waitingCount=computed(()=>previewTrains.value.filter(t=>t.wait!=='운행 중').length)
 const directionCounts=computed(()=>{frame.value;return {forward:preview.trains.filter(t=>t.leg&&t.direction==='forward').length,reverse:preview.trains.filter(t=>t.leg&&t.direction==='reverse').length}})
 function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey(edge.id,index+1))}
@@ -88,6 +89,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
    <div class="network-head"><strong>철도망</strong><span>{{routes.length}}개 공용구간 · {{network.stations.filter(n=>isStationType(n.type)).length}}개 역 · {{network.stations.filter(n=>n.type==='depot').length}}개 차고지 · {{network.stations.filter(n=>isSidingType(n.type)).length}}개 유치시설 · {{network.sections.length}}개 선로 구간</span></div>
    <div class="route-index" aria-label="공용구간 목록"><span v-for="r in routes" :key="r.id">{{r.name}}</span></div>
    <div class="preview-status" aria-label="시범 운행 현황"><span class="preview-dot"></span><strong>시범 운행</strong><span>시간표 미설정 · {{previewTrains.length}}편성 · 대기/정차 {{waitingCount}}</span><span>↓ 순방향 {{directionCounts.forward}} · ↑ 역방향 {{directionCounts.reverse}}</span></div>
+   <div v-if="directionWarnings.length" class="direction-warnings" aria-label="운행 방향 제한"><div v-for="(w,i) in directionWarnings" :key="w.route+w.direction+i"><strong>{{w.route}} · {{w.reason??((w.direction==='forward'?'순방향':'역방향')+' '+(w.partials?'부분 운행':'운행 불가'))}}</strong><span v-if="!w.reason">{{w.blocked.length?w.blocked.join(' · '):'전 구간 공통 허용 열차 종류 없음'}}</span></div><small>노선 설정의 선로별 통행 방향과 허용 열차를 확인하세요.</small></div>
    <div class="train-kind-legend" aria-label="열차 도식 종류"><span v-for="kind in PREVIEW_TRAIN_KINDS" :key="kind.id"><svg width="36" height="16" viewBox="-18 -8 36 16" :style="{width:'36px',height:'16px'}" aria-hidden="true"><RailPreviewGlyph :kind="kind.id" /></svg>{{kind.label}}</span></div>
    <div class="network-legend"><span>○ 운영역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>▱ 대피신호장</span><span>□ 차고지</span><span>▤ 유치선</span><span>⇄ 회차유치선</span><span>금색: 공용구간</span><span>청록: 시범 폐색 예약</span></div>
    <div ref="networkScroll" class="network-scroll" data-pb-scroll="rail-network" aria-label="공용 철도망">
@@ -136,4 +138,5 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
 .train-overlay{position:absolute;inset:0;max-width:none;overflow:visible;z-index:2;pointer-events:none}
 .train-kind-legend{display:flex;flex-wrap:wrap;gap:7px 14px;align-items:center;font:11px/1.4 system-ui;color:#b9c7d8}.train-kind-legend>span{display:flex;align-items:center;gap:3px;white-space:nowrap}.train-kind-legend svg{flex:none;display:block;max-width:none}
 .station.passing .station-node{border-radius:2px;border-color:#d8b97e;position:relative}.station.passing .station-node::after{content:'≡';position:absolute;inset:-2px;text-align:center;color:#d8b97e;font:600 13px/16px system-ui}.station.passing{color:#d8b97e}
+.direction-warnings{display:grid;gap:4px;font:11px/1.4 system-ui;color:#d6b97e}.direction-warnings>div{display:flex;gap:8px;flex-wrap:wrap}.direction-warnings strong{font-size:12px}.direction-warnings span,.direction-warnings small{color:#aab8ca;margin:0;overflow-wrap:anywhere;letter-spacing:normal}
 </style>
