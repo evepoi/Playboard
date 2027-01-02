@@ -205,7 +205,7 @@ test('expanded station platform cells and movable approach groups keep the conne
 test('station grid exposes platform tools, approach position edit and confirmation',async()=>{
  const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8'),node=await readFile(new URL('../src/components/RailNodeEditor.vue',import.meta.url),'utf8')
  assert.match(tile,/mode='platform-high'/);assert.match(tile,/mode='platform-low'/)
- assert.match(tile,/@click="chooseApproach\(a.id\)"/);assert.match(tile,/확인 · 적용/)
+ assert.match(tile,/@pointerdown="startApproachDrag\(\$event,a.id\)"/);assert.match(tile,/확인 · 적용/)
  assert.match(node,/@apply="save"/)
 })
 
@@ -240,4 +240,20 @@ test('all interactive SVG railway components suppress scaled native focus outlin
  const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
  assert.match(tile,/\.tile-map \[role=button\]\{outline:none\}/)
  assert.match(tile,/\.tile-station-building:focus-visible rect/)
+})
+
+test('ordinary rail painting combines shared-port pieces and approach tiles support direct dragging',async()=>{
+ const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
+ assert.match(tile,/editRailStationTile\(frame.value,next,p.x,p.y,mode.value,true\)/)
+ assert.match(tile,/c.pieces.map\(railPath\).join/)
+ assert.match(tile,/@pointerdown="startApproachDrag\(\$event,a.sectionId\)"/)
+ assert.match(tile,/relocateApproach\(drag.id,p\)/)
+ const network=buildRailNetwork([{id:'r',name:'경의선',stations:['월롱','금촌','금릉']}],{},{}),node=network.stations.find(n=>n.name==='금촌'),layout=normalizeStationLayout({trackCount:4,tracks:[{id:1,role:'main',direction:'up',left:'high'},{id:2,role:'main',direction:'up'},{id:3,role:'main',direction:'down'},{id:4,role:'siding',direction:'down'}]})
+ const initial=createRailStationTiles(node,network,layout),f=initial.frame
+ const painted=editRailStationTile(f,initial.draft,f.station[0].x,f.origin.y-1,'NE',true)
+ assert.deepEqual(painted.cells.find(c=>c.x===f.station[0].x&&c.y===f.origin.y-1).pieces,['NS','NE'])
+ const edge=f.external[0],moved=moveRailApproachTile(node,network,layout,initial.draft,edge.sectionId,2,-15),movedFrame=railStationTileFrame(node,network,{...layout,tileLayout:moved})
+ const nextEdge=movedFrame.external.at(-1),finished=moveRailApproachTile(node,network,layout,moved,nextEdge.sectionId,4,18),finishedFrame=railStationTileFrame(node,network,{...layout,tileLayout:finished})
+ assert.equal(railTileConnections(finishedFrame,finished).length,railTileConnections(f,initial.draft).length)
+ assert.doesNotThrow(()=>applyRailStationTiles(node,network,layout,finished))
 })

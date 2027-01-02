@@ -145,12 +145,30 @@ export function resizeRailStationTileArea(node,network,layout,draft,length=7){
 export function moveRailApproachTile(node,network,layout,draft,sectionId,x,y){
  const frame=railStationTileFrame(node,network,{...layout,tileLayout:draft}),group=frame.external.filter(t=>t.sectionId===sectionId)
  if(!group.length||!Number.isInteger(x)||!Number.isInteger(y)||x<frame.minX||x>frame.maxX||y<frame.minY||y>frame.maxY||(frame.gridVersion!==2&&group[0].side*(y-frame.origin.y)<=frame.half+2))return draft
- const dx=x-(frame.origin.x+Math.round((Math.min(...frame.stationColumns)+Math.max(...frame.stationColumns))/2)),dy=y-frame.origin.y,port=frame.gridVersion===2&&Math.abs(dx)>Math.abs(dy)?(dx>0?'W':'E'):(dy<0?'S':'N');if(frame.gridVersion===2&&Math.abs(dy)<=frame.half+1&&frame.station.some(t=>Math.abs(t.x-x)<=1))return draft
+ const dx=x-(frame.origin.x+Math.round((Math.min(...frame.stationColumns)+Math.max(...frame.stationColumns))/2)),dy=y-frame.origin.y,port=frame.gridVersion===2&&Math.abs(dx)>Math.abs(dy)?(dx>0?'W':'E'):(dy<0?'S':'N')
  const origin={sectionId,x:Math.max(-128,Math.min(128,frame.gridVersion===2?x-(['N','S'].includes(port)?Math.floor((group.length-1)/2):0):2*Math.round((x-group.length+1)/2))),y:frame.gridVersion===2&&['E','W'].includes(port)?y-Math.floor((group.length-1)/2):y,...(frame.gridVersion===2?{port}:{})}
  if(origin.x===group[0].x&&origin.y===group[0].y&&(!origin.port||origin.port===group[0].port))return draft
  const approachOrigins=[...(draft.approachOrigins??[]).filter(o=>o.sectionId!==sectionId),origin],next={...draft,approachOrigins},nextLayout={...layout,tileLayout:next},nextFrame=railStationTileFrame(node,network,nextLayout)
- if(!draft.editedSides.length){const auto=createRailStationTiles(node,network,nextLayout);if(connectionSignature(frame,draft)===connectionSignature(auto.frame,auto.draft))return auto.draft}
  const anchors=nextFrame.external.filter(t=>t.sectionId===sectionId)
+ if(anchors.some(a=>nextFrame.station.some(t=>a.x===t.x&&Math.abs(a.y-t.y)<=nextFrame.half)||[...nextFrame.external.filter(t=>t.sectionId!==sectionId),...nextFrame.turnbacks].some(t=>t.x===a.x&&t.y===a.y)))return draft
+ if(!draft.editedSides.length){const auto=createRailStationTiles(node,network,nextLayout);if(connectionSignature(frame,draft)===connectionSignature(auto.frame,auto.draft))return auto.draft}
+ // Keep hand-drawn rail pieces and extend each old approach to its new position
+ // when a non-conflicting route is available. Otherwise leave the new anchor
+ // movable and let the editor explicitly reconnect before applying.
+ if(frame.gridVersion===2&&!anchors.some(a=>draft.cells.some(c=>c.x===a.x&&c.y===a.y))){
+  const map=new Map(draft.cells.map(c=>[cellKey(c.x,c.y),{...c,pieces:[...c.pieces]}])),owners=new Map()
+  for(const c of draft.cells)for(const piece of c.pieces)for(const port of piece)owners.set(portKey(c.x,c.y,port),'existing')
+  let possible=true
+  for(const previous of group){
+   const target=anchors.find(a=>a.trackId===previous.trackId)
+   if(previous.x===target.x&&previous.y===target.y&&previous.port===target.port)continue
+   const [dx,dy]=delta[previous.port],from={x:previous.x+dx,y:previous.y+dy,port:opposite[previous.port]},owner='moved:'+previous.trackId,path=routeTilePath(nextFrame,from,target,owner,owners)
+   if(!path){possible=false;break}
+   for(const tile of path){addPiece(map,tile.x,tile.y,tile.piece);for(const port of tile.piece)owners.set(portKey(tile.x,tile.y,port),owner)}
+  }
+  if(possible){const linked=normalizeRailTileDraft({...next,signature:nextFrame.signature,cells:[...map.values()],editedSides:[-1,1]})
+   if(connectionSignature(frame,draft)===connectionSignature(nextFrame,linked))return linked}
+ }
  return normalizeRailTileDraft({...next,signature:nextFrame.signature,cells:draft.cells.filter(c=>!anchors.some(a=>a.x===c.x&&a.y===c.y)),editedSides:frame.gridVersion===2?[-1,1]:[...draft.editedSides,group[0].side]})
 }
 export function moveRailStationLaneTile(node,network,layout,draft,id,x){
