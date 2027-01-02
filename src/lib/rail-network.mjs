@@ -23,7 +23,7 @@ export function defaultApproachTracks(mainCount,turnCount=1){
  mains.splice(Math.ceil(mains.length/2),0,...turns);return normalizeApproachTracks(mains)
 }
 export function directionalStationApproaches(network,name,direction){
- return network.sections.filter(s=>direction==='up'?s.b===name:s.a===name).map(s=>({id:s.id,name:direction==='up'?s.a:s.b,trackCount:s.trackCount}))
+ return network.sections.filter(s=>direction==='up'?(s.topologyTo??s.b)===name:(s.topologyFrom??s.a)===name).map(s=>({id:s.id,name:s.a===name?s.b:s.a,trackCount:s.trackCount}))
 }
 export function resolveTurnbackApproach(network,name,direction,saved=''){
  const choices=directionalStationApproaches(network,name,direction)
@@ -33,6 +33,18 @@ export function turnbackPositionRows(tracks,mainCount){
  let mains=0;const rows=[]
  for(const [index,t] of tracks.entries()){if(t.role==='main'){mains++;continue}rows.push({position:mains===0?'left':mains===mainCount?'right':'between:'+mains,order:index,end:t.end==='through'&&mainCount>0?'through':'terminal'})}
  return rows
+}
+export function normalizeStationTrainRule(raw){
+ if(!raw||!['none','selected'].includes(raw.mode))return null
+ const trainIds=raw.mode==='selected'&&Array.isArray(raw.trainIds)?[...new Set(raw.trainIds.filter(id=>typeof id==='string'&&id.trim()&&id.length<=120).map(id=>id.trim()))].slice(0,500):[]
+ return {mode:raw.mode,trainIds}
+}
+export function stationTrainRuleAllows(track,model,operation='pass'){
+ if(!model)return true
+ if(operation==='either')return stationTrainRuleAllows(track,model,'stop')||stationTrainRuleAllows(track,model,'pass')
+ const rule=track?.[operation==='stop'?'stopRule':'passRule']
+ if(!rule||rule.mode==='all')return true
+ return rule.mode==='selected'&&rule.trainIds?.includes(model.modelId??model.id)
 }
 export function normalizeStationLayout(input,type='station'){
  if(!input||typeof input!=='object'||Array.isArray(input))return null
@@ -49,6 +61,7 @@ export function normalizeStationLayout(input,type='station'){
   if(role==='siding'){track.end=t?.end==='through'?'through':'terminal';if(track.end==='terminal'&&typeof t?.approach==='string'&&t.approach)track.approach=t.approach}
   if(role==='passing'){track.hasPlatform=typeof t?.hasPlatform==='boolean'?t.hasPlatform:[left,right].some(x=>['high','low','mixed'].includes(x));track.platformDirection=['up','down','both'].includes(t?.platformDirection)?t.platformDirection:'both'}
   else if(role!=='siding'){if(t?.hasPlatform===true&&[left,right].includes('unspecified')&&!['high','low','mixed'].some(k=>k===left||k===right))track.hasPlatform=true;if(['up','down','both'].includes(t?.platformDirection))track.platformDirection=t.platformDirection}
+  if(role!=='siding'){const stopRule=normalizeStationTrainRule(t?.stopRule),passRule=normalizeStationTrainRule(t?.passRule);if(stopRule)track.stopRule=stopRule;if(passRule)track.passRule=passRule}
   if(role==='passing'&&!track.hasPlatform||type==='passing'||role==='siding'){track.left='none';track.right='none';delete track.leftOrder;delete track.rightOrder;if(role==='passing')track.hasPlatform=false}
   return track
  })
@@ -169,7 +182,7 @@ export function normalizeNodeConfig(input){
    if(!sidingConnections.some(x=>x.sectionId===c.sectionId&&x.trackId===c.trackId&&x.direction===c.direction))sidingConnections.push({sectionId:c.sectionId,trackId:c.trackId,direction:c.direction})
   }
  }
- return {type,...(type==='station'&&typeof input?.transfer==='boolean'?{transfer:input.transfer}:{}),platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{}),...(stationLayout?{stationLayout}:{}),...(isSidingType(type)?{sidingCount:type==='turnback'?stationLayout.trackCount:Number.isSafeInteger(sidingCount)&&sidingCount>=1?sidingCount:1,sidingConnections}:{})}
+ return {type,...(type==='station'&&typeof input?.transfer==='boolean'?{transfer:input.transfer}:{}),...(['station','depot'].includes(type)&&typeof input?.formationAllowed==='boolean'?{formationAllowed:input.formationAllowed}:{}),...(type==='station'&&Number.isInteger(input?.stopMinutes)&&input.stopMinutes>=1&&input.stopMinutes<=120?{stopMinutes:input.stopMinutes}:{}),...(type==='station'&&Number.isInteger(input?.turnMinutes)&&input.turnMinutes>=1&&input.turnMinutes<=120?{turnMinutes:input.turnMinutes}:{}),platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{}),...(stationLayout?{stationLayout}:{}),...(isSidingType(type)?{sidingCount:type==='turnback'?stationLayout.trackCount:Number.isSafeInteger(sidingCount)&&sidingCount>=1?sidingCount:1,sidingConnections}:{})}
 }
 export function buildRailNetwork(routes,settings={},nodeSettings={}){
  const stations=new Map(),sections=new Map()
@@ -188,7 +201,8 @@ export function buildRailNetwork(routes,settings={},nodeSettings={}){
     let config=normalizeTrackConfig(raw)
     // Keep direction attached to the physical endpoints, even if route order changes.
     if(raw?.from===b&&raw?.to===a)config={...config,tracks:config.tracks.map(t=>({...t,direction:t.direction==='forward'?'reverse':t.direction==='reverse'?'forward':'both'}))}
-    sections.set(id,{id,a,b,routes:[],...config})
+    const reversed=raw?.from===b&&raw?.to===a
+    sections.set(id,{id,a,b,...(reversed?{topologyFrom:b,topologyTo:a}:{}),routes:[],...config})
    }
    const edge=sections.get(id)
    if(!edge.routes.includes(route.name))edge.routes.push(route.name)
@@ -235,8 +249,9 @@ export function sidingAccessRows(network,name,connections=[]){
 export function updateTrackConfig(save,id,config){
  if(!id)throw Error('구간을 선택해 주세요.')
  const existing=save?.railSegmentSettings
- const endpoints=Array.isArray(config?.endpoints)?{from:config.endpoints[0],to:config.endpoints[1]}:{}
- return {...save,railSegmentSettings:{...(existing&&typeof existing==='object'&&!Array.isArray(existing)?existing:{}),[id]:{...normalizeTrackConfig(config),...endpoints}}}
+ const current=Array.isArray(config?.endpoints)?config.endpoints:null,physical=Array.isArray(config?.physicalEndpoints)?config.physicalEndpoints:current,endpoints=physical?{from:physical[0],to:physical[1]}:{}
+ let normalized=normalizeTrackConfig(config);if(current&&physical&&current[0]===physical[1]&&current[1]===physical[0])normalized={...normalized,tracks:normalized.tracks.map(t=>({...t,direction:t.direction==='forward'?'reverse':t.direction==='reverse'?'forward':'both'}))}
+ return {...save,railSegmentSettings:{...(existing&&typeof existing==='object'&&!Array.isArray(existing)?existing:{}),[id]:{...normalized,...endpoints}}}
 }
 export function updateNodeConfig(save,name,config){
  if(typeof name!=='string'||!name.trim())throw Error('역이나 웨이포인트를 선택해 주세요.')
@@ -248,7 +263,7 @@ export function updateNodeConfig(save,name,config){
 export function layoutRailNetwork(routes,network){
  const adjacency=new Map(network.stations.map(s=>[s.name,[]]))
  for(const s of network.sections){
-  adjacency.get(s.a).push({name:s.b,dx:1});adjacency.get(s.b).push({name:s.a,dx:-1})
+  const a=s.topologyFrom??s.a,b=s.topologyTo??s.b;adjacency.get(a).push({name:b,dx:1});adjacency.get(b).push({name:a,dx:-1})
  }
  const positions=new Map(),visited=new Set()
  let rowOffset=0,maxCol=0

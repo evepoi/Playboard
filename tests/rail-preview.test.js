@@ -75,10 +75,10 @@ test('preview snapshot restores train progress, reservations, random stream and 
  const changed=buildRailNetwork([{name:'다른 노선',stations:['A','B']}])
  assert.notEqual(restoreRailPreview([{name:'다른 노선',stations:['A','B']}],changed,snapshot).signature,snapshot.signature)
 })
-test('sample traffic mixes terminal turnbacks with fresh same-direction arrivals while respecting blocks',()=>{
+test('sample traffic keeps its formations in repeated round trips while respecting blocks',()=>{
  const routes=[{name:'복선',stations:['A','B','C','D']}],network=buildRailNetwork(routes),p=createRailPreview(routes,network,2027),events=new Set(),directions=new Set()
  simulate(p,100,x=>{for(const t of x.trains){if(t.wait==='재출발 대기'||t.wait==='회차 대기')events.add(t.wait);if(t.leg)directions.add(t.direction)}})
- assert.ok(events.has('재출발 대기'));assert.ok(events.has('회차 대기'));assert.equal(directions.size,2)
+ assert.ok(!events.has('재출발 대기'));assert.ok(events.has('회차 대기'));assert.equal(directions.size,2)
 })
 
 test('random new services may depart at intermediate operating stations, never at closed stops or waypoints',()=>{

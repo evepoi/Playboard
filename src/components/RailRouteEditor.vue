@@ -3,9 +3,8 @@ import {computed,ref,watch,onUnmounted} from 'vue'
 import {parseStationLines} from '../lib/rail-routes.mjs'
 import {sectionKey,normalizeRailDistance} from '../lib/rail-network.mjs'
 import RailSectionEditor from './RailSectionEditor.vue'
-import RailNodeEditor from './RailNodeEditor.vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
-const props=defineProps({routes:{type:Array,required:true},busy:Boolean,saveRoute:{type:Function,required:true},removeRoute:{type:Function,required:true},network:{type:Object,required:true},saveSection:{type:Function,required:true},saveNode:{type:Function,required:true}})
+const props=defineProps({routes:{type:Array,required:true},busy:Boolean,saveRoute:{type:Function,required:true},removeRoute:{type:Function,required:true},network:{type:Object,required:true},saveSection:{type:Function,required:true}})
 const editId=ref(null),name=ref(''),stationsText=ref(''),distanceDraft=ref({}),notice=ref(''),error=ref('')
 const stations=computed(()=>parseStationLines(stationsText.value))
 const pairs=computed(()=>{const seen=new Set();return stations.value.slice(1).flatMap((b,i)=>{const a=stations.value[i],id=sectionKey(a,b);if(a===b||seen.has(id))return [];seen.add(id);const existing=props.network.sections.find(s=>s.id===id);return [{id,a,b,existing}]})})
@@ -46,7 +45,6 @@ async function remove(route){if(props.busy||!confirm(route.name+' 노선을 삭�
     <button type="button" @click="edit(r)">수정</button><button type="button" class="delete" :aria-label="r.name+' 삭제'" :disabled="busy" @click="remove(r)">삭제</button>
    </div>
   </section>
-  <RailNodeEditor class="section-settings" :network="network" :nodes="network.stations" :busy="busy" :save-node="saveNode" />
   <RailSectionEditor class="section-settings" :network="network" :busy="busy" :save-section="saveSection" />
  </div>
 </template>

@@ -19,7 +19,7 @@ async function save(){
  try{
   if(draft.value.distanceKm!==undefined&&draft.value.distanceKm!==null&&draft.value.distanceKm!==''&&normalizeRailDistance(draft.value.distanceKm)===null)throw Error('구간 거리는 0.001~20,000km로 입력해 주세요.')
   if(draft.value.tracks.some(t=>t.speed!==null&&t.speed!==''&&(!Number.isInteger(Number(t.speed))||Number(t.speed)<1||Number(t.speed)>999)))throw Error('속도는 1~999 km/h의 정수로 입력해 주세요.')
-  await props.saveSection(section.value.id,{...draft.value,endpoints:[section.value.a,section.value.b]});notice.value='구간 설정 임시저장 완료 · 자정 발행 대기';error.value=''
+  await props.saveSection(section.value.id,{...draft.value,endpoints:[section.value.a,section.value.b],physicalEndpoints:[section.value.topologyFrom??section.value.a,section.value.topologyTo??section.value.b]});notice.value='구간 설정 임시저장 완료 · 자정 발행 대기';error.value=''
  }catch(e){error.value=e.message||'저장하지 못했습니다.'}
 }
 function groupName(i){const group=trackGroup(draft.value.trackCount,i);return group==='outer'?'외측':group==='inner'?'내측':'본선'}

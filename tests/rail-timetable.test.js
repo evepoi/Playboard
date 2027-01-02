@@ -4,7 +4,7 @@ import {buildRailNetwork,sectionKey,resizeTrackConfig,defaultTrackConfig} from '
 import {railStationProfiles,railStationDecorations,railTurnbackPosition,transitionThroatKey} from '../src/lib/rail-preview-geometry.mjs'
 import {upsertRailRoute} from '../src/lib/rail-routes.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
-import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes,railTimetableStationChoices,railTimetablePlatformChoices} from '../src/lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes,railTimetableStationChoices,railTimetablePlatformChoices,automaticRailStationOptions,buildAutomaticRailLegs,automaticRailTurnback,registerAutomaticRailOperation} from '../src/lib/rail-timetable.mjs'
 const model={id:'train',name:'완행',kind:'metro-local',cars:6,maxSpeed:100,platform:'high',weight:3,enabled:true}
 const route={id:'route',name:'노선',stations:['A','W','B','Y']}
 const nodes={A:{type:'station',platform:'high'},W:{type:'junction'},B:{type:'station',platform:'high'},Y:{type:'turnback',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'turnback',approach:sectionKey('B','Y'),end:'terminal'}]}}}
@@ -234,4 +234,22 @@ test('the selected terminal platform is used before the configured approach turn
  assert.deepEqual(railTimetablePlatformChoices(service,net,model,1).map(t=>t.id).sort(),[1,2])
  const p=resolveRailTimetable(service,net,[model]);assert.equal(p.error,undefined);assert.equal(activeRailTimetables([p],at(9,2,30))[0].leg.arrivalStationTrack,2);assert.equal(activeRailTimetables([p],at(9,3,10))[0].turnPhase,'enter')
  assert.ok(resolveRailTimetable({...service,stationTracks:[0,3,0]},net,[model]).error)
+})
+
+test('automatic operation uses station train rules and distance-derived tracks',()=>{
+ const route={id:'auto',name:'자동',stations:['A','B','C']},ab=sectionKey('A','B'),bc=sectionKey('B','C'),nodes={A:{type:'station',platform:'high'},B:{type:'station',stopMinutes:2,stationLayout:{trackCount:2,tracks:[{id:1,role:'main',left:'high',stopRule:{mode:'none'},passRule:{mode:'none'}},{id:2,role:'main',left:'high',stopRule:{mode:'selected',trainIds:['train']},passRule:{mode:'none'}}]}},C:{type:'station',platform:'high'}}
+ const net=buildRailNetwork([route],{[ab]:defaultTrackConfig(1),[bc]:defaultTrackConfig(1)},nodes)
+ const draft={...row,id:'automatic',name:'A ↔ C',departure:'',autoRoute:true,autoFleet:true,autoDispatch:true,path:['A','B','C','B','A'],legs:Array.from({length:4},()=>({trackId:1,minutes:1,autoMinutes:true})),dwell:[0,1,0,1,0],turnIndex:2,...automaticRailTurnback(net,['A','B','C'],model)}
+ assert.deepEqual(automaticRailStationOptions(draft,net,model,1),{pass:false,stop:true})
+ const built=buildAutomaticRailLegs(draft,net,model);assert.equal(built.error,undefined);assert.equal(built.legs.length,4)
+ const plan=resolveRailTimetable(draft,net,[model]);assert.equal(plan.error,undefined);assert.equal(plan.row.dwell[1],2);assert.equal(plan.calls[1].platformTrack,2)
+ const result=registerAutomaticRailOperation({railTimetables:[]},draft,net,[model],at(9,0));assert.equal(result.schedule.autoRoute,true);assert.equal(result.schedule.autoFleet,true)
+ const placed=resolveRailTimetable(result.schedule,net,[model]);assert.equal(placed.error,undefined);assert.ok(placed.headway>=1)
+ const first=activeRailTimetables([placed],result.schedule.anchorAt)[0];assert.ok(first.id.includes(':fleet:'));assert.equal(first.destination,'C행')
+ assert.deepEqual(normalizeRailNetworkDraft({railRoutes:[route],railNodeSettings:nodes,railTrains:[model],railTimetables:[result.schedule]}).railNodeSettings.B.stationLayout.tracks[1].stopRule,{mode:'selected',trainIds:['train']})
+})
+test('new branch entered in reverse inherits existing physical direction',()=>{
+ let save=upsertRailRoute({}, {id:'a',name:'기존선',stations:['A','B']});save=upsertRailRoute(save,{id:'b',name:'고속 분기',stations:['B','A','X']})
+ const net=buildRailNetwork(save.railRoutes,save.railSegmentSettings),edge=net.sections.find(e=>e.id===sectionKey('A','X'))
+ assert.equal(edge.topologyFrom,'X');assert.equal(edge.topologyTo,'A');assert.equal(edge.tracks[0].direction,'reverse')
 })

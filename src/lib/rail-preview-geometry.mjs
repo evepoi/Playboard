@@ -1,3 +1,4 @@
+import {stationTrainRuleAllows} from './rail-network.mjs'
 // One geometry source for the rendered tracks, moving markers and stationary markers.
 export const LOOP_HALF_WIDTH=40,LOOP_STRAIGHT_HALF=30,LOOP_OFFSET=-13
 export const STATION_HALF_LENGTH=21,STATION_FAN_LENGTH=40,RAIL_TRACK_SPACING=10
@@ -280,20 +281,20 @@ export function stationTrackForLeg(node,leg){
 // Physical access is separate from platform equivalence. A train already
 // occupying a usable through lane can leave from that same lane instead of
 // jumping to the nearest default lane on a narrower or wider approach.
-export function railStationAccessibleTracks(node,leg,edges=null){
+export function railStationAccessibleTracks(node,leg,edges=null,model=null,operation='pass'){
  const base=stationTrackForLeg(node,leg)
  if(!base||!['station','passing'].includes(node?.type))return base?[base.id]:[]
- const edgeList=edges?Array.from(edges):null,edge=edgeList?.find(e=>e.id===leg.sectionId),dir=edge&&leg.from?(edge.a===leg.from?'down':'up'):leg.direction==='forward'?'down':leg.direction==='reverse'?'up':leg.direction
+ const edgeList=edges?Array.from(edges):null,edge=edgeList?.find(e=>e.id===leg.sectionId),dir=edge&&leg.from?((edge.topologyFrom??edge.a)===leg.from?'down':'up'):leg.direction==='forward'?'down':leg.direction==='reverse'?'up':leg.direction
  const mapped=Array.from({length:leg.trackCount},(_,i)=>({id:i+1,track:stationTrackForLeg(node,{...leg,trackId:i+1})})).filter(v=>v.track),pairs=edgeList?[...stationTransitionPairs(node,edgeList),...(leg.terminalArrivalTrack?terminalCrossoverPairs(node,edgeList):[])]:[]
  const reachable=t=>{const distance=Math.abs(base.id-t.id),nearest=Math.min(...mapped.map(other=>Math.abs(other.track.id-t.id)));return distance===nearest||mapped.some(other=>Math.abs(other.track.id-t.id)===nearest&&pairedTransition(pairs,leg.sectionId,leg.trackId,other.id))}
- return node.stationLayout.tracks.filter(t=>!['siding','turnback'].includes(t.role)&&t.end!=='terminal'&&(!dir||!['up','down'].includes(t.direction)||t.direction===dir)&&reachable(t)).sort((a,b)=>Math.abs(a.id-base.id)-Math.abs(b.id-base.id)||a.id-b.id).map(t=>t.id)
+ return node.stationLayout.tracks.filter(t=>!['siding','turnback'].includes(t.role)&&t.end!=='terminal'&&stationTrainRuleAllows(t,model,operation)&&(!dir||!['up','down'].includes(t.direction)||t.direction===dir)&&reachable(t)).sort((a,b)=>Math.abs(a.id-base.id)-Math.abs(b.id-base.id)||a.id-b.id).map(t=>t.id)
 }
 export function railStationTrackOptions(node,leg,edges=null,model=null,needsStop=false){
  const base=stationTrackForLeg(node,leg)
  if(!base||node?.type!=='station')return needsStop?[]:base?[base.id]:[]
  const dir=leg.direction==='forward'?'down':leg.direction==='reverse'?'up':leg.direction
  const signature=t=>{const heights=[t.left,t.right].sort();return JSON.stringify([heights,heights.some(h=>['high','low','mixed'].includes(h))?null:!!t.hasPlatform])}
- const byId=new Map(node.stationLayout.tracks.map(t=>[t.id,t])),accessible=railStationAccessibleTracks(node,leg,edges)
+ const byId=new Map(node.stationLayout.tracks.map(t=>[t.id,t])),accessible=railStationAccessibleTracks(node,leg,edges,model,needsStop?'stop':'pass')
  if(needsStop&&model)return accessible.filter(id=>railStationCanStop(node,model,leg,{override:id}))
  const choices=accessible.filter(id=>signature(byId.get(id))===signature(base))
  return choices.length?choices:accessible
@@ -313,8 +314,8 @@ export function railStationCanStop(node,model,leg,{loop=false,override=null}={})
  const track=override?node.stationLayout?.tracks?.find(t=>t.id===override):loop?node.stationLayout?.tracks?.find(t=>t.role==='loop'):stationTrackForLeg(node,leg)
  if(loop&&!track)return false
  if(track){
-  if(['siding','turnback'].includes(track.role)||track.role==='passing'&&track.hasPlatform===false)return false
-  const travel=leg?.direction==='forward'?'down':leg?.direction==='reverse'?'up':leg?.direction
+  if(['siding','turnback'].includes(track.role)||track.role==='passing'&&track.hasPlatform===false||!stationTrainRuleAllows(track,model,'stop'))return false
+  const travel=leg?.travelDirection??(leg?.direction==='forward'?'down':leg?.direction==='reverse'?'up':leg?.direction)
   if(travel&&track.platformDirection&&track.platformDirection!=='both'&&track.platformDirection!==travel)return false
   if(match(track.left)||match(track.right))return true
   if(known(track.left)||known(track.right))return false

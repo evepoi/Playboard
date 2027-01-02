@@ -1,7 +1,7 @@
 <script setup>
 import {computed} from 'vue'
 import {normalizeStationLayout,stationTrackPlatforms,STATION_TRACK_MAX,STATION_PLATFORM_SEQUENCES,STATION_TRACK_ROLES,STATION_DIRECTIONS,TRACK_PLATFORM_TYPES,stationApproaches,directionalStationApproaches,resolveTurnbackApproach,terminalTurnbackApproach,normalizeApproachTracks,defaultApproachTracks,turnbackLayoutForSection} from '../lib/rail-network.mjs'
-const props=defineProps({modelValue:{type:Object,required:true},network:{type:Object,required:true},name:{type:String,required:true},passOnly:Boolean,turnbackOnly:Boolean,nodeType:{type:String,default:'station'}})
+const props=defineProps({modelValue:{type:Object,required:true},network:{type:Object,required:true},models:{type:Array,default:()=>[]},name:{type:String,required:true},passOnly:Boolean,turnbackOnly:Boolean,nodeType:{type:String,default:'station'}})
 const emit=defineEmits(['update:modelValue'])
 const layout=computed(()=>props.modelValue)
 const roles=computed(()=>Object.fromEntries(Object.entries(STATION_TRACK_ROLES).filter(([key])=>props.turnbackOnly?['main','secondary','turnback'].includes(key):key!=='turnback')))
@@ -36,6 +36,11 @@ function setRole(d,index,role){const rows=approachRows(d);if(rows[index].role===
 function setEnd(d,index,end){const rows=approachRows(d);rows[index]={...rows[index],end};saveApproach(d,rows)}
 function setConnection(d,connection){const prior=layout.value.turnbacks[d],ids=prior.trackIds.length>=2?prior.trackIds:layout.value.tracks.filter(t=>!['siding','turnback'].includes(t.role)).map(t=>t.id).slice(0,2);saveApproach(d,approachRows(d),{connection,trackIds:ids})}
 function toggleTrack(d,id,enabled){const ids=layout.value.turnbacks[d].trackIds;saveApproach(d,approachRows(d),{trackIds:enabled?[...ids,id]:ids.filter(x=>x!==id)})}
+const ruleMode=(t,key)=>t[key]?.mode??'all'
+function changeRule(id,key,mode){const t=layout.value.tracks.find(t=>t.id===id);trackChange(id,key,mode==='all'?null:{mode,trainIds:mode==='selected'?t?.[key]?.trainIds??[]:[]})}
+function toggleRuleTrain(id,key,trainId,enabled){const t=layout.value.tracks.find(t=>t.id===id),ids=t?.[key]?.trainIds??[];trackChange(id,key,{mode:'selected',trainIds:enabled?[...ids,trainId]:ids.filter(x=>x!==trainId)})}
+const ruleFields=[{key:'stopRule',label:'정차 허용 열차'},{key:'passRule',label:'통과 허용 열차'}]
+const hasPlatform=t=>t.hasPlatform||['high','low','mixed'].includes(t.left)||['high','low','mixed'].includes(t.right)
 function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return '좌 '+TRACK_PLATFORM_TYPES[s.left]+' · 우 '+TRACK_PLATFORM_TYPES[s.right]}
 </script>
 <template>
@@ -58,6 +63,13 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
     <label v-if="!turnbackOnly&&t.role==='siding'&&(t.end??'terminal')==='terminal'">유치선 진입 방향<select :value="t.approach??''" @change="trackChange(t.id,'approach',$event.target.value)"><option value="">기본 연결 구간</option><option v-for="a in approaches" :key="a.id" :value="a.id">{{a.name}} ↔ {{name}}</option></select></label>
     <label v-if="turnbackOnly&&t.role==='turnback'">회차선 이후<select :value="t.end" :aria-label="t.id+'번 회차선 이후'" @change="trackChange(t.id,'end',$event.target.value)"><option value="terminal">종단선</option><option value="through">계속 연결</option></select></label>
     <label v-if="turnbackOnly&&t.role==='turnback'&&t.end==='terminal'">회차선 진입 위치<select :value="t.approach" :aria-label="t.id+'번 회차선 진입 위치'" @change="trackChange(t.id,'approach',$event.target.value)"><option value="">기본 진입 구간</option><option v-for="a in approaches" :key="a.id" :value="a.id">{{a.name}} ↔ {{name}}</option></select></label>
+   </div>
+   <div v-if="!turnbackOnly&&t.role!=='siding'" class="station-rules">
+    <template v-for="rule in ruleFields" :key="rule.key"><div v-if="rule.key==='passRule'||(!passOnly&&hasPlatform(t))" class="station-rule">
+     <label>{{rule.label}}<select :value="ruleMode(t,rule.key)" @change="changeRule(t.id,rule.key,$event.target.value)"><option value="all">호환 열차 전체</option><option value="selected">선택한 열차만</option><option value="none">허용 안 함</option></select></label>
+     <div v-if="ruleMode(t,rule.key)==='selected'" class="rule-models"><span v-if="!models.length">열차 메뉴에서 먼저 등록하세요.</span><label v-for="m in models" :key="m.id"><input type="checkbox" :checked="t[rule.key]?.trainIds?.includes(m.id)" @change="toggleRuleTrain(t.id,rule.key,m.id,$event.target.checked)" />{{m.name}}</label></div>
+    </div></template>
+    <small v-if="passOnly||!hasPlatform(t)">승강장 없음 · 정차 불가</small>
    </div>
    <p v-if="!passOnly&&!turnbackOnly&&t.role!=='siding'&&(t.direction==='up'||t.direction==='both')">상행 하차: {{sideText(t,'up')}}</p>
    <p v-if="!passOnly&&!turnbackOnly&&t.role!=='siding'&&(t.direction==='down'||t.direction==='both')">하행 하차: {{sideText(t,'down')}}</p>
@@ -89,7 +101,7 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
 </template>
 <style scoped>
 .station-layout{display:grid;gap:9px;border-top:1px solid #344154;padding-top:12px;min-width:0}.layout-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.layout-head span{font:12px system-ui;color:#aab8ca}.station-layout strong{font:600 13px system-ui;color:#e8edf5}.station-layout p,.connection-list>span{font:12px/1.5 system-ui;color:#aab8ca;margin:0}
-.station-track{display:grid;gap:8px;padding:10px;background:#101722;border:1px solid #344154;border-radius:6px;min-width:0}.track-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.turnback-fields{display:grid;grid-template-columns:minmax(90px,140px) repeat(2,minmax(0,1fr));gap:8px}
+.station-rules{display:grid;gap:8px;border-top:1px solid #344154;padding-top:8px}.station-rule{display:grid;gap:6px}.rule-models{display:flex;flex-wrap:wrap;gap:6px 12px}.rule-models label{display:flex;gap:5px;align-items:center;font-size:12px}.rule-models input{width:15px;min-height:15px;height:15px;accent-color:#d8b97e}.rule-models span,.station-rules small{color:#aab8ca;font-size:11px}.station-track{display:grid;gap:8px;padding:10px;background:#101722;border:1px solid #344154;border-radius:6px;min-width:0}.track-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.turnback-fields{display:grid;grid-template-columns:minmax(90px,140px) repeat(2,minmax(0,1fr));gap:8px}
 label{display:grid;gap:5px;font:600 12px/1.45 system-ui;color:#b9c7d8;min-width:0}select,input{min-width:0;width:100%;max-width:100%;min-height:38px;box-sizing:border-box;padding:7px 10px;background:#101722;color:#e8edf5;border:1px solid #45546a;border-radius:6px;font:14px system-ui}.connection-list{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}.connection-list label{display:flex;align-items:center;gap:6px}.connection-list input{appearance:auto;width:16px;height:16px;min-height:0;margin:0;padding:0;accent-color:#d8b97e}.turnback-title{margin-top:6px}
 @media(max-width:620px){.track-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.turnback-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:360px){.turnback-fields{grid-template-columns:minmax(0,1fr)}}
 .approach-track{display:grid;grid-template-columns:minmax(80px,1fr) repeat(2,minmax(0,1fr));gap:8px;align-items:center;border:1px solid #35465b;border-radius:6px;padding:7px}.turnback-fields label>span{font:13px system-ui;color:#e8edf5;padding:9px 0}@media(max-width:450px){.approach-track{grid-template-columns:repeat(2,minmax(0,1fr))}.approach-track>strong{grid-column:1/-1}}

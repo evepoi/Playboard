@@ -15,8 +15,10 @@ const text=(v,max)=>typeof v==='string'&&v.trim()&&v.trim().length<=max&&!/[\x00
 const integer=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max
 export function normalizeRailTrain(input){
  const id=text(input?.id,120),name=text(input?.name,100)
+ const formation=input?.formation==='locomotive'?'locomotive':'fixed',locomotives=input?.locomotives,coaches=input?.coaches
+ if(formation==='locomotive'&&(!integer(locomotives,1,8)||!integer(coaches,0,199)||locomotives+coaches>200))return null
  if(!id||!name||!PREVIEW_TRAIN_KINDS.some(k=>k.id===input.kind)||(input.cars!==undefined&&!integer(input.cars,1,200))||!integer(input.maxSpeed,10,600)||!Object.hasOwn(TRAIN_PLATFORM_LABELS,input.platform)||!integer(input.weight,1,5)||typeof input.enabled!=='boolean')return null
- return {id,name,kind:input.kind,...(input.cars!==undefined?{cars:input.cars}:{}),maxSpeed:input.maxSpeed,platform:input.kind==='freight'?'none':input.platform,weight:input.weight,enabled:input.enabled}
+ return {id,name,kind:input.kind,...(formation==='locomotive'?{formation,locomotives,coaches,cars:locomotives+coaches}:input.cars!==undefined?{cars:input.cars,...(input.formation==='fixed'?{formation:'fixed'}:{})}:{}),maxSpeed:input.maxSpeed,platform:input.kind==='freight'?'none':input.platform,weight:input.weight,enabled:input.enabled}
 }
 export function normalizeRailTrainList(input=[]){
  if(!Array.isArray(input)||input.length>1000)return null

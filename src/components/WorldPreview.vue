@@ -4,10 +4,11 @@ import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import projectEntries from '../data/project-entries.json'
 import LunaProjectCard from './LunaProjectCard.vue'
 import RailRouteEditor from './RailRouteEditor.vue'
+import RailNodeEditor from './RailNodeEditor.vue'
 import RailOperationBoard from './RailOperationBoard.vue'
 import RailTrainEditor from './RailTrainEditor.vue'
 import RailTimetableEditor from './RailTimetableEditor.vue'
-import {readRailTimetables,upsertRailTimetable,removeRailTimetable,resolveRailTimetable,placeUntimedRailTimetable} from '../lib/rail-timetable.mjs'
+import {readRailTimetables,upsertRailTimetable,removeRailTimetable,resolveRailTimetable,placeUntimedRailTimetable,registerAutomaticRailOperation} from '../lib/rail-timetable.mjs'
 import {readRailTrains,readRailPreviewSettings,upsertRailTrain,removeRailTrain,updateRailPreviewSettings} from '../lib/rail-trains.mjs'
 import publishedRailNetwork from '../data/rail-network.json'
 import {readRailRoutes,upsertRailRoute,removeRailRoute} from '../lib/rail-routes.mjs'
@@ -52,7 +53,7 @@ async function saveRoute(draft){ensureRailEdit();await props.stageRailNetwork(up
 async function removeRoute(id){ensureRailEdit();await props.stageRailNetwork(removeRailRoute(railSource.value,id))}
 async function saveRailTrain(draft){ensureRailEdit();await props.stageRailNetwork(upsertRailTrain(railSource.value,draft))}
 async function deleteRailTrain(id){ensureRailEdit();await props.stageRailNetwork(removeRailTrain(railSource.value,id))}
-async function saveRailTimetable(draft){ensureRailEdit();const schedule=draft.departure===''||draft.autoDispatch?placeUntimedRailTimetable(draft,railNetwork.value,railTrains.value,readRailTimetables(railSource.value).map(t=>resolveRailTimetable(t,railNetwork.value,railTrains.value)),props.standardClock()):draft;await props.stageRailNetwork(upsertRailTimetable(railSource.value,schedule,railNetwork.value,railTrains.value));return schedule}
+async function saveRailTimetable(draft){ensureRailEdit();if(draft.autoRoute){const saved=registerAutomaticRailOperation(railSource.value,draft,railNetwork.value,railTrains.value,props.standardClock());await props.stageRailNetwork(saved.source);return saved.schedule}const schedule=draft.departure===''||draft.autoDispatch?placeUntimedRailTimetable(draft,railNetwork.value,railTrains.value,readRailTimetables(railSource.value).map(t=>resolveRailTimetable(t,railNetwork.value,railTrains.value)),props.standardClock()):draft;await props.stageRailNetwork(upsertRailTimetable(railSource.value,schedule,railNetwork.value,railTrains.value));return schedule}
 async function deleteRailTimetable(id){ensureRailEdit();await props.stageRailNetwork(removeRailTimetable(railSource.value,id))}
 async function saveRailPreviewSettings(settings){ensureRailEdit();if(railTimetables.value.length)throw Error('시간표가 등록되어 시범 관람 설정은 비활성화되었습니다.');await props.stageRailNetwork(updateRailPreviewSettings(railSource.value,settings))}
 async function importLegacyRail(){try{ensureRailEdit();await props.stageRailNetwork(legacyRail.value);railImportError.value=''}catch(e){railImportError.value=e.message||'발행 예약 실패'}}
@@ -61,9 +62,10 @@ const currentDialogue=computed(()=>resolveLunaDialogue(lunaDialogues,lunaNpcs,vi
 const minyoungPhotos=computed(()=>lunaPhotos.filter(photo=>photo.npcId==='park-min-young'&&photo.fictional===true&&Number.isFinite(Date.parse(photo.capturedAt))&&Date.parse(photo.capturedAt)<=now.value).sort((a,b)=>Date.parse(b.capturedAt)-Date.parse(a.capturedAt)))
 const menus=[
  {id:'rail',label:'철도',icon:'M6 19l-2 2m14-2 2 2M7 3h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-3 9h16M8 15h.01M16 15h.01'},
- {id:'rail-editor',label:'노선',title:'철도 노선 설정',desktopOnly:true,icon:'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4'},
+ {id:'rail-editor',label:'철도망',title:'철도망 설정',desktopOnly:true,icon:'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4'},
+ {id:'rail-stations',label:'역',title:'역 및 철도 시설 설정',desktopOnly:true,icon:'M3 20h18M5 20V7l7-4 7 4v13M8 11h8M8 15h8'},
  {id:'rail-trains',label:'열차',title:'철도 열차 설정',desktopOnly:true,icon:'M6 3h12v14H6ZM6 12h12M8 15h.01M16 15h.01M9 17l-3 4m9-4 3 4'},
- {id:'rail-timetable',label:'시간표',title:'철도 시간표',desktopOnly:true,icon:'M4 4h16v16H4ZM4 9h16M10 9v11M14 4v5'},
+ {id:'rail-timetable',label:'열차운행',title:'열차운행 등록',desktopOnly:true,icon:'M4 4h16v16H4ZM4 9h16M10 9v11M14 4v5'},
  {id:'air',label:'항공',icon:'M12 2v20M12 7 3 13v3l9-3 9 3v-3l-9-6ZM12 18l-4 3m4-3 4 3'},
  {id:'ship',label:'선박',icon:'M4 13V8h16v5M8 8V4h8v4M3 17l-1-3 10-4 10 4-1 3M2 19c2 0 2 2 5 2s3-2 5-2 2 2 5 2 3-2 5-2'},
  {id:'luna',label:'루나 프로젝트',icon:'M6 5h3m6 0h3a2 2 0 0 1 2 2v13H4V7a2 2 0 0 1 2-2Zm3-2h6v4H9ZM8 11h8m-8 4h8'}
@@ -141,8 +143,9 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
     </template>
     <template v-else-if="currentMenu==='rail-editor'">
       <section class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="railNotice">{{railNotice}}</span><span v-if="!railPublisher">편집·자정 발행은 소유자 계정으로 로그인하면 가능합니다.</span><button v-if="canImportLegacy" :disabled="railBusy||syncBusy" @click="importLegacyRail">기존 기기 노선 발행 예약</button><span v-if="railImportError" role="alert">{{railImportError}}</span></section>
-      <RailRouteEditor v-if="railPublisher" :routes="railRoutes" :busy="syncBusy||railBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" :save-node="saveNode" />
+      <RailRouteEditor v-if="railPublisher" :routes="railRoutes" :busy="syncBusy||railBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" />
     </template>
+    <template v-else-if="currentMenu==='rail-stations'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailNodeEditor v-if="railPublisher" :nodes="railNetwork.stations" :network="railNetwork" :models="railTrains" :busy="syncBusy||railBusy" :save-node="saveNode" /><p v-if="railPublisher&&!railNetwork.stations.length" class="project-empty">철도망에서 공용구간을 먼저 등록하세요.</p></template>
     <template v-else-if="currentMenu==='rail-trains'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTrainEditor :models="railTrains" :settings="railPreviewSettings" :has-timetables="railTimetables.length>0" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-train="saveRailTrain" :remove-train="deleteRailTrain" :save-settings="saveRailPreviewSettings" /></template>
     <template v-else-if="currentMenu==='rail-timetable'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTimetableEditor :routes="railRoutes" :network="railNetwork" :models="railTrains" :timetables="railTimetables" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-timetable="saveRailTimetable" :remove-timetable="deleteRailTimetable" :standard-clock="standardClock" /></template>
     <template v-else-if="currentMenu==='rail'"><div class="rail-data-status"><strong>{{railStatus}}</strong></div><RailOperationBoard :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" :timetables="railTimetables" :standard-clock="standardClock" /></template>
