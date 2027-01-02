@@ -62,3 +62,29 @@ test('untimed service starts at its saved standard time, not a random middle sta
  const next=activeRailTimetables([p],anchorAt+600000).find(t=>t.departureAt===anchorAt+600000);assert.equal(next.leg.from,'A');assert.equal(next.progress,0)
  assert.equal(normalizeRailTimetable(service).anchorAt,anchorAt)
 })
+
+test('departure dwell precedes actual scheduled departure, terminal stops before turnback',()=>{
+ const p=resolveRailTimetable({...row,dwell:[2,0,1,0,0]},network,[model]);assert.equal(p.error,undefined);assert.equal(p.cycle,19)
+ assert.equal(activeRailTimetables([p],at(8,57)).length,0)
+ const waiting=activeRailTimetables([p],at(8,58))[0];assert.equal(waiting.wait,'출발 대기');assert.equal(waiting.leg.from,'A');assert.equal(waiting.progress,0)
+ assert.equal(activeRailTimetables([p],at(9,0))[0].wait,'운행 중')
+ assert.equal(activeRailTimetables([p],at(9,7))[0].wait,'정차')
+ assert.equal(activeRailTimetables([p],at(9,8))[0].wait,'회차 대기')
+ assert.equal(nextRailTimetableCall(p,p.calls[0],at(8,59)).time,'09:00')
+ const anchorAt=at(13,27,30),q=resolveRailTimetable({...row,dwell:[2,0,0,0,0],departure:'',anchorAt},network,[model])
+ assert.equal(activeRailTimetables([q],anchorAt-1000).length,0)
+ assert.equal(activeRailTimetables([q],anchorAt)[0].wait,'출발 대기')
+ assert.equal(activeRailTimetables([q],anchorAt+120000)[0].progress,0)
+ const midnight=resolveRailTimetable({...row,departure:'00:01',dwell:[2,0,0,0,0]},network,[model])
+ assert.equal(activeRailTimetables([midnight],at(23,59))[0].wait,'출발 대기')
+})
+test('transfer station designation survives shared network publication',()=>{
+ const routes=[route,{id:'other',name:'연결 노선',stations:['B','C']}]
+ const settings={...nodes,A:{type:'station',transfer:true},B:{type:'station',transfer:false},W:{type:'junction',transfer:true}}
+ const published=normalizeRailNetworkDraft({railRoutes:routes,railNodeSettings:settings,railTrains:[model],railTimetables:[]})
+ assert.equal(published.railNodeSettings.A.transfer,true)
+ assert.equal(published.railNodeSettings.B.transfer,false)
+ assert.equal(published.railNodeSettings.W.transfer,undefined)
+ const net=buildRailNetwork(routes,{},published.railNodeSettings);assert.deepEqual(net.stations.find(n=>n.name==='B').routes,['노선','연결 노선'])
+ assert.deepEqual(findRailTimetablePath(net,'A','C'),['A','W','B','C'])
+})

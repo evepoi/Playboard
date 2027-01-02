@@ -5,14 +5,14 @@ const DAY=1440
 const clean=(v,max=120)=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=max&&!/[\x00-\x1f\x7f]/.test(v)?v.trim():null
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max
 export function parseRailTime(value){if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(value??''))return null;const [h,m]=value.split(':').map(Number);return h*60+m}
-export function formatRailTime(value){const n=Math.floor(value),day=Math.floor(n/DAY),m=((n%DAY)+DAY)%DAY;return (day>0?'+'+day+'일 ':'')+String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+export function formatRailTime(value){const n=Math.floor(value),day=Math.floor(n/DAY),m=((n%DAY)+DAY)%DAY;return (day!==0?(day>0?'+':'')+day+'일 ':'')+String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
 export function normalizeRailTimetable(raw){
  const id=clean(raw?.id),name=clean(raw?.name),modelId=clean(raw?.modelId)
  if(!id||!name||!modelId||(raw.departure!==''&&parseRailTime(raw.departure)===null)||typeof raw.enabled!=='boolean'||!Array.isArray(raw.path)||raw.path.length<2||raw.path.length>500||!Array.isArray(raw.legs)||raw.legs.length!==raw.path.length-1||!Array.isArray(raw.dwell)||raw.dwell.length!==raw.path.length)return null
  const path=raw.path.map(n=>clean(n));if(path.some((n,i)=>!n||i>0&&n===path[i-1]))return null
- const legs=raw.legs.map(l=>({trackId:l?.trackId,minutes:l?.minutes}));if(legs.some(l=>!integer(l.trackId,1,4)||!integer(l.minutes,1,720))||raw.dwell.some((n,i)=>!integer(n,0,120)||((i===0||i===path.length-1)&&n!==0)))return null
+ const legs=raw.legs.map(l=>({trackId:l?.trackId,minutes:l?.minutes}));if(legs.some(l=>!integer(l.trackId,1,4)||!integer(l.minutes,1,720))||raw.dwell.some((n,i)=>!integer(n,0,120)||(i===path.length-1&&n!==0)))return null
  const turnIndex=raw.turnIndex,turnMinutes=raw.turnMinutes,turnMode=raw.turnMode,turnTrack=turnMode==='station'?1:raw.turnTrack??1
- if(!integer(turnIndex,1,path.length-2)||path.length!==2*turnIndex+1||path.some((n,i)=>n!==path[path.length-1-i])||!integer(turnMinutes,1,120)||!['station','up','down','yard'].includes(turnMode)||!integer(turnTrack,1,64)||raw.dwell[turnIndex]!==0)return null
+ if(!integer(turnIndex,1,path.length-2)||path.length!==2*turnIndex+1||path.some((n,i)=>n!==path[path.length-1-i])||!integer(turnMinutes,1,120)||!['station','up','down','yard'].includes(turnMode)||!integer(turnTrack,1,64))return null
  if(legs.reduce((s,l)=>s+l.minutes,0)+raw.dwell.reduce((s,n)=>s+n,0)+turnMinutes>=DAY)return null
  const headway=raw.headway===undefined||raw.headway===null||raw.headway===''?null:raw.headway
  if(headway!==null&&!integer(headway,1,DAY))return null
@@ -58,7 +58,7 @@ export function resolveRailTimetable(raw,network,models){
  if(row.turnMode==='yard'&&(turnNode?.type!=='turnback'||!turnNode.stationLayout?.tracks?.some(t=>t.id===row.turnTrack&&t.role==='turnback'&&(!t.approach||t.approach===sectionKey(row.path[row.turnIndex-1],turnNode.name)))))return {error:'회차유치선을 확인해 주세요.'}
  if(row.turnMode==='station'&&turnNode?.type!=='station')return {error:'회차할 운영역을 선택해 주세요.'}
  if(['up','down'].includes(row.turnMode)&&(!(turnNode?.stationLayout?.turnbacks?.[row.turnMode]?.count>=row.turnTrack)))return {error:'역 접근 회차선 설정을 확인해 주세요.'}
- let at=parseRailTime(row.departure)??0;const origin=at;const intervals=[],resources=[],calls=[{station:row.path[0],arrival:at,departure:at,stop:false}]
+ let at=parseRailTime(row.departure)??0;const origin=at;const intervals=[],resources=[],calls=[{station:row.path[0],arrival:at-row.dwell[0],departure:at,stop:row.dwell[0]>0}]
  for(let i=0;i<row.legs.length;i++){
   const from=row.path[i],to=row.path[i+1],edge=edges.get(sectionKey(from,to)),leg=row.legs[i],node=nodes.get(to),fromNode=nodes.get(from)
   if(!edge||!node||!fromNode||!allowedTimetableTracks(network,from,to,model).some(t=>t.id===leg.trackId))return {error:from+' → '+to+' : 통행 가능한 선로를 확인해 주세요.'}
@@ -67,22 +67,25 @@ export function resolveRailTimetable(raw,network,models){
   if(row.turnMode==='yard'&&(i+1===row.turnIndex||i===row.turnIndex)){move.yard=row.path[row.turnIndex];move.yardTrack=row.turnTrack}
   intervals.push(move);at=move.end
   const originSlot=railStationLaneKey(fromNode,move,{override:move.yard===from?move.yardTrack:null}),arrivalSlot=railStationLaneKey(node,move,{override:move.yard===to?move.yardTrack:null})
-  if(originSlot)resources.push({key:JSON.stringify(['station',originSlot]),start:move.start,end:move.start+leg.minutes*.25})
+  if(originSlot)resources.push({key:JSON.stringify(['station',originSlot]),start:move.start-(i===0?row.dwell[0]:0),end:move.start+leg.minutes*.25})
+  if(i===0&&row.dwell[0])intervals.splice(0,0,{...move,start:at-leg.minutes-row.dwell[0],end:at-leg.minutes,station:from,dwell:true,originHold:true,key:JSON.stringify(['station',originSlot])})
   if(arrivalSlot)resources.push({key:JSON.stringify(['station',arrivalSlot]),start:move.end-leg.minutes*.25,end:move.end})
-  const turn=i+1===row.turnIndex,duration=turn?row.turnMinutes:row.dwell[i+1]
-  if(!turn&&duration>0&&!railStationCanStop(node,model,move))return {error:to+' : 여객 정차를 설정할 수 없는 위치입니다.'}
-  calls.push({station:to,arrival:at,departure:at+duration,stop:!turn&&duration>0,turn})
-  if(duration){intervals.push({...move,start:at,end:at+duration,station:to,dwell:true,turn:turn?row.turnMode:null,turnTrack:row.turnTrack});if(arrivalSlot)resources.push({key:JSON.stringify(['station',arrivalSlot]),start:at,end:at+duration})}
+  const turn=i+1===row.turnIndex,stopDuration=row.dwell[i+1],turnDuration=turn?row.turnMinutes:0,duration=stopDuration+turnDuration
+  if(stopDuration>0&&!railStationCanStop(node,model,move))return {error:to+' : 여객 정차를 설정할 수 없는 위치입니다.'}
+  calls.push({station:to,arrival:at,departure:at+duration,stop:stopDuration>0,turn})
+  if(stopDuration)intervals.push({...move,start:at,end:at+stopDuration,station:to,dwell:true,turn:null,turnTrack:row.turnTrack})
+  if(turnDuration)intervals.push({...move,start:at+stopDuration,end:at+duration,station:to,dwell:true,turn:row.turnMode,turnTrack:row.turnTrack})
+  if(duration&&arrivalSlot)resources.push({key:JSON.stringify(['station',arrivalSlot]),start:at,end:at+duration})
   at+=duration
  }
- const plan={row,model,calls,intervals,resources,end:at,origin,cycle:at-origin};const departures=railTimetableDepartures(plan)
+ const plan={row,model,calls,intervals,resources,end:at,origin,cycle:at-origin+row.dwell[0]};const departures=railTimetableDepartures(plan)
  return {...plan,...departures}
 }
 const localMinute=ms=>ms/60000+540
 export function railTimetableDepartures(plan){
  const row=plan.row,repeat=row.departure===''
  const headway=row.headway??(repeat?plan.cycle:null)
- const first=repeat&&row.anchorAt?((localMinute(row.anchorAt)%DAY)+DAY)%DAY:plan.origin
+ const first=repeat&&row.anchorAt?((localMinute(row.anchorAt)%DAY)+DAY)%DAY+row.dwell[0]:plan.origin
  if(headway===null)return {headway:null,departures:[first]}
  // An untimed service begins when saved. Its daily dispatch cycle never puts
  // the next day's first departure closer than the selected headway.
@@ -99,7 +102,7 @@ function blockWindows(plan){
  const starts=plan.departures??railTimetableDepartures(plan).departures
  for(const i of [...plan.intervals,...(plan.resources??[])]){
   const key=i.key??JSON.stringify([i.sectionId,i.trackId]),rows=map.get(key)??[]
-  for(const [index,first] of starts.entries())for(let day=-2;day<=0;day++){
+  for(const [index,first] of starts.entries())for(let day=-2;day<=1;day++){
    const shift=first-plan.origin+day*DAY,start=i.start+shift,end=i.end+shift
    if(start<DAY&&end>0)rows.push({start:Math.max(0,start),end:Math.min(DAY,end),instance:day+':'+index})
   }
@@ -150,8 +153,8 @@ export function upsertRailTimetable(source,draft,network,models){
 export function removeRailTimetable(source,id){return {...source,railTimetables:readRailTimetables(source).filter(t=>t.id!==id)}}
 function lowerBound(starts,value){let lo=0,hi=starts.length;while(lo<hi){const mid=(lo+hi)>>1;if(starts[mid]<value)lo=mid+1;else hi=mid}return lo}
 export function nextRailTimetableCall(plan,call,now){
- const local=localMinute(now),day=Math.floor(local/DAY),starts=plan.departures??railTimetableDepartures(plan).departures,offset=call.arrival-plan.origin;let next=Infinity
- for(let d=day-2;d<=day+1;d++){const base=d*DAY,limit=Math.max(local-offset,plan.row.anchorAt?localMinute(plan.row.anchorAt):-Infinity),i=lowerBound(starts,limit-base-1e-8);if(i<starts.length){const start=base+starts[i];next=Math.min(next,start+offset)}}
+ const local=localMinute(now),day=Math.floor(local/DAY),starts=plan.departures??railTimetableDepartures(plan).departures,offset=(call===plan.calls[0]?call.departure:call.arrival)-plan.origin;let next=Infinity
+ for(let d=day-2;d<=day+1;d++){const base=d*DAY,limit=Math.max(local-offset,plan.row.anchorAt?localMinute(plan.row.anchorAt)+plan.row.dwell[0]:-Infinity),i=lowerBound(starts,limit-base-1e-8);if(i<starts.length){const start=base+starts[i];next=Math.min(next,start+offset)}}
  if(!Number.isFinite(next))return null
  return {time:formatRailTime(next-day*DAY),at:next}
 }
@@ -160,17 +163,17 @@ export function activeRailTimetables(plans,now){
  for(const plan of plans){
   if(plan.error||!plan.row.enabled)continue
   const starts=plan.departures??railTimetableDepartures(plan).departures
-  for(let day=today-2;day<=today;day++)for(let index=lowerBound(starts,local-day*DAY-plan.cycle-1e-8);index<starts.length&&day*DAY+starts[index]<=local+1e-8;index++){
+  for(let day=today-2;day<=today+1;day++)for(let index=lowerBound(starts,local-day*DAY-plan.cycle-1e-8);index<starts.length&&day*DAY+starts[index]<=local+plan.row.dwell[0]+1e-8;index++){
    const began=day*DAY+starts[index]
-   if(plan.row.anchorAt&&began+1e-8<localMinute(plan.row.anchorAt))continue
-   const t=Math.max(plan.origin,local-began+plan.origin)
-   if(local+1e-8<began||t>=plan.end)continue
+   if(plan.row.anchorAt&&began-plan.row.dwell[0]+1e-8<localMinute(plan.row.anchorAt))continue
+   const t=Math.max(plan.origin-plan.row.dwell[0],local-began+plan.origin)
+   if(local+1e-8<began-plan.row.dwell[0]||t>=plan.end)continue
    const i=plan.intervals.find(l=>t>=l.start&&t<l.end);if(!i)continue
-   const block=JSON.stringify([i.sectionId,i.trackId])
+   const block=i.key??JSON.stringify([i.sectionId,i.trackId])
    if(blocks.has(block))continue
    blocks.add(block)
    const nextLeg=i.turn?plan.intervals.find(l=>!l.dwell&&l.start>=i.end&&l.from===i.station)??null:null
-   result.push({nextLeg,id:plan.row.id+':'+day+':'+index,serviceId:plan.row.id,route:plan.row.name,kind:plan.model.kind,modelName:plan.model.name,platform:plan.model.platform,cars:plan.model.cars,maxSpeed:plan.model.maxSpeed,departureAt:(began-540)*60000,wait:i.turn?'회차 대기':i.dwell?'정차':'운행 중',leg:i,progress:i.dwell?1:(t-i.start)/(i.end-i.start),direction:i.direction,turn:i.turn,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
+   result.push({nextLeg,id:plan.row.id+':'+day+':'+index,serviceId:plan.row.id,route:plan.row.name,kind:plan.model.kind,modelName:plan.model.name,platform:plan.model.platform,cars:plan.model.cars,maxSpeed:plan.model.maxSpeed,departureAt:(began-540)*60000,wait:i.turn?'회차 대기':i.originHold?'출발 대기':i.dwell?'정차':'운행 중',leg:i,progress:i.originHold?0:i.dwell?1:(t-i.start)/(i.end-i.start),direction:i.direction,turn:i.turn,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
   }
  }
  return result
