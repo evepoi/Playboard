@@ -174,3 +174,9 @@ test('construction stations can open the editor for the owner and station parts 
  assert.match(tile,/placeRailStationTile\(current.value,props.network,props.modelValue,draft.value/)
  assert.doesNotMatch(tile,/\{\{node.name\}\}/)
 })
+
+test('station tile SVG isolates global SVG stroke from transparent track selection zones',async()=>{
+ const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
+ assert.match(tile,/\.tile-map,\.tile-toolbar svg\{fill:none;stroke:none;stroke-width:0;/)
+ assert.match(tile,/\.tile-map \.track-zone\{fill:transparent;stroke:none\}/)
+})
