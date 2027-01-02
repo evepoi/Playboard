@@ -1,8 +1,9 @@
 <script setup>
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {parseStationLines} from '../lib/rail-routes.mjs'
+import RailSectionEditor from './RailSectionEditor.vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
-const props=defineProps({routes:{type:Array,required:true},busy:Boolean,saveRoute:{type:Function,required:true},removeRoute:{type:Function,required:true}})
+const props=defineProps({routes:{type:Array,required:true},busy:Boolean,saveRoute:{type:Function,required:true},removeRoute:{type:Function,required:true},network:{type:Object,required:true},saveSection:{type:Function,required:true}})
 const editId=ref(null),name=ref(''),stationsText=ref(''),notice=ref(''),error=ref('')
 const stations=computed(()=>parseStationLines(stationsText.value))
 const original=computed(()=>props.routes.find(r=>r.id===editId.value))
@@ -39,11 +40,13 @@ function remove(route){if(props.busy||!confirm(route.name+' 노선을 삭제할�
     <button type="button" @click="edit(r)">수정</button><button type="button" class="delete" :aria-label="r.name+' 삭제'" :disabled="busy" @click="remove(r)">삭제</button>
    </div>
   </section>
+  <RailSectionEditor class="section-settings" :network="network" :busy="busy" :save-section="saveSection" />
  </div>
 </template>
 <style scoped>
 .route-editor{display:grid;grid-template-columns:minmax(280px,1fr) minmax(280px,1fr);gap:18px;align-items:start;min-width:0}
 .route-form,.route-list{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;box-sizing:border-box;width:100%;padding:18px;border:1px solid #344154;background:#172131;border-radius:10px;min-width:0}
+.section-settings{grid-column:1/-1}
 .section-head,.form-foot,.saved-route{display:flex;align-items:center;gap:8px;justify-content:space-between;min-width:0}.form-foot{flex-wrap:wrap}.form-foot>span{flex:1 1 auto;min-width:0}.form-foot .route-save{margin-left:auto}.section-head>strong{font-size:15px;color:#e8edf5}.section-head>span,.form-foot>span,.empty{color:#aab8ca;font-size:12px;margin:0}
 label{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:6px;color:#b9c7d8;font-weight:600;font-size:12px}input,textarea{width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:10px;border:1px solid #45546a;border-radius:6px;background:#101722;color:#e8edf5;font:14px/1.6 system-ui,sans-serif}textarea{resize:vertical;min-height:120px}button{appearance:none;white-space:nowrap;flex:none;box-sizing:border-box;width:auto;min-width:0;min-height:34px;max-width:100%;margin:0;box-shadow:none;border:1px solid #45546a;background:#253347;color:#e8edf5;border-radius:6px;padding:7px 11px;font:600 12px system-ui;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.route-save{min-height:38px;padding:8px 15px;background:#d8b97e;border-color:#d8b97e;color:#15202c}.saved-route{padding:10px 0;flex-wrap:wrap;border-bottom:1px solid #344154}.saved-route:last-child{border-bottom:0}.route-meta{display:grid;gap:4px;min-width:0;flex:1 1 100px;overflow-wrap:anywhere}.route-meta small{color:#aab8ca;font:500 12px/1.45 system-ui,sans-serif;letter-spacing:normal;margin:0;display:block}.selected .route-meta strong{color:#d8b97e}.delete{color:#eda6a6}.error,.notice{font-size:12px;margin:0}.error{color:#eda6a6}.notice{color:#a6ddbc}
 @media(max-width:1000px){.route-editor{grid-template-columns:minmax(0,1fr)}}
