@@ -235,3 +235,9 @@ test('world board uses the saved station tile geometry and railway paths share i
  assert.match(geometry,/const start=projectedTileRoute/)
  assert.match(geometry,/tileProjection.pieces/)
 })
+
+test('all interactive SVG railway components suppress scaled native focus outlines',async()=>{
+ const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
+ assert.match(tile,/\.tile-map \[role=button\]\{outline:none\}/)
+ assert.match(tile,/\.tile-station-building:focus-visible rect/)
+})
