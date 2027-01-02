@@ -73,7 +73,7 @@ const previewTrains=computed(()=>{
  frame.value
  return preview.trains.filter(t=>t.wait!=='재출발 대기').map(t=>{
   const position=railPreviewPosition(t,edgeIndex.value,point)
-  return position?{id:t.id,route:t.route,kind:t.kind,kindLabel:previewTrainKind(t.kind).label,modelName:t.model?.modelName??previewTrainKind(t.kind).label,cars:t.model?.cars,maxSpeed:t.model?.maxSpeed,wait:t.leg?'운행 중':t.wait,...verticalRailMarker(position)}:null
+  return position?{id:t.id,route:t.route,kind:t.kind,kindLabel:previewTrainKind(t.kind).label,modelName:t.model?.modelName??previewTrainKind(t.kind).label,cars:t.model?.cars,maxSpeed:t.model?.maxSpeed,wait:t.leg||t.wait==='진행 대기'?'운행 중':t.wait,...verticalRailMarker(position)}:null
  }).filter(Boolean)
 })
 const directionWarnings=computed(()=>{frame.value;return preview.warnings})

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {buildRailNetwork,defaultTrackConfig,sectionKey} from '../src/lib/rail-network.mjs'
-import {createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind,captureRailPreview,restoreRailPreview} from '../src/lib/rail-preview.mjs'
+import {createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind,captureRailPreview,restoreRailPreview,previewPassengerStop} from '../src/lib/rail-preview.mjs'
 function simulate(preview,seconds,observe){for(let i=0;i<seconds*10;i++){advanceRailPreview(preview,.1);const occupied=preview.trains.filter(t=>t.leg).map(t=>railPreviewBlockKey(t.leg.sectionId,t.leg.trackId));assert.equal(occupied.length,new Set(occupied).size);for(const t of preview.trains.filter(t=>t.leg))assert.equal(preview.blocks.get(railPreviewBlockKey(t.leg.sectionId,t.leg.trackId)),t.id);observe?.(preview)}}
 test('single track without a passing loop shuttles one train and reserves a whole stretch',()=>{
  const routes=[{name:'A선',stations:['A','B','C']}],settings={[sectionKey('A','B')]:defaultTrackConfig(1),[sectionKey('B','C')]:defaultTrackConfig(1)}
@@ -105,4 +105,14 @@ test('configured train models control appearance, speed and preview density',()=
  const snapshot=JSON.parse(JSON.stringify(captureRailPreview(high))),restored=restoreRailPreview(routes,network,snapshot,trains,{enabled:true,density:'high'})
  assert.deepEqual(captureRailPreview(restored),snapshot)
  assert.ok(restored.trains.every(t=>t.model.modelName==='완행 A'))
+})
+
+test('platform-free passing loops and signalling points never create passenger stops',()=>{
+ const passing={type:'passing',stationLayout:{tracks:[{role:'loop',left:'none',right:'none'}]}},bareStation={type:'station',stationLayout:passing.stationLayout}
+ const t={kind:'metro-local',direction:'forward',model:{platform:'high'}}
+ assert.equal(previewPassengerStop(passing,t,true),false)
+ assert.equal(previewPassengerStop(bareStation,t,true),false)
+ assert.equal(previewPassengerStop({...bareStation,stationLayout:{tracks:[{role:'loop',left:'high',right:'none'}]}},t,true),true)
+ assert.equal(previewPassengerStop({...bareStation,stationLayout:{tracks:[{role:'loop',left:'low',right:'none'}]}},t,true),false)
+ assert.equal(previewPassengerStop({type:'station'},{kind:'freight'},false),false)
 })

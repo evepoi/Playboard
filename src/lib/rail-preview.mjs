@@ -129,6 +129,16 @@ export function createRailPreview(routes,network,seed=Math.floor(Math.random()*4
  }
  return {nodes,trains,blocks,warnings,signature:railPreviewSignature(routes,network,safeCatalog,config),rngState:seed>>>0,nextQueue:trains.length}
 }
+export function previewPassengerStop(node,train,meeting=false){
+ if(node?.type!=='station'||train.kind==='freight'||train.model?.platform==='none')return false
+ // On a station's passing loop, a passenger stop requires a real compatible
+ // platform on that loop. A bare signal/passing location is never a station stop.
+ if(meeting&&train.direction==='forward'){
+  const match=height=>['high','low','mixed'].includes(height)&&(!train.model?.platform||['unspecified','mixed'].includes(train.model.platform)||height==='mixed'||height===train.model.platform)
+  return !!node.stationLayout?.tracks?.some(t=>t.role==='loop'&&(match(t.left)||match(t.right)))
+ }
+ return true
+}
 function random(preview){
  preview.rngState=(Math.imul(preview.rngState,1664525)+1013904223)>>>0
  return preview.rngState/4294967296
@@ -169,9 +179,9 @@ export function advanceRailPreview(preview,seconds){
    if(train.index>=train.heldThrough)release(preview,train)
    const reachedMeeting=train.meeting===train.station
    if(reachedMeeting)train.meetRound++
-   const arrivalType=preview.nodes.get(train.station)?.type
-   train.dwell=reachedMeeting?1.4:arrivalType==='station' ? .55 : 0
-   train.wait=reachedMeeting?'대피선 교행 대기':arrivalType==='station'?'정차':'진행 대기'
+   const passengerStop=previewPassengerStop(preview.nodes.get(train.station),train,reachedMeeting)
+   train.dwell=passengerStop ? .55 : 0
+   train.wait=passengerStop?'정차':'진행 대기'
    train.index++
    if(train.index>=train.paths[train.direction].length){
     const reverse=train.direction==='forward'?'reverse':'forward'
