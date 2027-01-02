@@ -23,6 +23,7 @@ function groupName(i){const group=trackGroup(draft.value.trackCount,i);return gr
   <template v-if="section">
    <p class="route-names">이용 구간: {{section.routes.join(' · ')}}</p>
    <label>선로 수<select :value="draft.trackCount" aria-label="선로 구성" @change="setCount($event.target.value)"><option v-for="count in 4" :key="count" :value="count">{{count}}개 · {{TRACK_LABELS[count]}}</option></select></label>
+   <p v-if="draft.trackCount===1&&draft.tracks[0].direction!=='both'" class="route-names">단선이 한 방향으로 설정되어 있습니다. 왕복 운행은 통행 방향을 양방향으로 지정하세요.</p>
    <div v-for="(track,i) in draft.tracks" :key="track.id" class="track-group">
     <strong>{{track.id}}번 선로 · {{groupName(i)}}</strong>
     <div class="track-fields">

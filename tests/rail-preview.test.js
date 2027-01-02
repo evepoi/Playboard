@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {buildRailNetwork,defaultTrackConfig,sectionKey} from '../src/lib/rail-network.mjs'
-import {createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind} from '../src/lib/rail-preview.mjs'
+import {createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind,captureRailPreview,restoreRailPreview} from '../src/lib/rail-preview.mjs'
 function simulate(preview,seconds,observe){for(let i=0;i<seconds*10;i++){advanceRailPreview(preview,.1);const occupied=preview.trains.filter(t=>t.leg).map(t=>railPreviewBlockKey(t.leg.sectionId,t.leg.trackId));assert.equal(occupied.length,new Set(occupied).size);for(const t of preview.trains.filter(t=>t.leg))assert.equal(preview.blocks.get(railPreviewBlockKey(t.leg.sectionId,t.leg.trackId)),t.id);observe?.(preview)}}
 test('single track without a passing loop shuttles one train and reserves a whole stretch',()=>{
  const routes=[{name:'A선',stations:['A','B','C']}],settings={[sectionKey('A','B')]:defaultTrackConfig(1),[sectionKey('B','C')]:defaultTrackConfig(1)}
@@ -49,4 +49,33 @@ test('metro-only infrastructure never previews other categories',()=>{
  const preview=createRailPreview(routes,network),seen=new Set()
  simulate(preview,40,p=>{for(const t of p.trains)seen.add(t.kind)})
  assert.deepEqual([...seen].sort(),['metro-express','metro-local'])
+})
+
+test('different allowed categories in opposing directions both receive services',()=>{
+ const routes=[{name:'방향별',stations:['A','B','C']}],config=defaultTrackConfig(2)
+ config.tracks[0].types=['전철'];config.tracks[1].types=['일반열차']
+ const network=buildRailNetwork(routes,{[sectionKey('A','B')]:config,[sectionKey('B','C')]:config})
+ const p=createRailPreview(routes,network,123)
+ assert.ok(p.trains.some(t=>t.direction==='forward'))
+ assert.ok(p.trains.some(t=>t.direction==='reverse'))
+ const directions=new Set()
+ simulate(p,80,x=>{for(const t of x.trains)if(t.leg){directions.add(t.direction);assert.equal(previewTrainKind(t.kind).trackType,t.direction==='forward'?'전철':'일반열차')}})
+ assert.equal(directions.size,2)
+})
+test('preview snapshot restores train progress, reservations, random stream and future movement',()=>{
+ const routes=[{name:'왕복',stations:['A','B','C','D']}],network=buildRailNetwork(routes)
+ const p=createRailPreview(routes,network,418)
+ simulate(p,21)
+ const snapshot=JSON.parse(JSON.stringify(captureRailPreview(p))),restored=restoreRailPreview(routes,network,snapshot)
+ assert.deepEqual(captureRailPreview(restored),snapshot)
+ assert.deepEqual([...restored.blocks].sort(),[...p.blocks].sort())
+ for(let i=0;i<300;i++){advanceRailPreview(p,.1);advanceRailPreview(restored,.1)}
+ assert.deepEqual(captureRailPreview(restored),captureRailPreview(p))
+ const changed=buildRailNetwork([{name:'다른 노선',stations:['A','B']}])
+ assert.notEqual(restoreRailPreview([{name:'다른 노선',stations:['A','B']}],changed,snapshot).signature,snapshot.signature)
+})
+test('sample traffic mixes terminal turnbacks with fresh same-direction arrivals while respecting blocks',()=>{
+ const routes=[{name:'복선',stations:['A','B','C','D']}],network=buildRailNetwork(routes),p=createRailPreview(routes,network,2027),events=new Set(),directions=new Set()
+ simulate(p,100,x=>{for(const t of x.trains){if(t.wait==='재출발 대기'||t.wait==='회차 대기')events.add(t.wait);if(t.leg)directions.add(t.direction)}})
+ assert.ok(events.has('재출발 대기'));assert.ok(events.has('회차 대기'));assert.equal(directions.size,2)
 })

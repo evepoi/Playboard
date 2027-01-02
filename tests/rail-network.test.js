@@ -132,3 +132,5 @@ test('station interior track arrangement is independent of mainline and turnback
  assert.equal(normalizeStationLayout({...layout,turnbacks:{up:{count:0,approach:a,trackIds:[1]}}}).turnbacks.up.approach,'')
  assert.equal(normalizeStationLayout({trackCount:999}).trackCount,64)
 })
+
+test('reducing a multi-track section to one track defaults to two-way traffic without altering explicit single-track settings',()=>{assert.equal(resizeTrackConfig(defaultTrackConfig(2),1).tracks[0].direction,'both');const single=defaultTrackConfig(1);single.tracks[0].direction='forward';assert.equal(resizeTrackConfig(single,1).tracks[0].direction,'forward')})

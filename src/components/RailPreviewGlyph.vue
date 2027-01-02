@@ -27,5 +27,6 @@ const design=computed(()=>previewTrainKind(props.kind))
   <template v-else>
    <rect x="-15" y="-3.7" width="7" height="7.4" rx=".4"/><rect x="-7" y="-3.7" width="7" height="7.4" rx=".4"/><path d="M 1,-4 H 11 L 15,0 L 11,4 H 1 Z"/><rect x="5" y="-2" width="4" height="4" rx=".5" fill="#172131" stroke="none"/>
   </template>
+  <path d="M 8,-1.4 L 11,0 L 8,1.4" fill="none" stroke="#f5f8ff" stroke-width="1.1" stroke-linecap="round" />
  </g>
 </template>

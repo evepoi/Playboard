@@ -41,16 +41,33 @@ function makePlan(names,edges,nodes,kind){
  const constrained=both&&forward.some((leg,i)=>leg.single||reverse[reverse.length-1-i].single)
  const midpoint=(names.length-1)/2
  const meeting=constrained?names.slice(1,-1).filter(n=>passingNode(nodes.get(n))).sort((a,b)=>Math.abs(names.indexOf(a)-midpoint)-Math.abs(names.indexOf(b)-midpoint))[0]??null:null
- return {paths,both,constrained,meeting,kind:kind.id}
+ return {paths,both,constrained,meeting,kind:kind.id,kinds:{forward:kind.id,reverse:kind.id}}
 }
-export function createRailPreview(routes,network){
+function pairDirectionalPlans(plans,names,nodes){
+ // A line can allow different vehicle categories in each direction. It still
+ // needs traffic on both allowed paths, even without one common vehicle kind.
+ if(plans.some(p=>p.both))return plans
+ const f=plans.filter(p=>p.paths.forward.length),r=plans.filter(p=>p.paths.reverse.length)
+ if(!f.length||!r.length)return plans
+ return f.flatMap(a=>r.map(b=>{
+  const forward=a.paths.forward,reverse=b.paths.reverse
+  const constrained=forward.some((leg,i)=>leg.single||reverse[reverse.length-1-i].single)
+  const midpoint=(names.length-1)/2
+  const meeting=constrained?names.slice(1,-1).filter(n=>passingNode(nodes.get(n))).sort((a,b)=>Math.abs(names.indexOf(a)-midpoint)-Math.abs(names.indexOf(b)-midpoint))[0]??null:null
+  return {paths:{forward,reverse},both:true,constrained,meeting,kind:a.kind,kinds:{forward:a.kind,reverse:b.kind}}
+ }))
+}
+export function railPreviewSignature(routes,network){
+ return JSON.stringify([routes.map(r=>[r.id??r.name,r.name,r.stations]),network.sections.map(s=>[s.id,s.a,s.b,s.trackCount,s.tracks.map(t=>[t.id,t.direction,t.speed,t.types])]),network.stations.map(n=>[n.name,n.type,!!passingNode(n)])])
+}
+export function createRailPreview(routes,network,seed=Math.floor(Math.random()*4294967296)){
  const nodes=new Map(network.stations.map(n=>[n.name,n])),edges=new Map(network.sections.map(e=>[e.id,e]))
  const trains=[],blocks=new Map(),seen=new Set()
  function add(plans,route,index,direction,pairId,slot,density,seed){
   const planIndex=(seed+slot)%plans.length,plan=plans[planIndex]
   const legs=plan.paths[direction],id=String(route.id??route.name)+':'+index+':'+direction+':'+slot
   const legIndex=density>1?Math.floor(legs.length*slot/density):0
-  trains.push({id,route:route.name,kind:plan.kind,plans,planIndex,direction,paths:plan.paths,index:legIndex,station:legs[legIndex].from,leg:null,lastLeg:null,lastDirection:null,progress:0,dwell:.4+(trains.length%5)*.4+slot*.6,wait:'출발 대기',meeting:pairId?plan.meeting:null,pairId,meetRound:0,held:[],heldThrough:-1})
+  trains.push({id,route:route.name,kind:plan.kinds[direction],plans,planIndex,direction,paths:plan.paths,index:legIndex,station:legs[legIndex].from,leg:null,lastLeg:null,lastDirection:null,progress:0,dwell:.4+(trains.length%5)*.4+slot*.6,wait:'출발 대기',meeting:pairId?plan.meeting:null,pairId,meetRound:0,repeatRuns:0,held:[],heldThrough:-1})
  }
  for(const route of routes){
   const parts=[];let part=[]
@@ -63,7 +80,7 @@ export function createRailPreview(routes,network){
    const routeKey=JSON.stringify([names, [...names].reverse()].sort()[0])
    if(seen.has(routeKey))continue
    seen.add(routeKey)
-   const plans=PREVIEW_TRAIN_KINDS.map(kind=>makePlan(names,edges,nodes,kind)).filter(Boolean)
+   const plans=pairDirectionalPlans(PREVIEW_TRAIN_KINDS.map(kind=>makePlan(names,edges,nodes,kind)).filter(Boolean),names,nodes)
    if(!plans.length)continue
    // Prefer a round trip if any permitted train kind can complete one.
    const preferred=plans.some(p=>p.both)?plans.filter(p=>p.both):plans
@@ -83,7 +100,11 @@ export function createRailPreview(routes,network){
    if(plan.paths.reverse.length&&(!plan.paths.forward.length||two)){const n=density('reverse');for(let slot=0;slot<n;slot++)add(compatible,route,index,'reverse',pairId,slot,n,seed)}
   }
  }
- return {nodes,trains,blocks}
+ return {nodes,trains,blocks,signature:railPreviewSignature(routes,network),rngState:seed>>>0}
+}
+function random(preview){
+ preview.rngState=(Math.imul(preview.rngState,1664525)+1013904223)>>>0
+ return preview.rngState/4294967296
 }
 function release(preview,train){
  for(const id of train.held)if(preview.blocks.get(id)===train.id)preview.blocks.delete(id)
@@ -122,13 +143,17 @@ export function advanceRailPreview(preview,seconds){
    train.index++
    if(train.index>=train.paths[train.direction].length){
     const reverse=train.direction==='forward'?'reverse':'forward'
-    if(train.paths[reverse].length)train.direction=reverse
-    else train.wait='재출발 대기'
-    train.index=0;train.dwell=1.8;if(train.wait!=='재출발 대기')train.wait='회차 대기'
-    // A new demonstration service can use another eligible train type at the terminal.
-    train.planIndex=(train.planIndex+1)%train.plans.length
+    // Paired single-track trains must return to their planned meet. Other trains
+    // can turn back or leave the board and re-enter as a new same-direction service.
+    const canReverse=!!train.paths[reverse].length
+    const turn=canReverse&&(!!train.pairId||train.repeatRuns>=1||random(preview)<.68)
+    if(turn){train.direction=reverse;train.repeatRuns=0;train.wait='회차 대기'}
+    else{train.wait='재출발 대기';train.repeatRuns++}
+    train.index=0;train.dwell=1.2+random(preview)*1.6
+    // Choose another legal type, not a fixed cycle through the legend.
+    if(train.plans.length>1)train.planIndex=(train.planIndex+1+Math.floor(random(preview)*(train.plans.length-1)))%train.plans.length
     const next=train.plans[train.planIndex]
-    train.kind=next.kind;train.paths=next.paths
+    train.kind=next.kinds[train.direction];train.paths=next.paths
    }
    continue
   }
@@ -143,3 +168,38 @@ export function advanceRailPreview(preview,seconds){
  return preview
 }
 export function railPreviewBlockKey(sectionId,trackId){return JSON.stringify([sectionId,trackId])}
+
+const SNAPSHOT_VERSION=1
+export function captureRailPreview(preview){
+ return {version:SNAPSHOT_VERSION,signature:preview.signature,rngState:preview.rngState,trains:preview.trains.map(t=>({
+  id:t.id,planIndex:t.planIndex,direction:t.direction,index:t.index,station:t.station,
+  moving:!!t.leg,lastLeg:t.lastLeg,lastDirection:t.lastDirection,progress:t.progress,dwell:t.dwell,wait:t.wait,
+  meetRound:t.meetRound,repeatRuns:t.repeatRuns,held:[...t.held],heldThrough:t.heldThrough
+ }))}
+}
+export function restoreRailPreview(routes,network,snapshot){
+ const fresh=()=>createRailPreview(routes,network),preview=fresh()
+ if(snapshot?.version!==SNAPSHOT_VERSION||snapshot.signature!==preview.signature||!Array.isArray(snapshot.trains)||snapshot.trains.length!==preview.trains.length)return preview
+ if(!Number.isInteger(snapshot.rngState)||snapshot.rngState<0||snapshot.rngState>4294967295)return preview
+ preview.rngState=snapshot.rngState
+ const savedById=new Map(snapshot.trains.map(t=>[t?.id,t]))
+ const edgeMap=new Map(network.sections.map(s=>[s.id,s]))
+ for(const t of preview.trains){
+  const old=savedById.get(t.id)
+  if(!old||!['forward','reverse'].includes(old.direction)||!Number.isInteger(old.planIndex)||!t.plans[old.planIndex])return fresh()
+  const plan=t.plans[old.planIndex],legs=plan.paths[old.direction]
+  if(!Number.isInteger(old.index)||!legs[old.index]||!preview.nodes.has(old.station)||!Number.isFinite(old.progress)||old.progress<0||old.progress>1||!Number.isFinite(old.dwell)||old.dwell<0||old.dwell>10||!Number.isInteger(old.meetRound)||old.meetRound<0||!Array.isArray(old.held)||!Number.isInteger(old.heldThrough))return fresh()
+  const possibleBlocks=new Set(legs.map(blockKey))
+  if(old.held.some(id=>!possibleBlocks.has(id)||preview.blocks.has(id))||old.moving&&!old.held.includes(blockKey(legs[old.index])))return fresh()
+  if(old.held.length&&(old.heldThrough<old.index||old.heldThrough>=legs.length))return fresh()
+  let lastLeg=null
+  if(old.lastLeg){
+   const l=old.lastLeg,edge=edgeMap.get(l.sectionId)
+   if(!edge||!edge.tracks.some(track=>track.id===l.trackId)||!['forward','reverse'].includes(old.lastDirection)||!((l.from===edge.a&&l.to===edge.b)||(l.from===edge.b&&l.to===edge.a)))return fresh()
+   lastLeg={sectionId:l.sectionId,trackId:l.trackId,trackCount:edge.trackCount,from:l.from,to:l.to,single:!!l.single,duration:l.duration}
+  }
+  Object.assign(t,{planIndex:old.planIndex,kind:plan.kinds[old.direction],paths:plan.paths,direction:old.direction,index:old.index,station:old.station,leg:old.moving?legs[old.index]:null,lastLeg,lastDirection:old.lastDirection,progress:old.progress,dwell:old.dwell,wait:typeof old.wait==='string'?old.wait:'출발 대기',meetRound:old.meetRound,repeatRuns:Number.isInteger(old.repeatRuns)&&old.repeatRuns>=0?old.repeatRuns:0,held:[...old.held],heldThrough:old.heldThrough})
+  for(const id of t.held)preview.blocks.set(id,t.id)
+ }
+ return preview
+}

@@ -1,13 +1,32 @@
 <script setup>
-import {computed,ref,watch,onMounted,onUnmounted} from 'vue'
+import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 'vue'
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches} from '../lib/rail-network.mjs'
-import {createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind} from '../lib/rail-preview.mjs'
+import {createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
 import {railTrackPoints,railLoopPoints,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
 const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true}})
 const layout=computed(()=>layoutRailNetwork(props.routes,props.network))
-const selected=ref(null),selectedSection=ref(null)
+const VIEW_KEY='playboard-rail-preview-view-v1'
+function loadView(){
+ try{
+  const saved=JSON.parse(sessionStorage.getItem(VIEW_KEY)||'null')
+  if(saved&&typeof saved==='object')return saved
+ }catch{}
+ // The first update from a version without checkpoints can still retain the
+ // visibly selected station/section and scroll without touching route saves.
+ const live=document.querySelector('#app .rail-board')
+ const node=live?.querySelector('.station[aria-pressed="true"]')
+ const section=Array.from(live?.querySelectorAll('.track-map g')??[]).find(g=>g.querySelector('path.active'))
+ const scroll=live?.querySelector('.network-scroll')
+ return {selected:node?.dataset.stationName??node?.querySelector('span:not(.station-node)')?.firstChild?.textContent??null,
+  selectedSection:props.network.sections.find(s=>s.a+' ↔ '+s.b+' 선로 정보'===section?.getAttribute('aria-label'))?.id??null,
+  top:scroll?.scrollTop??0,left:scroll?.scrollLeft??0}
+}
+const savedView=loadView(),networkScroll=ref(null)
+const selected=ref(props.network.stations.some(n=>n.name===savedView.selected)?savedView.selected:null)
+const selectedSection=ref(props.network.sections.some(s=>s.id===savedView.selectedSection)?savedView.selectedSection:null)
 watch(()=>props.network.stations,nodes=>{if(!nodes.some(n=>n.name===selected.value))selected.value=null})
+watch(()=>props.network.sections,sections=>{if(!sections.some(s=>s.id===selectedSection.value))selectedSection.value=null})
 const station=computed(()=>props.network.stations.find(n=>n.name===selected.value))
 const platformRows=computed(()=>station.value&&isStationType(station.value.type)?nodePlatformRows(props.network,station.value.name,station.value.platformTracks??[]):[])
 const sidingRows=computed(()=>station.value&&isSidingType(station.value.type)?sidingAccessRows(props.network,station.value.name,station.value.sidingConnections??[]).filter(r=>r.enabled):[])
@@ -16,8 +35,8 @@ const approaches=computed(()=>station.value?stationApproaches(props.network,stat
 function approachLabel(id){return approaches.value.find(a=>a.id===id)?.name??'접근 구간 미설정'}
 function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return '좌측 '+TRACK_PLATFORM_TYPES[s.left]+' · 우측 '+TRACK_PLATFORM_TYPES[s.right]}
 const section=computed(()=>props.network.sections.find(s=>s.id===selectedSection.value))
-function selectStation(name){selected.value=name;selectedSection.value=null}
-function chooseSection(id){selected.value=null;selectedSection.value=id}
+function selectStation(name){selected.value=name;selectedSection.value=null;saveView()}
+function chooseSection(id){selected.value=null;selectedSection.value=id;saveView()}
 function directionLabel(track,s){return track.direction==='both'?'양방향':track.direction==='forward'?s.a+' → '+s.b:s.b+' → '+s.a}
 const stepX=104,stepY=180,padX=44,padY=42
 const width=computed(()=>Math.max(320,(layout.value.height-1)*stepY+padY+166))
@@ -28,22 +47,37 @@ function boardPoint(name){return verticalRailPoint(point(name))}
 function path(edge,offset){return railPointsPath(railTrackPoints(edge,offset,point).map(verticalRailPoint))}
 function loopPath(name){return railPointsPath(railLoopPoints(point(name)).map(verticalRailPoint))}
 const offsets=n=>Array.from({length:n},(_,i)=>(i-(n-1)/2)*4)
-let preview=createRailPreview(props.routes,props.network),last=0,timer
+let preview=restoreRailPreview(props.routes,props.network,savedView.preview),last=0,timer,lastSaved=0
 const frame=ref(0)
-watch([()=>props.routes,()=>props.network],()=>{preview=createRailPreview(props.routes,props.network);frame.value++})
-onMounted(()=>{last=performance.now();timer=setInterval(()=>{const now=performance.now();advanceRailPreview(preview,(now-last)/1000);last=now;frame.value++},80)})
-onUnmounted(()=>clearInterval(timer))
+function saveView(){
+ try{
+  const scroll=networkScroll.value
+  sessionStorage.setItem(VIEW_KEY,JSON.stringify({selected:selected.value,selectedSection:selectedSection.value,top:scroll?.scrollTop??0,left:scroll?.scrollLeft??0,preview:captureRailPreview(preview)}))
+ }catch{}
+}
+watch([()=>props.routes,()=>props.network],()=>{
+ if(preview.signature!==railPreviewSignature(props.routes,props.network)){preview=createRailPreview(props.routes,props.network);frame.value++;saveView()}
+})
+onMounted(()=>{
+ nextTick(()=>requestAnimationFrame(()=>{const scroll=networkScroll.value;if(scroll){scroll.scrollTop=Number(savedView.top)||0;scroll.scrollLeft=Number(savedView.left)||0}}))
+ window.addEventListener('playboard:before-update',saveView);window.addEventListener('pagehide',saveView)
+ last=performance.now();lastSaved=last
+ timer=setInterval(()=>{const now=performance.now();advanceRailPreview(preview,(now-last)/1000);last=now;frame.value++;if(now-lastSaved>=1000){lastSaved=now;saveView()}},80)
+})
+onBeforeUnmount(saveView)
+onUnmounted(()=>{clearInterval(timer);window.removeEventListener('playboard:before-update',saveView);window.removeEventListener('pagehide',saveView)})
 const blocks=computed(()=>{frame.value;return new Set(preview.blocks.keys())})
 const passingStations=computed(()=>props.network.stations.filter(n=>n.type==='station'&&n.stationLayout?.tracks?.some(t=>t.role==='loop')))
 const edgeIndex=computed(()=>new Map(props.network.sections.map(e=>[e.id,e])))
 const previewTrains=computed(()=>{
  frame.value
- return preview.trains.map(t=>{
+ return preview.trains.filter(t=>t.wait!=='재출발 대기').map(t=>{
   const position=railPreviewPosition(t,edgeIndex.value,point)
   return position?{id:t.id,route:t.route,kind:t.kind,kindLabel:previewTrainKind(t.kind).label,wait:t.leg?'운행 중':t.wait,...verticalRailMarker(position)}:null
  }).filter(Boolean)
 })
 const waitingCount=computed(()=>previewTrains.value.filter(t=>t.wait!=='운행 중').length)
+const directionCounts=computed(()=>{frame.value;return {forward:preview.trains.filter(t=>t.leg&&t.direction==='forward').length,reverse:preview.trains.filter(t=>t.leg&&t.direction==='reverse').length}})
 function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey(edge.id,index+1))}
 
 </script>
@@ -53,10 +87,10 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
   <template v-else>
    <div class="network-head"><strong>철도망</strong><span>{{routes.length}}개 공용구간 · {{network.stations.filter(n=>isStationType(n.type)).length}}개 역 · {{network.stations.filter(n=>n.type==='depot').length}}개 차고지 · {{network.stations.filter(n=>isSidingType(n.type)).length}}개 유치시설 · {{network.sections.length}}개 선로 구간</span></div>
    <div class="route-index" aria-label="공용구간 목록"><span v-for="r in routes" :key="r.id">{{r.name}}</span></div>
-   <div class="preview-status" aria-label="시범 운행 현황"><span class="preview-dot"></span><strong>시범 운행</strong><span>시간표 미설정 · {{previewTrains.length}}편성 · 대기/정차 {{waitingCount}}</span></div>
+   <div class="preview-status" aria-label="시범 운행 현황"><span class="preview-dot"></span><strong>시범 운행</strong><span>시간표 미설정 · {{previewTrains.length}}편성 · 대기/정차 {{waitingCount}}</span><span>↓ 순방향 {{directionCounts.forward}} · ↑ 역방향 {{directionCounts.reverse}}</span></div>
    <div class="train-kind-legend" aria-label="열차 도식 종류"><span v-for="kind in PREVIEW_TRAIN_KINDS" :key="kind.id"><svg width="36" height="16" viewBox="-18 -8 36 16" :style="{width:'36px',height:'16px'}" aria-hidden="true"><RailPreviewGlyph :kind="kind.id" /></svg>{{kind.label}}</span></div>
    <div class="network-legend"><span>○ 운영역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>□ 차고지</span><span>▤ 유치선</span><span>⇄ 회차유치선</span><span>금색: 공용구간</span><span>청록: 시범 폐색 예약</span></div>
-   <div class="network-scroll" aria-label="공용 철도망">
+   <div ref="networkScroll" class="network-scroll" data-pb-scroll="rail-network" aria-label="공용 철도망">
     <div class="network-plane" :style="mapSize">
      <svg class="track-map" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="mapSize" aria-label="철도 선로">
       <g v-for="edge in network.sections" :key="edge.id" role="button" tabindex="0" :aria-label="edge.a+' ↔ '+edge.b+' 선로 정보'" @click="chooseSection(edge.id)" @keydown.enter.prevent="chooseSection(edge.id)" @keydown.space.prevent="chooseSection(edge.id)">
@@ -71,7 +105,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
        <title>{{t.route}} · {{t.kindLabel}} · {{t.wait}}</title><RailPreviewGlyph :kind="t.kind" :waiting="t.wait!=='운행 중'" />
       </g>
      </svg>
-     <button v-for="n in network.stations" :key="n.name" type="button" class="station" :class="{transfer:n.routes.length>1,chosen:selected===n.name,closed:n.type==='closed',junction:n.type==='junction',depot:n.type==='depot',siding:n.type==='siding',turnback:n.type==='turnback'}" :style="{left:boardPoint(n.name).x+'px',top:boardPoint(n.name).y+'px'}" :aria-pressed="selected===n.name" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}<small v-if="isSidingType(n.type)" class="siding-count">{{n.sidingCount}}선</small></span></button>
+     <button v-for="n in network.stations" :key="n.name" type="button" class="station" :class="{transfer:n.routes.length>1,chosen:selected===n.name,closed:n.type==='closed',junction:n.type==='junction',depot:n.type==='depot',siding:n.type==='siding',turnback:n.type==='turnback'}" :style="{left:boardPoint(n.name).x+'px',top:boardPoint(n.name).y+'px'}" :data-station-name="n.name" :aria-pressed="selected===n.name" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}<small v-if="isSidingType(n.type)" class="siding-count">{{n.sidingCount}}선</small></span></button>
     </div>
    </div>
    <div v-if="station" class="station-info"><strong>{{station.name}}</strong><span>{{NODE_TYPES[station.type]}}<template v-if="isStationType(station.type)"> · {{PLATFORM_TYPES[station.platform]}} · 승강장 {{station.platformCount===null?'수 미설정':station.platformCount+'개'}}</template><template v-if="isSidingType(station.type)"> · 유치선 {{station.sidingCount}}개</template></span><span>이용 공용구간: {{station.routes.join(' · ')}}</span><div v-if="isSidingType(station.type)" class="platform-summary"><span v-if="!sidingRows.length">입·출고 방향 미설정</span><div v-for="row in sidingRows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="track-detail"><strong>{{row.direction==='toward'?'진입':'출고'}} · {{row.trackId}}번 선로</strong><span>{{row.label}}</span></div></div><div v-if="currentLayout" class="station-layout-summary">

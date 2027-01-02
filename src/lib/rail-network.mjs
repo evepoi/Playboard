@@ -58,7 +58,7 @@ export function normalizeTrackConfig(input){
 }
 export function resizeTrackConfig(previous,count){
  const base=defaultTrackConfig(count),old=normalizeTrackConfig(previous)
- return normalizeTrackConfig({...base,tracks:base.tracks.map(t=>{const found=old.tracks.find(x=>x.id===t.id);return found?{...t,direction:found.direction,speed:found.speed,...(old.trackCount===4||base.trackCount!==4?{types:found.types}:{})}:t})})
+ return normalizeTrackConfig({...base,tracks:base.tracks.map(t=>{const found=old.tracks.find(x=>x.id===t.id);return found?{...t,direction:base.trackCount===1&&old.trackCount>1?'both':found.direction,speed:found.speed,...(old.trackCount===4||base.trackCount!==4?{types:found.types}:{})}:t})})
 }
 export function normalizeNodeConfig(input){
  const type=Object.hasOwn(NODE_TYPES,input?.type)?input.type:'station'

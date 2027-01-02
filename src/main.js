@@ -11,10 +11,18 @@ const key='__playboardLiveRuntime'
 const runtime=window[key]??={candidates:new Map(),active:null,styles:[],pending:null}
 window[key]=runtime
 function capture(root){
- return ['.estate-panel','.board main','[data-pb-scroll]'].map(selector=>({selector,top:root.querySelector(selector)?.scrollTop||0,left:root.querySelector(selector)?.scrollLeft||0}))
+ window.dispatchEvent(new Event('playboard:before-update'))
+ const seen=new Set(),view=[]
+ for(const selector of ['.estate-panel','.board main','.content-view','.network-scroll','[data-pb-scroll]']){
+  for(const [index,el] of [...root.querySelectorAll(selector)].entries()){
+   if(seen.has(el))continue
+   seen.add(el);view.push({selector,index,top:el.scrollTop||0,left:el.scrollLeft||0})
+  }
+ }
+ return view
 }
 function restore(root,view){
- requestAnimationFrame(()=>{for(const item of view||[]){const el=root.querySelector(item.selector);if(el){el.scrollTop=item.top;el.scrollLeft=item.left}}})
+ requestAnimationFrame(()=>{for(const item of view||[]){const el=root.querySelectorAll(item.selector)[item.index??0];if(el){el.scrollTop=item.top;el.scrollLeft=item.left}}})
 }
 function mountVersion(root){
  const app=createApp(App)
