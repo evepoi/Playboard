@@ -27,8 +27,9 @@ export function normalizeRailTimetable(raw){
  const autoHeadway=autoDispatch&&integer(raw.autoHeadway,totalCycle,DAY)?raw.autoHeadway:null
  const lastDeparture=raw.lastDeparture??'';if(lastDeparture!==''&&((headway===null&&fleetSize===null&&!autoDispatch)||raw.departure===''||parseRailTime(lastDeparture)===null))return null
  const anchorAt=raw.departure===''&&Number.isSafeInteger(raw.anchorAt)&&raw.anchorAt>0?raw.anchorAt:null
- const retiring=raw.retiring&&Number.isSafeInteger(raw.retiring.cutoffAt)&&Number.isSafeInteger(raw.retiring.until)&&raw.retiring.until>raw.retiring.cutoffAt&&raw.retiring.until-raw.retiring.cutoffAt<2*DAY*60000?normalizeRailTimetable({...raw.retiring.row,retiring:null}):null
- return {id,name,modelId,...(formationCars?{formationCars:[...formationCars]}:{}),departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],...(stationTracks.some(Boolean)?{stationTracks:[...stationTracks]}:{}),turnIndex,turnMinutes,turnMode,turnTrack,...(headway===null?{}:{headway}),...(fleetSize===null?{}:{fleetSize}),...(autoDispatch?{autoDispatch:true}:{}),...(autoHeadway===null?{}:{autoHeadway}),...(integer(raw.stationDwell,1,120)?{stationDwell:raw.stationDwell}:{}),...(turnWaitOnly?{turnWaitOnly:true}:{}),...(raw.autoRoute===true?{autoRoute:true}:{}),...(raw.autoFleet===true?{autoFleet:true}:{}),...(retiring?{retiring:{row:retiring,cutoffAt:raw.retiring.cutoffAt,until:raw.retiring.until}}:{}),...(lastDeparture?{lastDeparture}:{}),...(anchorAt?{anchorAt}:{})}
+ const retiring=raw.retiring&&Number.isSafeInteger(raw.retiring.cutoffAt)&&Number.isSafeInteger(raw.retiring.until)&&raw.retiring.until>raw.retiring.cutoffAt&&raw.retiring.until-raw.retiring.cutoffAt<2*DAY*60000?normalizeRailTimetable({...raw.retiring.row,retiring:null,continuation:null}):null
+ const continuation=raw.continuation&&Number.isSafeInteger(raw.continuation.departureAt)&&Number.isSafeInteger(raw.continuation.until)&&raw.continuation.until>raw.continuation.departureAt&&raw.continuation.until-raw.continuation.departureAt<2*DAY*60000&&clean(raw.continuation.trainId,300)?normalizeRailTimetable({...raw.continuation.row,retiring:null,continuation:null}):null
+ return {id,name,modelId,...(formationCars?{formationCars:[...formationCars]}:{}),departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],...(stationTracks.some(Boolean)?{stationTracks:[...stationTracks]}:{}),turnIndex,turnMinutes,turnMode,turnTrack,...(headway===null?{}:{headway}),...(fleetSize===null?{}:{fleetSize}),...(autoDispatch?{autoDispatch:true}:{}),...(autoHeadway===null?{}:{autoHeadway}),...(integer(raw.stationDwell,1,120)?{stationDwell:raw.stationDwell}:{}),...(turnWaitOnly?{turnWaitOnly:true}:{}),...(raw.autoRoute===true?{autoRoute:true}:{}),...(raw.autoFleet===true?{autoFleet:true}:{}),...(retiring?{retiring:{row:retiring,cutoffAt:raw.retiring.cutoffAt,until:raw.retiring.until,...(Number.isSafeInteger(raw.retiring.excludeDepartureAt)?{excludeDepartureAt:raw.retiring.excludeDepartureAt}:{})}}:{}),...(continuation?{continuation:{row:continuation,departureAt:raw.continuation.departureAt,until:raw.continuation.until,trainId:raw.continuation.trainId}}:{}),...(lastDeparture?{lastDeparture}:{}),...(anchorAt?{anchorAt}:{})}
 }
 export function normalizeRailTimetableList(rows=[]){
  if(!Array.isArray(rows)||rows.length>2000)return null
@@ -268,8 +269,8 @@ export function resolveRailTimetable(raw,network,models){
  }
  const fixedKey=i=>JSON.stringify(['station',JSON.stringify([row.path[i],'station:'+fixedStation.get(i)])])
  const plan={row,model,calls:calls.map((c,i)=>({...c,...(selectedStationTracks.has(i)||fixedStation.has(i)?{platformTrack:selectedStationTracks.get(i)??fixedStation.get(i)}:{})})),trackChanges,intervals:intervals.map(l=>({...l,...(fixedStation.has(l.originVisit)?{originStationTrack:fixedStation.get(l.originVisit)}:{}),...(fixedStation.has(l.arrivalVisit)?{arrivalStationTrack:fixedStation.get(l.arrivalVisit)}:{}),...(l.dwell&&fixedStation.has(l.stationVisit)?{key:fixedKey(l.stationVisit)}:{}),...(l.dwell&&flexStation.has(l.stationVisit)?{flex:true}:{})})),resources:resources.filter(r=>!flexStation.has(r.visit)).map(r=>fixedStation.has(r.visit)?{...r,key:fixedKey(r.visit)}:r),flexVisits,end:at,origin,cycle:at-origin+row.dwell[0]};const departures=railTimetableDepartures(plan)
- const retiringPlan=row.retiring?resolveRailTimetable(row.retiring.row,network,models):null
- return {...plan,...departures,...(retiringPlan&&!retiringPlan.error?{retiringPlan}:{})}
+ const retiringPlan=row.retiring?resolveRailTimetable(row.retiring.row,network,models):null,continuationPlan=row.continuation?resolveRailTimetable(row.continuation.row,network,models):null
+ return {...plan,...departures,...(retiringPlan&&!retiringPlan.error?{retiringPlan}:{}),...(continuationPlan&&!continuationPlan.error?{continuationPlan}:{})}
 }
 const localMinute=ms=>ms/60000+540
 export function railTimetableDepartures(plan){
@@ -478,20 +479,58 @@ export function upsertRailTimetable(source,draft,network,models){
 // Keep in-flight round trips until their safe completion, then allocate a
 // shared departure spacing from actual block capacity instead of the sum of
 // every route's full roundtrip time.
-function railRetirement(row,network,models,now){
+function railRetirement(row,network,models,now,continuation=null){
  if(!row||!row.enabled)return null
  const prior=row.retiring&&now<row.retiring.until?row.retiring.row:row,cutoffAt=row.retiring&&now<row.retiring.until?row.retiring.cutoffAt:now,plan=resolveRailTimetable(prior,network,models)
  if(plan.error)return null
- const active=activeRailTimetables([plan],now).filter(t=>t.departureAt-prior.dwell[0]*60000<=cutoffAt)
+ const excluded=continuation?.departureAt??row.retiring?.excludeDepartureAt
+ const active=activeRailTimetables([plan],now).filter(t=>t.departureAt-prior.dwell[0]*60000<=cutoffAt&&(excluded===undefined||Math.abs(t.departureAt-excluded)>2))
  const until=Math.max(now,...active.map(t=>Math.ceil(t.departureAt+(plan.end-plan.origin)*60000)))
- return until>now?{row:{...prior,retiring:undefined},cutoffAt:Math.trunc(cutoffAt),until}:null
+ return until>now?{row:{...prior,retiring:undefined,continuation:undefined},cutoffAt:Math.trunc(cutoffAt),until,...(excluded!==undefined?{excludeDepartureAt:excluded}:{})}:null
 }
-function cleanAutomaticOperation(row){return {...row,autoRoute:true,autoFleet:true,autoDispatch:false,headway:null,fleetSize:null,autoHeadway:null,anchorAt:undefined,retiring:undefined}}
+function cleanAutomaticOperation(row){return {...row,autoRoute:true,autoFleet:true,autoDispatch:false,headway:null,fleetSize:null,autoHeadway:null,anchorAt:undefined,retiring:undefined,continuation:undefined}}
+// When the edited service extends the same outward line, a train already
+// running towards the former terminus can continue on its original departure.
+// Other active trains finish their previous trips; the new periodic service
+// begins only after all retained work has cleared the line.
+function railExtensionContinuation(previous,draft,network,models,now,otherRows){
+ if(!previous||!draft?.enabled)return null
+ if(previous.continuation&&now<previous.continuation.until)return previous.continuation
+ if(previous.retiring&&now<previous.retiring.until)return null
+ const before=previous.path.slice(0,previous.turnIndex+1),after=draft.path.slice(0,draft.turnIndex+1)
+ if(previous.modelId!==draft.modelId||after.length<=before.length||!before.every((n,i)=>n===after[i]))return null
+ const old=resolveRailTimetable(previous,network,models)
+ if(old.error)return null
+ const active=activeRailTimetables([old],now),others=otherRows.map(r=>resolveRailTimetable(r,network,models)).filter(p=>!p.error)
+ for(const train of active.filter(t=>t.direction==='forward'&&!t.turn&&t.leg?.arrivalVisit<=previous.turnIndex&&!(t.leg.dwell&&t.leg.arrivalVisit===previous.turnIndex)).sort((a,b)=>a.departureAt-b.departureAt)){
+  const r={...cleanAutomaticOperation(draft),id:'extension:'+draft.id,autoFleet:false,formationCars:[train.cars],departure:''}
+  const p=resolveRailTimetable(r,network,models);if(p.error)continue
+  const oldMoves=old.intervals.filter(i=>!i.dwell&&i.direction==='forward'),newMoves=p.intervals.filter(i=>!i.dwell&&i.direction==='forward')
+  // Never teleport an already running train if the previous segment's
+  // distance, stop order, or selected mainline was simultaneously changed.
+  if(!oldMoves.every((m,i)=>newMoves[i]&&m.from===newMoves[i].from&&m.to===newMoves[i].to&&m.trackId===newMoves[i].trackId&&Math.abs(m.start-old.origin-(newMoves[i].start-p.origin))<1e-8&&Math.abs(m.end-old.origin-(newMoves[i].end-p.origin))<1e-8))continue
+  const phase=((localMinute(train.departureAt)%DAY)+DAY)%DAY,one={...p,headway:null,departures:[phase]}
+  const existing=active.filter(t=>t.departureAt!==train.departureAt)
+  const oldActive=existing.length?[{...old,row:{...old.row,id:'old:'+old.row.id},headway:null,departures:existing.map(t=>((localMinute(t.departureAt)%DAY)+DAY)%DAY)}]:[]
+  if(railTimetableConflicts(one,[...others,...oldActive]))continue
+  const allocation=allocateRailFlexibleLanes([one,...others,...oldActive]),assigned=allocation.assignments.get(one.row.id)
+  if(allocation.error)continue
+  const stationTracks=p.calls.map((c,i)=>assigned?.get('0:s:'+i)?.track??c.platformTrack??0),turnTrack=assigned?.get('0:turn')?.track??p.row.turnTrack
+  const fixed={...p.row,autoRoute:false,stationTracks,turnTrack},checked=resolveRailTimetable(fixed,network,models)
+  if(checked.error)continue
+  const fixedOne={...checked,headway:null,departures:[phase]}
+  if(railTimetableConflicts(fixedOne,[...others,...oldActive]))continue
+  return {row:checked.row,departureAt:Math.round(train.departureAt),until:Math.ceil(train.departureAt+(checked.end-checked.origin)*60000),trainId:train.id}
+ }
+ return null
+}
 export function rebalanceRailOperations(source,network,models,now,draft=null){
  const rows=readRailTimetables(source),all=draft?[...rows.filter(r=>r.id!==draft.id),{...draft,autoRoute:true,autoFleet:true}]:rows
  const automatic=all.filter(r=>r.autoRoute&&r.autoFleet&&r.enabled),manual=all.filter(r=>!automatic.includes(r))
  if(!automatic.length)return {source:{...source,railTimetables:all},schedule:draft?all.find(r=>r.id===draft.id):null}
- const old=new Map(rows.filter(r=>automatic.some(a=>a.id===r.id)).map(r=>[r.id,railRetirement(r,network,models,now)]))
+ const continuations=new Map(rows.filter(r=>r.continuation&&now<r.continuation.until).map(r=>[r.id,r.continuation]))
+ if(draft){const prior=rows.find(r=>r.id===draft.id),extension=railExtensionContinuation(prior,draft,network,models,now,rows.filter(r=>r.id!==draft.id));if(extension)continuations.set(draft.id,extension)}
+ const old=new Map(rows.filter(r=>automatic.some(a=>a.id===r.id)).map(r=>[r.id,railRetirement(r,network,models,now,continuations.get(r.id))]))
  const clean=[],skipped=[]
  for(const row of automatic){const r=cleanAutomaticOperation(row),plan=resolveRailTimetable({...r,headway:DAY},network,models);if(plan.error){if(row.id===draft?.id)throw Error(plan.error);skipped.push({id:row.id,name:row.name,error:plan.error});continue}clean.push({r,plan})}
  if(!clean.length)return {source:{...source,railTimetables:all},schedule:draft?all.find(r=>r.id===draft.id):null,skipped}
@@ -506,7 +545,7 @@ export function rebalanceRailOperations(source,network,models,now,draft=null){
  }
  const fixed=manual.map(r=>resolveRailTimetable(r,network,models)),result=new Map()
  for(const group of groups){
-  const entries=group.entries,cutover=Math.max(now,...entries.map(e=>old.get(e.r.id)?.until??now))
+  const entries=group.entries,cutover=Math.max(now,...entries.map(e=>Math.max(old.get(e.r.id)?.until??now,continuations.get(e.r.id)?.until??now)))
   const total=new Map()
   for(const {plan} of entries){
    const own=new Map()
@@ -550,7 +589,7 @@ export function rebalanceRailOperations(source,network,models,now,draft=null){
     if(dedicated&&searched++<5){try{const shifted=placeUntimedRailTimetable({...r,headway:h},network,models,others,cutover);solution.set(r.id,shifted);break}catch{}}
    }
   }
-  for(const [id,placed] of solution){const retiring=old.get(id);result.set(id,retiring?{...placed,retiring}:placed)}
+  for(const [id,placed] of solution){const retiring=old.get(id),continuation=continuations.get(id);result.set(id,{...placed,...(retiring?{retiring}:{}),...(continuation?{continuation}:{})})}
  }
  const newRows=all.map(r=>result.get(r.id)??r);return {source:{...source,railTimetables:newRows},schedule:draft?result.get(draft.id)??newRows.find(r=>r.id===draft.id):null,skipped}
 }
@@ -559,12 +598,12 @@ export function registerAutomaticRailOperation(source,draft,network,models,now){
  // Allocate all enabled automatic routes together, so a single long route
  // cannot monopolize the block capacity or leave other services dormant.
  if(rows.some(r=>r.id!==draft.id&&r.autoRoute&&r.autoFleet&&r.enabled))return rebalanceRailOperations(source,network,models,now,base)
- const prior=railRetirement(previous,network,models,now),start=prior?.until??now,others=rows.filter(r=>r.id!==draft.id).map(r=>resolveRailTimetable(r,network,models))
+ const otherRows=rows.filter(r=>r.id!==draft.id),continuation=railExtensionContinuation(previous,base,network,models,now,otherRows),prior=railRetirement(previous,network,models,now,continuation),start=Math.max(now,prior?.until??now,continuation?.until??now),others=otherRows.map(r=>resolveRailTimetable(r,network,models))
  const recommended=recommendRailFleet(base,network,models,others,start)
  let placed
  if(recommended)try{placed=placeUntimedRailTimetable({...base,fleetSize:recommended.fleet,autoDispatch:false},network,models,others,start)}catch{}
  placed??=placeUntimedRailTimetable(base,network,models,others,start)
- const schedule={...placed,...(prior?{retiring:prior}:{})}
+ const schedule={...placed,...(prior?{retiring:prior}:{}),...(continuation?{continuation}:{})}
  return {source:upsertRailTimetable(source,schedule,network,models),schedule}
 }
 export function removeRailTimetable(source,id){return {...source,railTimetables:readRailTimetables(source).filter(t=>t.id!==id)}}
@@ -576,18 +615,22 @@ export function nextRailTimetableCall(plan,call,now){
  return {time:formatRailTime(next-day*DAY),at:next,departureIndex}
 }
 export function activeRailTimetables(plans,now,allocated=null){
- const allocation=allocated??allocateRailFlexibleLanes(plans),local=localMinute(now),today=Math.floor(local/DAY),result=[],blocks=new Set(),retiring=plans.filter(p=>p.retiringPlan&&now<p.row.retiring.until),retiredIds=new Set(retiring.map(p=>p.row.id)),oldPlans=retiring.map(p=>({...p.retiringPlan,retireCutoff:p.row.retiring.cutoffAt})),legacyAllocation=retiring.length?allocateRailFlexibleLanes([...plans.filter(p=>!retiredIds.has(p.row.id)),...oldPlans]):null
- for(const plan of [...oldPlans,...plans]){
+ const allocation=allocated??allocateRailFlexibleLanes(plans),local=localMinute(now),today=Math.floor(local/DAY),result=[],blocks=new Set(),retiring=plans.filter(p=>p.retiringPlan&&now<p.row.retiring.until),retiredIds=new Set(retiring.map(p=>p.row.id)),oldPlans=retiring.map(p=>({...p.retiringPlan,retireCutoff:p.row.retiring.cutoffAt,excludeDepartureAt:p.row.retiring.excludeDepartureAt})),legacyAllocation=retiring.length?allocateRailFlexibleLanes([...plans.filter(p=>!retiredIds.has(p.row.id)),...oldPlans]):null
+ const continuations=plans.filter(p=>p.continuationPlan&&now>=p.row.continuation.departureAt&&now<p.row.continuation.until).map(p=>{const c=p.row.continuation,q=p.continuationPlan;return {...q,headway:null,departures:[((localMinute(c.departureAt)%DAY)+DAY)%DAY],continuationAt:c.departureAt,continuationTrainId:c.trainId,continuationServiceId:p.row.id}})
+ const continuationAllocation=continuations.length?allocateRailFlexibleLanes(continuations):null
+ for(const plan of [...oldPlans,...continuations,...plans]){
   if(plan.error||!plan.row.enabled)continue
   const starts=plan.departures??railTimetableDepartures(plan).departures
   for(let day=today-2;day<=today+1;day++)for(let index=lowerBound(starts,local-day*DAY-plan.cycle-1e-8);index<starts.length&&day*DAY+starts[index]<=local+plan.row.dwell[0]+1e-8;index++){
-   const began=day*DAY+starts[index]
+   const began=day*DAY+starts[index],departureAt=Math.round((began-540)*60000)
+   if(plan.continuationAt!==undefined&&Math.abs(departureAt-plan.continuationAt)>2)continue
+   if(plan.excludeDepartureAt!==undefined&&Math.abs(departureAt-plan.excludeDepartureAt)<2)continue
    if(plan.retireCutoff&&began-plan.row.dwell[0]>=localMinute(plan.retireCutoff))continue
    if(plan.row.anchorAt&&began-plan.row.dwell[0]+1e-8<localMinute(plan.row.anchorAt))continue
    const t=Math.max(plan.origin-plan.row.dwell[0],local-began+plan.origin)
    if(local+1e-8<began-plan.row.dwell[0]||t>=plan.end)continue
    const interval=plan.intervals.find(l=>t>=l.start&&t<l.end);if(!interval)continue
-   const map=(plan.retireCutoff?legacyAllocation:allocation).assignments.get(plan.row.id),choice=id=>map?.get(index+':'+id),legFor=l=>l?{...l,...(choice('s:'+l.originVisit)?{originStationTrack:choice('s:'+l.originVisit).track}:{}),...(choice('s:'+l.arrivalVisit)?{arrivalStationTrack:choice('s:'+l.arrivalVisit).track}:{}),...(l.turnFlex&&choice('turn')?{turnTrack:choice('turn').track}:{} )}:null
+   const map=(plan.continuationAt!==undefined?continuationAllocation:plan.retireCutoff?legacyAllocation:allocation).assignments.get(plan.row.id),choice=id=>map?.get(index+':'+id),legFor=l=>l?{...l,...(choice('s:'+l.originVisit)?{originStationTrack:choice('s:'+l.originVisit).track}:{}),...(choice('s:'+l.arrivalVisit)?{arrivalStationTrack:choice('s:'+l.arrivalVisit).track}:{}),...(l.turnFlex&&choice('turn')?{turnTrack:choice('turn').track}:{} )}:null
    const i=legFor(interval),flexChoice=i.flex?(i.turnFlex?choice('turn'):choice('s:'+i.stationVisit)):null
    const progress=i.originHold?0:i.dwell?1:(t-i.start)/(i.end-i.start),block=flexChoice?.key??i.key??railBlockAt(i.blocks,progress)?.key??JSON.stringify([i.sectionId,i.trackId])
    if(blocks.has(block))continue
@@ -597,7 +640,7 @@ export function activeRailTimetables(plans,now,allocated=null){
    const fleet=plan.row.autoFleet?Math.max(1,Math.min(starts.length,Math.ceil(plan.cycle/(plan.headway??plan.cycle)))):0,slot=fleet?((day*starts.length+index)%fleet+fleet)%fleet:0
    const choices=railOperationFormationList(plan.row,plan.model),formationSlot=fleet?slot:((day*starts.length+index)%choices.length+choices.length)%choices.length,cars=choices[formationSlot%choices.length]
    const occupiedBlocks=i.dwell?[block]:railIntervalOccupancy(i,{...plan.model,cars}).filter(w=>t>=w.start&&t<w.end).map(w=>w.key)
-   result.push({nextLeg,previousLeg,followingLeg,occupiedBlocks,id:fleet?plan.row.id+':fleet:'+slot:plan.row.id+':'+day+':'+index,serviceId:plan.row.id,route:plan.row.name,destination:(i.direction==='forward'?(plan.row.turnMode==='yard'?plan.row.path[plan.row.turnIndex-1]:plan.row.path[plan.row.turnIndex]):plan.row.path[0])+'행',kind:plan.model.kind,modelName:plan.model.name,platform:plan.model.platform,cars,maxSpeed:plan.model.maxSpeed,departureAt:(began-540)*60000,wait:i.turnPhase==='enter'?'회차선 진입':i.turnPhase==='exit'?'회차선 출발':i.turn?'회차 대기':i.originHold?'출발 대기':i.dwell?'정차':'운행 중',leg:i,progress,direction:i.direction,turn:i.turn,turnPhase:i.turnPhase,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
+   result.push({nextLeg,previousLeg,followingLeg,occupiedBlocks,id:plan.continuationTrainId??(fleet?plan.row.id+':fleet:'+slot:plan.row.id+':'+day+':'+index),serviceId:plan.continuationServiceId??plan.row.id,route:plan.row.name,destination:(i.direction==='forward'?(plan.row.turnMode==='yard'?plan.row.path[plan.row.turnIndex-1]:plan.row.path[plan.row.turnIndex]):plan.row.path[0])+'행',kind:plan.model.kind,modelName:plan.model.name,platform:plan.model.platform,cars,maxSpeed:plan.model.maxSpeed,departureAt:(began-540)*60000,wait:i.turnPhase==='enter'?'회차선 진입':i.turnPhase==='exit'?'회차선 출발':i.turn?'회차 대기':i.originHold?'출발 대기':i.dwell?'정차':'운행 중',leg:i,progress,direction:i.direction,turn:i.turn,turnPhase:i.turnPhase,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
   }
  }
  return result

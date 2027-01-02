@@ -370,3 +370,42 @@ test('setting an explicit incompatible or absent platform still prevents a stop'
  const low=buildRailNetwork([route],{}, {B:{type:'station',platform:'low'}})
  for(const net of [noPlatform,low]){assert.equal(automaticRailStationOptions(service,net,stock,1).stop,false);assert.ok(resolveRailTimetable(service,net,[stock]).error)}
 })
+
+test('adding track beyond an existing service terminal preserves the old turnaround and running interval',()=>{
+ const service={...row,path:['A','B','A'],legs:[{trackId:1,minutes:1,autoMinutes:true},{trackId:2,minutes:1,autoMinutes:true}],dwell:[0,1,0],turnIndex:1,turnMode:'station',autoRoute:true,departure:'09:00'}
+ const nodes={B:{type:'station',stationLayout:{trackCount:2,tracks:[{id:1,role:'main',direction:'down',left:'high'},{id:2,role:'main',direction:'up',left:'high'}]}}}
+ const old=buildRailNetwork([{id:'r',name:'선',stations:['A','B']}],{},nodes),next=buildRailNetwork([{id:'r',name:'선',stations:['A','B','C']}],{},nodes)
+ const before=resolveRailTimetable(service,old,[model]),after=resolveRailTimetable(service,next,[model])
+ assert.equal(before.error,undefined);assert.equal(after.error,undefined);assert.deepEqual(after.calls,before.calls)
+ assert.equal(activeRailTimetables([after],at(9,1,30))[0].id,activeRailTimetables([before],at(9,1,30))[0].id)
+ assert.ok(after.intervals.some(i=>i.terminalArrivalTrack))
+ const point=name=>({x:['A','B','C'].indexOf(name)*142,y:50}),graphics=railStationDecorations(next,railStationProfiles(next),point,new Map([['B',new Set([sectionKey('A','B')])]]))
+ assert.ok(graphics.crossovers.some(c=>c.name==='B'&&c.terminal));assert.ok(!graphics.endStops.some(c=>c.id.startsWith('B:terminal')))
+})
+test('inserting a station preserves existing shared routes, single-track configuration and recorded operating endpoints',()=>{
+ const oldKey=sectionKey('A','B'),route={id:'r',name:'공용',stations:['A','B','C']},reverse={id:'q',name:'역순 공용',stations:['B','A']}
+ const service={...row,path:['A','B','C','B','A'],legs:[{trackId:1,minutes:2},{trackId:1,minutes:1},{trackId:2,minutes:1},{trackId:1,minutes:2}],dwell:[0,0,0,0,0],turnIndex:2,autoRoute:true,departure:'09:00'}
+ const source={railRoutes:[route,reverse],railSegmentSettings:{[oldKey]:{...defaultTrackConfig(1),from:'A',to:'B',distanceKm:2}},railTimetables:[service],railTrains:[model]}
+ const saved=upsertRailRoute(source,{...route,stations:['A','X','B','C'],distances:{[sectionKey('A','X')]:1,[sectionKey('X','B')]:1}})
+ assert.deepEqual(saved.railRoutes[1].stations,['B','X','A'])
+ assert.equal(saved.railSegmentSettings[sectionKey('A','X')].trackCount,1);assert.equal(saved.railSegmentSettings[sectionKey('X','B')].trackCount,1)
+ assert.deepEqual(saved.railTimetables[0].path,['A','X','B','C','B','X','A']);assert.equal(saved.railTimetables[0].turnIndex,3)
+ const net=buildRailNetwork(saved.railRoutes,saved.railSegmentSettings),plan=resolveRailTimetable(saved.railTimetables[0],net,[model])
+ assert.equal(plan.error,undefined);assert.equal(plan.calls[plan.row.turnIndex].station,'C');assert.equal(plan.row.dwell[1],0)
+ assert.deepEqual(source.railTimetables[0].path,['A','B','C','B','A'])
+})
+
+test('an active outbound train continues into an explicitly extended service before the new repeating fleet starts',()=>{
+ const route={id:'r',name:'연장선',stations:['A','B','C']},net=buildRailNetwork([route]),now=at(9,0,30)
+ const previous={...row,id:'service-extension',name:'A-B',departure:'',enabled:true,path:['A','B','A'],legs:[{trackId:1,minutes:1,autoMinutes:true},{trackId:2,minutes:1,autoMinutes:true}],dwell:[0,0,0],turnIndex:1,turnMode:'station',turnMinutes:2,turnTrack:1,autoRoute:true,autoFleet:true,headway:10,formationCars:[4],anchorAt:at(9,0)}
+ const draft={...previous,name:'A-C',path:['A','B','C','B','A'],legs:Array.from({length:4},()=>({trackId:1,minutes:1,autoMinutes:true})),dwell:[0,0,0,0,0],turnIndex:2}
+ const old=resolveRailTimetable(previous,net,[model]),moving=activeRailTimetables([old],now)[0]
+ assert.ok(moving)
+ const saved=registerAutomaticRailOperation({railTimetables:[previous]},draft,net,[model],now),plan=resolveRailTimetable(saved.schedule,net,[model])
+ assert.ok(saved.schedule.continuation);assert.equal(saved.schedule.continuation.trainId,moving.id)
+ const continued=activeRailTimetables([plan],now).find(t=>t.id===moving.id)
+ assert.equal(continued.leg.from,moving.leg.from);assert.equal(continued.leg.to,moving.leg.to);assert.equal(continued.progress,moving.progress);assert.equal(continued.cars,4)
+ const extended=activeRailTimetables([plan],at(9,1,30)).find(t=>t.id===moving.id)
+ assert.equal(extended.leg.to,'C');assert.equal(extended.destination,'C행')
+ assert.ok(saved.schedule.anchorAt>=saved.schedule.continuation.until)
+})

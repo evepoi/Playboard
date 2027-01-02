@@ -1,6 +1,6 @@
 <script setup>
 import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 'vue'
-import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES,railTrackBlockRanges} from '../lib/rail-network.mjs'
+import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES,railTrackBlockRanges,sectionKey} from '../lib/rail-network.mjs'
 import {createRailPreview,reconcileRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
 import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPath,railTurnbackPath,railConsistMarkers,railConsistLabelPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
 import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall} from '../lib/rail-timetable.mjs'
@@ -46,7 +46,8 @@ const mapSize=computed(()=>({width:width.value+'px',height:height.value+'px'}))
 function point(name){const p=layout.value.positions.get(name);return {x:padX+(p?.x??0)*stepX,y:padY.value+(p?.y??0)*stepY.value}}
 function boardPoint(name){return verticalRailPoint(point(name))}
 function path(edge,offset){return railPointsPath(railTrackPoints(edge,offset,point,profiles.value).map(verticalRailPoint))}
-const stationDecorations=computed(()=>railStationDecorations(props.network,profiles.value,point))
+const operatingEnds=computed(()=>{const result=new Map(),add=(name,other)=>{if(!name||!other)return;const edges=result.get(name)??new Set();edges.add(sectionKey(name,other));result.set(name,edges)};if(props.timetables.length){for(const t of props.timetables.filter(t=>t.enabled)){if(t.turnMode==='station')add(t.path[t.turnIndex],t.path[t.turnIndex-1]);add(t.path[0],t.path[1]);if(t.retiring?.row?.turnMode==='station'){const r=t.retiring.row;add(r.path[r.turnIndex],r.path[r.turnIndex-1])}}}else for(const r of props.routes){add(r.stations[0],r.stations[1]);add(r.stations.at(-1),r.stations.at(-2))}return result})
+const stationDecorations=computed(()=>railStationDecorations(props.network,profiles.value,point,operatingEnds.value))
 function clippedTrack(points,start,end){
  const lengths=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y)),total=lengths.reduce((s,n)=>s+n,0);if(!total)return points
  const a=railPointOnPath(points,start),z=railPointOnPath(points,end),inside=[];let offset=0
