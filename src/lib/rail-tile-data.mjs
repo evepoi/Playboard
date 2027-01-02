@@ -9,5 +9,10 @@ export function normalizeRailTileDraft(raw){
   if(pieces.length)cells.set(cellKey(row.x,row.y),{x:row.x,y:row.y,pieces})
  }
  const origin=raw.stationOrigin,stationOrigin=Number.isInteger(origin?.x)&&Number.isInteger(origin?.y)&&Math.abs(origin.x)<=128&&Math.abs(origin.y)<=110&&(origin.x!==0||origin.y!==0)?{x:origin.x,y:origin.y}:null
- return {signature:raw.signature,...(stationOrigin?{stationOrigin}:{}),cells:[...cells.values()].sort((a,b)=>a.y-b.y||a.x-b.x),editedSides:[-1,1].filter(side=>raw.editedSides?.includes(side))}
+ const stationLength=Number.isInteger(raw.stationLength)&&raw.stationLength>=3&&raw.stationLength<=21&&raw.stationLength%2===1?raw.stationLength:null
+ const approaches=new Map()
+ if(Array.isArray(raw.approachOrigins))for(const t of raw.approachOrigins.slice(0,64)){if(typeof t?.sectionId==='string'&&t.sectionId.length<=600&&Number.isInteger(t.x)&&Math.abs(t.x)<=128&&Number.isInteger(t.y)&&Math.abs(t.y)<=150)approaches.set(t.sectionId,{sectionId:t.sectionId,x:t.x,y:t.y})}
+ const platforms=new Map()
+ if(Array.isArray(raw.platformTiles))for(const t of raw.platformTiles.slice(0,3000)){if(Number.isInteger(t?.trackId)&&t.trackId>=1&&t.trackId<=64&&['left','right'].includes(t.side)&&Number.isInteger(t.offset)&&Math.abs(t.offset)<=10&&['high','low'].includes(t.kind))platforms.set(t.trackId+':'+t.side+':'+t.offset,{trackId:t.trackId,side:t.side,offset:t.offset,kind:t.kind})}
+ return {signature:raw.signature,...(stationOrigin?{stationOrigin}:{}),...(stationLength?{stationLength}:{}),...(approaches.size?{approachOrigins:[...approaches.values()].sort((a,b)=>a.sectionId.localeCompare(b.sectionId))}:{}),...(Array.isArray(raw.platformTiles)?{platformTiles:[...platforms.values()].sort((a,b)=>a.trackId-b.trackId||a.side.localeCompare(b.side)||a.offset-b.offset)}:{}),cells:[...cells.values()].sort((a,b)=>a.y-b.y||a.x-b.x),editedSides:[-1,1].filter(side=>raw.editedSides?.includes(side))}
 }

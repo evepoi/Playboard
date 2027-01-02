@@ -47,7 +47,7 @@ defineExpose({hasUnsavedChanges:()=>dirtyForm.value})
   <div v-if="!fixedPosition" class="node-header"><strong>역·폐역·차고지·유치선·웨이포인트 설정</strong><span>{{nodes.length}}개 위치</span></div>
   <label v-if="!fixedPosition">위치<select :value="selected" aria-label="역·차고지·유치선·웨이포인트 선택" @change="changeSelected($event.target.value);$event.target.value=selected"><option v-for="n in nodes" :key="n.name" :value="n.name">{{n.name}}{{n.routes.length>1?' · 공용':''}}</option></select></label>
   <template v-if="node">
-   <RailStationTileBoard ref="tileBoard" v-if="fixedPosition&&layoutType" v-model="stationLayout" :node="node" :node-type="type" :network="network" :selected-track="focusedTrack" :busy="busy" @select-track="selectTrack" @select-turnback="selectTurnback" @select-station="showBasics=true" />
+   <RailStationTileBoard ref="tileBoard" v-if="fixedPosition&&layoutType" v-model="stationLayout" :node="node" :node-type="type" :network="network" :selected-track="focusedTrack" :busy="busy" :notice="notice" :error="error" @apply="save" @select-track="selectTrack" @select-turnback="selectTurnback" @select-station="showBasics=true" />
    <div v-if="fixedPosition" class="station-quick-actions"><button type="button" :aria-expanded="showBasics" @click="showBasics=!showBasics">{{showBasics?'기본 설정 접기':'역 기본 설정'}}</button><button v-if="layoutType" type="button" @click="selectTurnback('up')">{{approachSummary[0].sections.map(s=>s.name).join(' · ')||'상행'}} 회차선</button><button v-if="layoutType" type="button" @click="selectTurnback('down')">{{approachSummary[1].sections.map(s=>s.name).join(' · ')||'하행'}} 회차선</button></div>
    <div class="station-basic-fields" v-show="!fixedPosition||showBasics||!layoutType">
    <div class="node-fields">
