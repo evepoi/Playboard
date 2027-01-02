@@ -1,5 +1,5 @@
 <script setup>
-import {computed,ref,onMounted,nextTick} from 'vue'
+import {computed,ref,onMounted,onUnmounted,nextTick} from 'vue'
 import {TILE_PIECES,railStationTileFrame,createRailStationTiles,editRailStationTile,railTileConnections,applyRailStationTiles} from '../lib/rail-station-tiles.mjs'
 const props=defineProps({modelValue:{type:Object,required:true},network:{type:Object,required:true},node:{type:Object,required:true},nodeType:{type:String,default:'station'},selectedTrack:Number,busy:Boolean})
 const emit=defineEmits(['update:modelValue','select-track','select-turnback','select-station'])
@@ -8,15 +8,27 @@ const frame=computed(()=>railStationTileFrame(current.value,props.network,props.
 const draft=computed(()=>props.modelValue.tileLayout?.signature===frame.value.signature?props.modelValue.tileLayout:createRailStationTiles(current.value,props.network,props.modelValue).draft)
 const connected=computed(()=>railTileConnections(frame.value,draft.value))
 const mode=ref('NS'),history=ref([]),svg=ref(null),viewport=ref(null),hovered=ref(null),dragging=ref(false)
-let lastCell=null
+let lastCell=null,pan=null,resizeObserver=null
 const ports={N:[0,-.5],E:[.5,0],S:[0,.5],W:[-.5,0]}
-const names={NS:'세로 직선',EW:'가로 직선',NE:'위 오른쪽 곡선',NW:'위 왼쪽 곡선',SE:'아래 오른쪽 곡선',SW:'아래 왼쪽 곡선'}
-function railPath(piece){const a=ports[piece[0]],b=ports[piece[1]];return 'M '+a.join(' ')+' '+(['NS','EW'].includes(piece)?'L ':'Q 0 0 ')+b.join(' ')}
+const names={NS:'세로 직선',EW:'가로 직선',NE:'위 오른쪽 대각선',NW:'위 왼쪽 대각선',SE:'아래 오른쪽 대각선',SW:'아래 왼쪽 대각선'}
+function railPath(piece){const a=ports[piece[0]],b=ports[piece[1]];return 'M '+a.join(' ')+' L '+b.join(' ')}
 const box=computed(()=>({x:frame.value.minX-.5,y:-frame.value.depth-2.6,w:frame.value.maxX-frame.value.minX+1,h:frame.value.depth*2+5.2}))
 const viewBox=computed(()=>[box.value.x,box.value.y,box.value.w,box.value.h].join(' '))
 const pieces=computed(()=>draft.value.cells.flatMap(c=>c.pieces.map(piece=>({key:c.x+':'+c.y+':'+piece,x:c.x,y:c.y,piece}))))
 const neighborLabels=computed(()=>frame.value.edges.map(edge=>{const rows=frame.value.external.filter(t=>t.sectionId===edge.id);return rows.length?{id:edge.id,name:rows[0].name,x:rows.reduce((n,t)=>n+t.x,0)/rows.length,y:rows[0].y,side:rows[0].side}:null}).filter(Boolean))
-const size=28
+const viewportWidth=ref(0),zoom=ref(1),baseSize=computed(()=>Math.max(34,(viewportWidth.value||480)/box.value.w)),size=computed(()=>baseSize.value*zoom.value)
+const zoomLabel=computed(()=>Math.round(zoom.value*100)+'%')
+function measure(){if(viewport.value)viewportWidth.value=Math.max(0,viewport.value.clientWidth-2)}
+async function zoomAt(value,event){
+ const v=viewport.value,el=svg.value;if(!v||!el)return
+ const area=v.getBoundingClientRect(),old=el.getBoundingClientRect(),cx=event?.clientX??area.left+area.width/2,cy=event?.clientY??area.top+area.height/2
+ const fx=(cx-old.left)/Math.max(1,old.width),fy=(cy-old.top)/Math.max(1,old.height)
+ zoom.value=Math.max(.25,Math.min(2.5,value))
+ await nextTick()
+ const rect=el.getBoundingClientRect();v.scrollLeft+=rect.left+fx*rect.width-cx;v.scrollTop+=rect.top+fy*rect.height-cy
+}
+function wheel(event){if(!event.deltaY)return;zoomAt(zoom.value*Math.exp(-event.deltaY*.0017),event)}
+
 function localPoint(event){const el=svg.value,m=el?.getScreenCTM();if(!m)return null;const p=el.createSVGPoint();p.x=event.clientX;p.y=event.clientY;const q=p.matrixTransform(m.inverse());return {x:Math.round(q.x),y:Math.round(q.y)}}
 function editable(p){return p&&p.x>=frame.value.minX&&p.x<=frame.value.maxX&&Math.abs(p.y)>=2&&Math.abs(p.y)<frame.value.depth}
 function updateDraft(next){emit('update:modelValue',{...props.modelValue,tileLayout:next})}
@@ -28,29 +40,33 @@ function paint(p){
  else next=editRailStationTile(frame.value,next,p.x,p.y,mode.value)
  lastCell=p;if(next!==draft.value)updateDraft(next)
 }
-function down(event){if(event.button!==0||props.busy||mode.value==='select')return;const p=localPoint(event);if(!editable(p))return
+function stopNodePointer(event){if(event.button===0)event.stopPropagation()}
+function down(event){
+ if(event.button===2&&viewport.value){event.preventDefault();pan={pointerId:event.pointerId,x:event.clientX,y:event.clientY,left:viewport.value.scrollLeft,top:viewport.value.scrollTop};svg.value?.setPointerCapture?.(event.pointerId);return}
+ if(event.button!==0||props.busy||mode.value==='select')return;const p=localPoint(event);if(!editable(p))return
  event.preventDefault();history.value=[...history.value.slice(-39),draft.value];dragging.value=true;lastCell=null;svg.value?.setPointerCapture?.(event.pointerId);paint(p)
 }
-function move(event){const p=localPoint(event),next=editable(p)?p:null;if(hovered.value?.x!==next?.x||hovered.value?.y!==next?.y)hovered.value=next;if(dragging.value)paint(p)}
-function up(event){dragging.value=false;lastCell=null;if(svg.value?.hasPointerCapture?.(event.pointerId))svg.value.releasePointerCapture(event.pointerId)}
+function move(event){if(pan){if(viewport.value){viewport.value.scrollLeft=pan.left+pan.x-event.clientX;viewport.value.scrollTop=pan.top+pan.y-event.clientY}return}const p=localPoint(event),next=editable(p)?p:null;if(hovered.value?.x!==next?.x||hovered.value?.y!==next?.y)hovered.value=next;if(dragging.value)paint(p)}
+function up(event){if(pan?.pointerId===event.pointerId)pan=null;dragging.value=false;lastCell=null;if(svg.value?.hasPointerCapture?.(event.pointerId))svg.value.releasePointerCapture(event.pointerId)}
 function undo(){if(props.busy||!history.value.length)return;const prior=history.value.at(-1);history.value=history.value.slice(0,-1);if(prior.signature===frame.value.signature)updateDraft(prior)}
 function reset(){if(props.busy)return;history.value=[...history.value.slice(-39),draft.value];updateDraft(createRailStationTiles(current.value,props.network,props.modelValue).draft)}
 function keydown(event){if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){event.preventDefault();undo()}if(event.key==='Escape')mode.value='select';if(event.key==='Delete')mode.value='erase'}
 function prepareLayout(){if(!props.modelValue.tileLayout||props.modelValue.tileLayout.signature!==frame.value.signature||!draft.value.editedSides.length)return props.modelValue;return applyRailStationTiles(current.value,props.network,props.modelValue,draft.value)}
 defineExpose({prepareLayout})
-onMounted(async()=>{await nextTick();if(viewport.value)viewport.value.scrollTop=Math.max(0,(viewport.value.scrollHeight-viewport.value.clientHeight)/2)})
+onMounted(async()=>{await nextTick();measure();if(typeof ResizeObserver!=='undefined'&&viewport.value){resizeObserver=new ResizeObserver(measure);resizeObserver.observe(viewport.value)}await nextTick();if(viewport.value){viewport.value.scrollTop=Math.max(0,(viewport.value.scrollHeight-viewport.value.clientHeight)/2);viewport.value.scrollLeft=Math.max(0,(viewport.value.scrollWidth-viewport.value.clientWidth)/2)}})
+onUnmounted(()=>resizeObserver?.disconnect())
 const platformColor=kind=>kind==='high'?'#e6b85e':kind==='low'?'#69b7e7':kind==='mixed'?'#a6c990':kind==='none'||kind==='unspecified'?null:'#8295a9'
 </script>
 <template>
  <section class="tile-board" aria-label="역 주변 격자 배선 편집" @keydown="keydown">
-  <div class="tile-heading"><strong>{{node.name}} · 격자 배선</strong><span>{{modelValue.trackCount}}선 / 본선 연결 {{connected.filter(c=>c.to.kind==='external').length}}개</span></div>
+  <div class="tile-heading"><strong>{{node.name}} · 격자 배선</strong><span>{{modelValue.trackCount}}선 / 본선 연결 {{connected.filter(c=>c.to.kind==='external').length}}개</span><button type="button" class="tile-fit" title="화면 너비에 맞춤" @click="zoomAt(1)">{{zoomLabel}} · 화면 맞춤</button></div>
   <div class="tile-toolbar" aria-label="선로 부품 선택">
    <button v-for="piece in TILE_PIECES" :key="piece" type="button" :aria-label="names[piece]" :title="names[piece]" :aria-pressed="mode===piece" :disabled="busy" @click="mode=piece"><svg viewBox="-.55 -.55 1.1 1.1" aria-hidden="true"><path :d="railPath(piece)" class="sample-outer"/><path :d="railPath(piece)" class="sample-inner"/></svg></button>
    <button type="button" :aria-pressed="mode==='erase'" :disabled="busy" @click="mode='erase'">지우개</button><button type="button" :aria-pressed="mode==='select'" @click="mode='select'">선택</button><button type="button" :disabled="!history.length||busy" @click="undo">되돌리기</button>
    <button type="button" :disabled="busy" @click="reset">자동 배선</button>
   </div>
-  <div ref="viewport" class="tile-scroll">
-   <svg ref="svg" class="tile-map" :viewBox="viewBox" :width="box.w*size" :height="box.h*size" tabindex="0" :aria-label="node.name+'의 선로 배치 격자'" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @pointerleave="hovered=null" text-rendering="geometricPrecision">
+  <div ref="viewport" class="tile-scroll" @wheel.prevent="wheel" @contextmenu.prevent>
+   <svg ref="svg" class="tile-map" :viewBox="viewBox"  :width="box.w*size" :height="box.h*size" :style="{width:box.w*size+'px',height:box.h*size+'px'}" tabindex="0" :aria-label="node.name+'의 선로 배치 격자'" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @pointerleave="hovered=null" text-rendering="geometricPrecision">
     <defs><pattern id="rail-tile-cell-grid" width="1" height="1" x="-.5" y="-.5" patternUnits="userSpaceOnUse"><path d="M 1 0 H 0 V 1" class="grid-line"/></pattern></defs>
     <rect :x="box.x" :y="box.y" :width="box.w" :height="box.h" fill="url(#rail-tile-cell-grid)"/>
     <rect :x="box.x" y="-1.5" :width="box.w" height="3" class="station-zone"/>
@@ -59,7 +75,7 @@ const platformColor=kind=>kind==='high'?'#e6b85e':kind==='low'?'#69b7e7':kind===
      <path :d="railPath(c.piece)" class="tile-rail-inner"/>
     </g>
     <g v-if="hovered&&mode!=='select'" :transform="'translate('+hovered.x+' '+hovered.y+')'" pointer-events="none"><rect x="-.5" y="-.5" width="1" height="1" :class="mode==='erase'?'erase-preview':'tile-preview'"/><template v-if="mode!=='erase'"><path :d="railPath(mode)" class="preview-rail"/></template></g>
-    <g v-for="t in frame.station" :key="t.id" :transform="'translate('+t.x+' 0)'" class="tile-station-track" role="button" tabindex="0" :aria-label="t.id+'번 선로 설정'" @pointerdown.stop @click="emit('select-track',t.id)" @keydown.enter.prevent="emit('select-track',t.id)">
+    <g v-for="t in frame.station" :key="t.id" :transform="'translate('+t.x+' 0)'" class="tile-station-track" role="button" tabindex="0" :aria-label="t.id+'번 선로 설정'" @pointerdown="stopNodePointer" @click="emit('select-track',t.id)" @keydown.enter.prevent="emit('select-track',t.id)">
      <rect x="-.47" y="-1.49" width=".94" height="2.98" :class="selectedTrack===t.id?'track-selected':'track-zone'"/>
      <path d="M 0 -1.5 V 1.5" :class="['tile-rail-outer',t.track.role==='siding'?'tile-siding':'']"/><path d="M 0 -1.5 V 1.5" class="tile-rail-inner"/>
      <rect v-if="platformColor(t.track.left)" x="-.47" y="-1" width=".18" height="2" :fill="platformColor(t.track.left)"/>
@@ -67,15 +83,15 @@ const platformColor=kind=>kind==='high'?'#e6b85e':kind==='low'?'#69b7e7':kind===
      <circle cy="-1.45" r=".13" class="tile-node"/><circle cy="1.45" r=".13" class="tile-node"/>
      <rect x="-.29" y="-.24" width=".58" height=".48" rx=".08" class="tile-number-bg"/><text y=".13" text-anchor="middle" class="tile-label">{{t.id}}</text>
     </g>
-    <g :transform="'translate('+frame.minX+' 0)'" class="tile-station-building" role="button" tabindex="0" aria-label="역 기본 설정" @pointerdown.stop @click="emit('select-station')" @keydown.enter.prevent="emit('select-station')"><rect x="-.45" y="-.65" width=".9" height="1.3" rx=".08"/><path d="M -.34 -.12 L 0 -.43 L .34 -.12 M -.23 -.12 V .3 H .23 V -.12" fill="none"/><text y=".95" text-anchor="middle" class="tile-label">{{node.name}}</text></g>
+    <g :transform="'translate('+frame.minX+' 0)'" class="tile-station-building" role="button" tabindex="0" aria-label="역 기본 설정" @pointerdown="stopNodePointer" @click="emit('select-station')" @keydown.enter.prevent="emit('select-station')"><rect x="-.45" y="-.65" width=".9" height="1.3" rx=".08"/><path d="M -.34 -.12 L 0 -.43 L .34 -.12 M -.23 -.12 V .3 H .23 V -.12" fill="none"/><text y=".95" text-anchor="middle" class="tile-label">{{node.name}}</text></g>
     <g v-for="a in frame.external" :key="a.sectionId+':'+a.trackId" :transform="'translate('+a.x+' '+a.y+')'" aria-hidden="true"><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.5)" class="tile-rail-outer"/><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.5)" class="tile-rail-inner"/><circle :cy="-a.side*.46" r=".13" class="tile-node"/><text :y="a.side*.91" text-anchor="middle" class="tile-label">{{a.trackId}}</text></g>
     <text v-for="a in neighborLabels" :key="a.id" :x="a.x" :y="a.y+a.side*1.65" text-anchor="middle" class="tile-neighbor">{{a.name}} 방면</text>
-    <g v-for="a in frame.turnbacks" :key="a.direction+':'+a.index" :transform="'translate('+a.x+' '+a.y+')'" class="turnback-anchor" role="button" tabindex="0" :aria-label="a.direction+' 회차선 설정'" @pointerdown.stop @click="emit('select-turnback',a.direction)" @keydown.enter.prevent="emit('select-turnback',a.direction)"><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.34)" class="tile-rail-outer tile-siding"/><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.34)" class="tile-rail-inner"/><path :d="'M -.22 '+(a.side*.34)+' H .22'" class="stop-buffer"/><text :y="a.side*.9" text-anchor="middle" class="tile-label">회{{a.index+1}}</text></g>
+    <g v-for="a in frame.turnbacks" :key="a.direction+':'+a.index" :transform="'translate('+a.x+' '+a.y+')'" class="turnback-anchor" role="button" tabindex="0" :aria-label="a.direction+' 회차선 설정'" @pointerdown="stopNodePointer" @click="emit('select-turnback',a.direction)" @keydown.enter.prevent="emit('select-turnback',a.direction)"><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.34)" class="tile-rail-outer tile-siding"/><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.34)" class="tile-rail-inner"/><path :d="'M -.22 '+(a.side*.34)+' H .22'" class="stop-buffer"/><text :y="a.side*.9" text-anchor="middle" class="tile-label">회{{a.index+1}}</text></g>
    </svg>
   </div>
-  <small class="tile-guide">선로 부품을 선택하고 칸을 누르거나 드래그하세요. 같은 칸에 다른 부품을 놓으면 분기됩니다. 편집한 배선은 위치 저장 시 연결을 검사합니다.</small>
+  <small class="tile-guide">휠 확대·축소 / 우클릭 이동 · 직선 또는 대각선 부품을 선택하고 칸을 누르거나 드래그하세요.</small>
  </section>
 </template>
 <style scoped>
-.tile-board{display:grid;gap:8px;min-width:0}.tile-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px}.tile-heading span,.tile-guide{font:12px/1.5 system-ui;color:#aab8ca}.tile-toolbar{display:flex;flex-wrap:wrap;gap:5px}.tile-toolbar button{appearance:none;min-width:0;width:auto;min-height:35px;padding:5px 8px;border:1px solid #45546a;background:#202d3d;color:#e8edf5;border-radius:5px;font:600 12px system-ui;cursor:pointer}.tile-toolbar button[aria-pressed=true]{border-color:#e4c480;background:#5d4a31;color:#fff2d1}.tile-toolbar button:disabled{opacity:.5}.tile-toolbar svg{width:23px;height:23px;display:block}.sample-outer{fill:none;stroke:#d2dce6;stroke-width:.15}.sample-inner{fill:none;stroke:#202d3d;stroke-width:.065}.tile-scroll{max-height:70dvh;overflow:auto;border:1px solid #45546a;background:#101722;scrollbar-width:thin;border-radius:7px}.tile-map{display:block;margin:auto;max-width:none;touch-action:none;user-select:none;outline:none;background:#101722}.grid-line{fill:none;stroke:#334353;stroke-width:.035}.tile-rail-outer,.tile-rail-inner,.preview-rail,.stop-buffer{fill:none;stroke-linejoin:round;stroke-linecap:butt}.tile-rail-outer{stroke:#bdcbd6;stroke-width:.16}.tile-rail-inner{stroke:#101722;stroke-width:.07}.tile-siding{stroke:#c4aae8}.stop-buffer{stroke:#e6b6ba;stroke-width:.10}.station-zone{fill:#1b2a38;stroke:#40566a;stroke-width:.035}.track-zone{fill:transparent}.track-selected{fill:#685634;stroke:#e2c27b;stroke-width:.045}.tile-number-bg{fill:#172131;stroke:#64778b;stroke-width:.025}.tile-label{font:700 .39px system-ui,sans-serif;fill:#f4e6ca;stroke:none}.tile-neighbor{font:700 .48px system-ui,sans-serif;fill:#ecf0f5;stroke:none}.tile-node{fill:#172131;stroke:#9fcce2;stroke-width:.055}.tile-preview{fill:#e1bf73;fill-opacity:.18;stroke:#e1bf73;stroke-width:.04}.erase-preview{fill:#e58d86;fill-opacity:.2;stroke:#e58d86;stroke-width:.05}.preview-rail{stroke:#ffe4a5;stroke-width:.10;stroke-dasharray:.14 .08}.tile-station-track,.tile-station-building,.turnback-anchor{cursor:pointer}.tile-station-building rect{fill:#26384b;stroke:#deb976;stroke-width:.045}.tile-station-building path{stroke:#eac98c;stroke-width:.07}
+.tile-board{display:grid;gap:8px;min-width:0}.tile-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px}.tile-heading span,.tile-guide{font:12px/1.5 system-ui;color:#aab8ca}.tile-toolbar{display:flex;flex-wrap:wrap;gap:5px}.tile-toolbar button{appearance:none;min-width:0;width:auto;min-height:35px;padding:5px 8px;border:1px solid #45546a;background:#202d3d;color:#e8edf5;border-radius:5px;font:600 12px system-ui;cursor:pointer}.tile-toolbar button[aria-pressed=true]{border-color:#e4c480;background:#5d4a31;color:#fff2d1}.tile-toolbar button:disabled{opacity:.5}.tile-toolbar svg{width:23px;height:23px;display:block}.sample-outer{fill:none;stroke:#d2dce6;stroke-width:.15}.sample-inner{fill:none;stroke:#202d3d;stroke-width:.065}.tile-fit{appearance:none;width:auto;min-width:0;min-height:30px;padding:4px 8px;border:1px solid #45546a;background:#202d3d;color:#e8edf5;border-radius:5px;font:600 12px system-ui}.tile-scroll{height:70dvh;width:100%;box-sizing:border-box;overflow:auto;border:1px solid #45546a;background-color:#101722;background-image:linear-gradient(90deg,#28374755 1px,transparent 1px),linear-gradient(#28374755 1px,transparent 1px);background-size:34px 34px;scrollbar-width:thin;border-radius:7px}.tile-map{display:block;margin:auto;max-width:none;touch-action:none;user-select:none;outline:none;background:#101722}.grid-line{fill:none;stroke:#334353;stroke-width:.035}.tile-rail-outer,.tile-rail-inner,.preview-rail,.stop-buffer{fill:none;stroke-linejoin:round;stroke-linecap:butt}.tile-rail-outer{stroke:#bdcbd6;stroke-width:.16}.tile-rail-inner{stroke:#101722;stroke-width:.07}.tile-siding{stroke:#c4aae8}.stop-buffer{stroke:#e6b6ba;stroke-width:.10}.station-zone{fill:#1b2a38;stroke:#40566a;stroke-width:.035}.track-zone{fill:transparent}.track-selected{fill:#685634;stroke:#e2c27b;stroke-width:.045}.tile-number-bg{fill:#172131;stroke:#64778b;stroke-width:.025}.tile-label{font:700 .39px system-ui,sans-serif;fill:#f4e6ca;stroke:none}.tile-neighbor{font:700 .48px system-ui,sans-serif;fill:#ecf0f5;stroke:none}.tile-node{fill:#172131;stroke:#9fcce2;stroke-width:.055}.tile-preview{fill:#e1bf73;fill-opacity:.18;stroke:#e1bf73;stroke-width:.04}.erase-preview{fill:#e58d86;fill-opacity:.2;stroke:#e58d86;stroke-width:.05}.preview-rail{stroke:#ffe4a5;stroke-width:.10;stroke-dasharray:.14 .08}.tile-station-track,.tile-station-building,.turnback-anchor{cursor:pointer}.tile-station-building rect{fill:#26384b;stroke:#deb976;stroke-width:.045}.tile-station-building path{stroke:#eac98c;stroke-width:.07}
 </style>

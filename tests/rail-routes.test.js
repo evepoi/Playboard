@@ -59,7 +59,7 @@ test('station clicks open a side-by-side station settings panel without replacin
  assert.match(board,/@click="selectStation\(n.name\)"/)
  assert.match(world,/if\(!props\.railPublisher\|\|stationEditName\.value===name/)
  assert.match(world,/<aside v-if="stationPanelVisible" class="station-settings-panel"/)
- assert.match(world,/grid-template-columns:minmax\(0,42fr\) minmax\(0,58fr\)/)
+ assert.match(world,/grid-template-columns:minmax\(0,35fr\) minmax\(0,65fr\)/)
  assert.doesNotMatch(world,/<dialog ref="stationDialog"/)
  assert.match(world,/stationEditor\.value\?\.hasUnsavedChanges\(\)/)
  assert.match(world,/<RailNodeEditor ref="stationEditor" :key="stationEditName" :initial-name="stationEditName" fixed-position/)
@@ -136,4 +136,14 @@ test('station tile editor is used by the station side panel with an explicit sav
  assert.match(board,/@pointerdown="down"/)
  assert.match(board,/지우개/)
  assert.match(board,/되돌리기/)
+})
+
+test('station tile board fills the editing viewport, zooms with the wheel and renders diagonal rails as straight segments',async()=>{
+ const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
+ assert.match(tile,/viewportWidth.value\|\|480/)
+ assert.match(tile,/@wheel.prevent="wheel"/)
+ assert.match(tile,/@contextmenu.prevent/)
+ assert.match(tile,/event.button===2/)
+ assert.match(tile,/return 'M '\+a.join\(' '\)\+' L '\+b.join\(' '\)/)
+ assert.doesNotMatch(tile,/Q 0 0/)
 })
