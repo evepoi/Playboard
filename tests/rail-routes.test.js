@@ -208,3 +208,9 @@ test('station grid exposes platform tools, approach position edit and confirmati
  assert.match(tile,/@click="chooseApproach\(a.id\)"/);assert.match(tile,/확인 · 적용/)
  assert.match(node,/@apply="save"/)
 })
+
+test('platform tool events reach grid instead of being intercepted by station lane labels',async()=>{
+ const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
+ assert.match(tile,/nodeSelectMode=\(\)=>!\['station','approach','erase','platform-high','platform-low'\]/)
+ assert.match(tile,/if\(event.button===0&&nodeSelectMode\(\)\)event.stopPropagation\(\)/)
+})
