@@ -22,7 +22,7 @@ function groupName(i){const group=trackGroup(draft.value.trackCount,i);return gr
   <label>역 사이 구간<select v-model="selected" aria-label="선로 구간"><option v-for="s in network.sections" :key="s.id" :value="s.id">{{s.a}} ↔ {{s.b}}{{s.routes.length>1?' · 공용':''}}</option></select></label>
   <template v-if="section">
    <p class="route-names">이용 구간: {{section.routes.join(' · ')}}</p>
-   <label>선로 수<select :value="draft.trackCount" aria-label="선로 구성" @change="setCount($event.target.value)"><option v-for="count in 12" :key="count" :value="count">{{count}}개 · {{TRACK_LABELS[count]}}</option></select></label>
+   <label>선로 수<select :value="draft.trackCount" aria-label="선로 구성" @change="setCount($event.target.value)"><option v-for="count in 4" :key="count" :value="count">{{count}}개 · {{TRACK_LABELS[count]}}</option></select></label>
    <div v-for="(track,i) in draft.tracks" :key="track.id" class="track-group">
     <strong>{{track.id}}번 선로 · {{groupName(i)}}</strong>
     <div class="track-fields">

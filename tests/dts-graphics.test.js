@@ -16,7 +16,7 @@ test('DTS editor source remains archived but neither its UI nor graphic viewer i
  const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8')
  const editor=await readFile(new URL('../src/components/DtsGraphicsEditor.vue',import.meta.url),'utf8')
  assert.doesNotMatch(world,/DtsGraphicsEditor|RailFormationBoard/)
- assert.match(world,/label:'노선 에디터'/)
+ assert.match(world,/id:'rail-editor',label:'노선'/)
  assert.ok(editor.includes('raw.githubusercontent.com/'))
  assert.ok(editor.includes('catalog.revision'))
  assert.ok(editor.includes('image-rendering:pixelated'))

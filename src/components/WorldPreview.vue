@@ -41,7 +41,9 @@ const currentDialogue=computed(()=>resolveLunaDialogue(lunaDialogues,lunaNpcs,vi
 const minyoungPhotos=computed(()=>lunaPhotos.filter(photo=>photo.npcId==='park-min-young'&&photo.fictional===true&&Number.isFinite(Date.parse(photo.capturedAt))&&Date.parse(photo.capturedAt)<=now.value).sort((a,b)=>Date.parse(b.capturedAt)-Date.parse(a.capturedAt)))
 const menus=[
  {id:'rail',label:'철도',icon:'M6 19l-2 2m14-2 2 2M7 3h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-3 9h16M8 15h.01M16 15h.01'},
- {id:'rail-editor',label:'노선 에디터',title:'철도 노선 에디터',desktopOnly:true,icon:'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4'},
+ {id:'rail-editor',label:'노선',title:'철도 노선 설정',desktopOnly:true,icon:'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4'},
+ {id:'rail-trains',label:'열차',title:'철도 열차 설정',desktopOnly:true,icon:'M6 3h12v14H6ZM6 12h12M8 15h.01M16 15h.01M9 17l-3 4m9-4 3 4'},
+ {id:'rail-timetable',label:'시간표',title:'철도 시간표',desktopOnly:true,icon:'M4 4h16v16H4ZM4 9h16M10 9v11M14 4v5'},
  {id:'air',label:'항공',icon:'M12 2v20M12 7 3 13v3l9-3 9 3v-3l-9-6ZM12 18l-4 3m4-3 4 3'},
  {id:'ship',label:'선박',icon:'M4 13V8h16v5M8 8V4h8v4M3 17l-1-3 10-4 10 4-1 3M2 19c2 0 2 2 5 2s3-2 5-2 2 2 5 2 3-2 5-2'},
  {id:'luna',label:'루나 프로젝트',icon:'M6 5h3m6 0h3a2 2 0 0 1 2 2v13H4V7a2 2 0 0 1 2-2Zm3-2h6v4H9ZM8 11h8m-8 4h8'}
@@ -85,11 +87,11 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
   <main data-pb-scroll>
    <section class="project-home" aria-label="프로젝트 보드">
     <nav class="content-menu" aria-label="콘텐츠 메뉴" @keydown.esc="mobileRailOpen=false">
-     <button v-for="menu in visibleMenus" :key="menu.id" type="button" :class="{'sub-menu':menu.desktopOnly}" :aria-label="menu.title||menu.label" :aria-pressed="currentMenu===menu.id||(!desktopMode&&menu.id==='rail'&&currentMenu==='rail-editor')" :aria-expanded="!desktopMode&&menu.id==='rail'?mobileRailOpen:undefined" @click="selectMenu(menu.id)">
+     <button v-for="menu in visibleMenus" :key="menu.id" type="button" :class="{'sub-menu':menu.desktopOnly}" :aria-label="menu.title||menu.label" :aria-pressed="currentMenu===menu.id||(!desktopMode&&menu.id==='rail'&&currentMenu.startsWith('rail-'))" :aria-expanded="!desktopMode&&menu.id==='rail'?mobileRailOpen:undefined" @click="selectMenu(menu.id)">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="menu.icon"/></svg>
       <span>{{menu.label}}<span v-if="!desktopMode&&menu.id==='rail'" class="rail-drop-indicator" aria-hidden="true">{{mobileRailOpen?'▾':'▴'}}</span></span>
      </button>
-     <div v-if="!desktopMode&&mobileRailOpen" class="rail-dropup" aria-label="철도 하위 메뉴"><button type="button" :aria-pressed="currentMenu==='rail-editor'" @click="selectMenu('rail-editor')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4"/></svg>노선 에디터</button></div>
+     <div v-if="!desktopMode&&mobileRailOpen" class="rail-dropup" aria-label="철도 하위 메뉴"><button v-for="menu in menus.filter(m=>m.desktopOnly)" :key="menu.id" type="button" :aria-pressed="currentMenu===menu.id" @click="selectMenu(menu.id)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="menu.icon"/></svg>{{menu.label}}</button></div>
     </nav>
     <div class="content-view" data-pb-scroll @click="mobileRailOpen=false">
     <div class="project-heading"><h1>{{activeLabel}}</h1></div>

@@ -29,7 +29,7 @@ function remove(route){if(props.busy||!confirm(route.name+' 노선을 삭제할�
   <form class="route-form" @submit.prevent="submit">
    <div class="section-head"><strong>{{editId?'공용구간 수정':'새 공용구간'}}</strong><button v-if="editId" type="button" @click="startNew">새 구간</button></div>
    <label>공용구간명<input v-model="name" aria-label="노선명" placeholder="예: 경부선 서울~수원" required /></label>
-   <label>역·갈림길 순서<textarea v-model="stationsText" aria-label="역명 순서" placeholder="서울역&#10;용산역&#10;영등포역" rows="9" required /></label>
+   <label>역·웨이포인트 순서<textarea v-model="stationsText" aria-label="역명 순서" placeholder="서울역&#10;용산역&#10;영등포역" rows="9" required /></label>
    <div class="form-foot"><span>한 줄에 한 위치 · {{stations.length}}개</span><button class="route-save" type="submit" :disabled="busy||!name.trim()||stations.length<2">{{editId?'수정 저장':'구간 저장'}}</button></div>
    <p v-if="error" class="error" role="alert">{{error}}</p><p v-if="notice" class="notice" role="status">{{notice}}</p>
   </form>

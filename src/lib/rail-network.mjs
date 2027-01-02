@@ -1,12 +1,12 @@
 export const TRAIN_TYPES=['전철','일반열차','고속열차','초고속열차','화물열차']
-export const TRACK_LABELS={1:'단선',2:'복선',3:'3선',4:'복복선',5:'5선',6:'6선',7:'7선',8:'8선',9:'9선',10:'10선',11:'11선',12:'12선'}
+export const TRACK_LABELS={1:'단선',2:'복선',3:'3선',4:'복복선'}
 export const TRACK_DIRECTIONS=['forward','reverse','both']
-export const NODE_TYPES={station:'운영역',closed:'폐역',junction:'갈림길'}
+export const NODE_TYPES={station:'운영역',closed:'폐역',junction:'웨이포인트'}
 export const PLATFORM_TYPES={unspecified:'미설정',high:'고상홈',low:'저상홈',mixed:'고상·저상홈'}
 export function sectionKey(a,b){return JSON.stringify([a,b].sort())}
 export function trackGroup(count,index){return count===4?(index===0||index===3?'outer':'inner'):'main'}
 export function defaultTrackConfig(count=2){
- const trackCount=Number.isInteger(Number(count))&&Number(count)>=1&&Number(count)<=12?Number(count):2
+ const trackCount=Number.isInteger(Number(count))&&Number(count)>=1?Math.min(4,Number(count)):2
  const tracks=Array.from({length:trackCount},(_,i)=>{
   const group=trackGroup(trackCount,i)
   return {id:i+1,direction:trackCount===1||trackCount%2===1&&i===trackCount-1?'both':i%2===0?'forward':'reverse',speed:null,types:group==='outer'?['전철']:group==='inner'?TRAIN_TYPES.filter(t=>t!=='전철'):[...TRAIN_TYPES]}
@@ -33,7 +33,8 @@ export function resizeTrackConfig(previous,count){
 }
 export function normalizeNodeConfig(input){
  const type=Object.hasOwn(NODE_TYPES,input?.type)?input.type:'station'
- return {type,platform:type==='junction'?'unspecified':Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified'}
+ const count=input?.platformCount===null||input?.platformCount===undefined||input?.platformCount===''?null:Number(input.platformCount)
+ return {type,platform:type==='junction'?'unspecified':Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:type!=='junction'&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null}
 }
 export function buildRailNetwork(routes,settings={},nodeSettings={}){
  const stations=new Map(),sections=new Map()
@@ -67,7 +68,7 @@ export function updateTrackConfig(save,id,config){
  return {...save,railSegmentSettings:{...(existing&&typeof existing==='object'&&!Array.isArray(existing)?existing:{}),[id]:{...normalizeTrackConfig(config),...endpoints}}}
 }
 export function updateNodeConfig(save,name,config){
- if(typeof name!=='string'||!name.trim())throw Error('역이나 갈림길을 선택해 주세요.')
+ if(typeof name!=='string'||!name.trim())throw Error('역이나 웨이포인트를 선택해 주세요.')
  const old=save?.railNodeSettings
  return {...save,railNodeSettings:{...(old&&typeof old==='object'&&!Array.isArray(old)?old:{}),[name]:normalizeNodeConfig(config)}}
 }

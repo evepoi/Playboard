@@ -26,7 +26,7 @@ const offsets=n=>Array.from({length:n},(_,i)=>(i-(n-1)/2)*4)
   <template v-else>
    <div class="network-head"><strong>철도망</strong><span>{{routes.length}}개 공용구간 · {{network.stations.filter(n=>n.type!=='junction').length}}개 역 · {{network.sections.length}}개 선로 구간</span></div>
    <div class="route-index" aria-label="공용구간 목록"><span v-for="r in routes" :key="r.id">{{r.name}}</span></div>
-   <div class="network-legend"><span>○ 운영역</span><span>⊗ 폐역</span><span>◇ 갈림길</span><span>금색: 공용구간</span></div>
+   <div class="network-legend"><span>○ 운영역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>금색: 공용구간</span></div>
    <div class="network-scroll" aria-label="공용 철도망">
     <div class="network-plane" :style="{width:width+'px',height:height+'px'}">
      <svg class="track-map" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="{width:width+'px',height:height+'px'}" aria-label="철도 선로">
@@ -39,7 +39,7 @@ const offsets=n=>Array.from({length:n},(_,i)=>(i-(n-1)/2)*4)
      <button v-for="n in network.stations" :key="n.name" type="button" class="station" :class="{transfer:n.routes.length>1,chosen:selected===n.name,closed:n.type==='closed',junction:n.type==='junction'}" :style="{left:point(n.name).x+'px',top:point(n.name).y+'px'}" :aria-pressed="selected===n.name" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}</span></button>
     </div>
    </div>
-   <div v-if="station" class="station-info"><strong>{{station.name}}</strong><span>{{NODE_TYPES[station.type]}}<template v-if="station.type!=='junction'"> · {{PLATFORM_TYPES[station.platform]}}</template></span><span>이용 공용구간: {{station.routes.join(' · ')}}</span></div>
+   <div v-if="station" class="station-info"><strong>{{station.name}}</strong><span>{{NODE_TYPES[station.type]}}<template v-if="station.type!=='junction'"> · {{PLATFORM_TYPES[station.platform]}} · 승강장 {{station.platformCount===null?'수 미설정':station.platformCount+'개'}}</template></span><span>이용 공용구간: {{station.routes.join(' · ')}}</span></div>
    <div v-if="section" class="station-info section-detail"><strong>{{section.a}} ↔ {{section.b}}</strong><span>{{TRACK_LABELS[section.trackCount]}} · {{section.routes.join(' · ')}}</span><div class="track-detail" v-for="track in section.tracks" :key="track.id"><strong>{{track.id}}번 선로</strong><span>{{directionLabel(track,section)}}</span><span>{{track.speed===null?'속도 미설정':track.speed+' km/h'}}</span><span>{{track.types.join(' · ')||'이용 열차 없음'}}</span></div></div>
   </template>
  </section>
