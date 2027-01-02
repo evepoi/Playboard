@@ -6,7 +6,7 @@ import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,RAIL_T
 import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall,railRetiringTerminalNeeded} from '../lib/rail-timetable.mjs'
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
-const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true},trainModels:{type:Array,default:()=>[]},previewSettings:{type:Object,default:()=>({enabled:true,density:'normal'})},timetables:{type:Array,default:()=>[]},standardClock:{type:Function,default:()=>Date.now()},gridMode:Boolean})
+const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true},trainModels:{type:Array,default:()=>[]},previewSettings:{type:Object,default:()=>({enabled:true,density:'normal'})},timetables:{type:Array,default:()=>[]},standardClock:{type:Function,default:()=>Date.now()},gridMode:Boolean,canEditStations:Boolean})
 const emit=defineEmits(['select-station'])
 const layout=computed(()=>layoutRailNetwork(props.routes,props.network))
 const worldColors=['#54c99a','#63a8eb','#ed9f57','#c18be8','#e1c75b','#ea8296','#67d1d8','#a6cf73','#a9a3f4','#eaacbd','#93bfd7','#d9a873']
@@ -37,7 +37,8 @@ const currentLayout=computed(()=>station.value?.stationLayout??null)
 const approaches=computed(()=>station.value?stationApproaches(props.network,station.value.name):[])
 function approachLabel(id){return approaches.value.find(a=>a.id===id)?.name??'접근 구간 미설정'}
 function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return '좌측 '+TRACK_PLATFORM_TYPES[s.left]+' · 우측 '+TRACK_PLATFORM_TYPES[s.right]}
-function selectStation(name){if(props.network.stations.some(n=>n.name===name&&n.type==='station')){selected.value=name;saveView();emit('select-station',name)}}
+function clickableStation(n){return n.type==='station'||(props.canEditStations&&n.type==='construction')}
+function selectStation(name){const n=props.network.stations.find(n=>n.name===name);if(!n||!clickableStation(n))return;if(n.type==='station'){selected.value=name;saveView();emit('select-station',name)}else emit('select-station',name)}
 const profiles=computed(()=>railStationProfiles(props.network,{includeLegacyAttached:true}))
 const maxExtent=computed(()=>Math.max(0,...[...profiles.value.values()].map(p=>p.extent+Math.max(0,...Object.values(p.turnbacks).map(t=>t.count?10+(Math.min(t.count,8)-1)*3.5:0)))))
 const stepX=props.gridMode?160:142,padX=props.gridMode?80:78
@@ -181,7 +182,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
        <g v-else :transform="'translate('+t.x+' '+t.y+') rotate('+t.angle+') scale(.8)'"><RailPreviewGlyph :kind="t.kind" :waiting="t.wait!=='운행 중'" /></g>
       </g>
      </svg>
-     <component :is="n.type==='station'?'button':'span'" v-for="n in network.stations" :key="n.name" :type="n.type==='station'?'button':undefined" class="station" :class="{'not-clickable':n.type!=='station',transfer:n.type==='station'&&(n.transfer??n.routes.length>1),'has-layout':profiles.has(n.name)&&!profiles.get(n.name)?.virtual,chosen:selected===n.name,closed:n.type==='closed',construction:n.type==='construction',junction:n.type==='junction',passing:n.type==='passing',depot:n.type==='depot',siding:n.type==='siding',turnback:n.type==='turnback'}" :style="{left:boardPoint(n.name).x+'px',top:boardPoint(n.name).y+'px','--station-label-offset':labelOffset(n.name)}" :data-station-name="n.name" :aria-pressed="n.type==='station'?selected===n.name:undefined" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}<small v-if="n.type==='construction'" class="construction-label">건설 중</small><small v-if="n.type==='station'&&(n.transfer??n.routes.length>1)" class="transfer-label">{{n.transferGroup?'환승: '+n.transferGroup:'환승역'}}</small><small v-if="isSidingType(n.type)" class="siding-count">{{n.sidingCount}}선</small></span></component>
+     <component :is="clickableStation(n)?'button':'span'" v-for="n in network.stations" :key="n.name" :type="clickableStation(n)?'button':undefined" class="station" :class="{'not-clickable':!clickableStation(n),transfer:n.type==='station'&&(n.transfer??n.routes.length>1),'has-layout':profiles.has(n.name)&&!profiles.get(n.name)?.virtual,chosen:selected===n.name,closed:n.type==='closed',construction:n.type==='construction',junction:n.type==='junction',passing:n.type==='passing',depot:n.type==='depot',siding:n.type==='siding',turnback:n.type==='turnback'}" :style="{left:boardPoint(n.name).x+'px',top:boardPoint(n.name).y+'px','--station-label-offset':labelOffset(n.name)}" :data-station-name="n.name" :aria-pressed="clickableStation(n)?selected===n.name:undefined" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}<small v-if="n.type==='construction'" class="construction-label">건설 중</small><small v-if="n.type==='station'&&(n.transfer??n.routes.length>1)" class="transfer-label">{{n.transferGroup?'환승: '+n.transferGroup:'환승역'}}</small><small v-if="isSidingType(n.type)" class="siding-count">{{n.sidingCount}}선</small></span></component>
     </div>
    </div>
    <section v-if="station" class="station-info stopping-trains" aria-label="역 정차 열차">

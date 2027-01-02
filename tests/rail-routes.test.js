@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {parseStationLines,readRailRoutes,upsertRailRoute,removeRailRoute} from '../src/lib/rail-routes.mjs'
 import {buildRailNetwork,sectionKey,defaultTrackConfig,initialRailStationLayout,railStationDirectionLabel,normalizeStationLayout} from '../src/lib/rail-network.mjs'
-import {createRailStationTiles,editRailStationTile,railTileConnections,applyRailStationTiles} from '../src/lib/rail-station-tiles.mjs'
+import {createRailStationTiles,editRailStationTile,placeRailStationTile,railStationTileFrame,railTileConnections,applyRailStationTiles} from '../src/lib/rail-station-tiles.mjs'
 import {railStationProfiles,railStationDecorations} from '../src/lib/rail-preview-geometry.mjs'
 import {exportBoardSave,isPristineBoardSave} from '../src/lib/board-save.mjs'
 import {readFile} from 'node:fs/promises'
@@ -155,4 +155,22 @@ test('the station tile camera fits both dimensions and keeps hit testing in the 
  assert.match(tile,/tileWorld.value\?\.getScreenCTM\(\)/)
  assert.match(tile,/<g ref="tileWorld" :transform="horizontal\?'rotate\(-90\)'/)
  assert.match(tile,/:x="canvasBox.x" :y="canvasBox.y"/)
+})
+
+test('station tile placement moves the existing station origin, not its registered identity',()=>{
+ const network=buildRailNetwork([{id:'r',name:'경의선',stations:['A','B','C']}],{},{}),node=network.stations.find(n=>n.name==='B'),layout=normalizeStationLayout({trackCount:2,tracks:[{id:1,role:'main',direction:'up'},{id:2,role:'main',direction:'down'}]})
+ const initial=createRailStationTiles(node,network,layout),moved=placeRailStationTile(node,network,layout,initial.draft,2,2),movedLayout=normalizeStationLayout({...layout,tileLayout:moved}),frame=railStationTileFrame(node,network,movedLayout)
+ assert.deepEqual(frame.origin,{x:0,y:2});assert.equal(frame.signature,moved.signature)
+ assert.equal(railTileConnections(frame,moved).filter(c=>c.to.kind==='external').length,4)
+ assert.equal(node.name,'B');assert.deepEqual(moved.editedSides,[])
+})
+test('construction stations can open the editor for the owner and station parts have compact display marks',async()=>{
+ const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8'),board=await readFile(new URL('../src/components/RailOperationBoard.vue',import.meta.url),'utf8'),tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8'),editor=await readFile(new URL('../src/components/RailRouteEditor.vue',import.meta.url),'utf8')
+ assert.match(world,/:can-edit-stations="railPublisher"/)
+ assert.match(board,/props.canEditStations&&n.type==='construction'/)
+ assert.match(editor,/const construction=ref\(true\)/)
+ assert.match(tile,/Math.min\(\.075,2\/size.value\)/)
+ assert.match(tile,/aria-label="역 부품"/)
+ assert.match(tile,/placeRailStationTile\(current.value,props.network,props.modelValue,draft.value/)
+ assert.doesNotMatch(tile,/\{\{node.name\}\}/)
 })

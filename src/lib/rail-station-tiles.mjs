@@ -8,8 +8,9 @@ const sideOf=(node,e)=>(e.topologyFrom??e.a)===node.name?1:-1
 const other=(node,e)=>e.a===node.name?e.b:e.a
 export function railStationTileFrame(node,network,layout){
  const edges=network.sections.filter(e=>e.a===node.name||e.b===node.name)
- const station=layout.tracks.map((t,i)=>({kind:'station',id:t.id,x:i*2+1,track:t}))
- const count=station.length,depth=Math.min(110,Math.max(12,count*2+6))
+ const count=layout.tracks.length,depth=Math.min(110,Math.max(12,count*2+6)),raw=layout.tileLayout?.stationOrigin
+ const origin={x:Number.isInteger(raw?.x)?Math.max(-128,Math.min(128,raw.x)):0,y:Number.isInteger(raw?.y)?Math.max(-Math.floor(depth/3),Math.min(Math.floor(depth/3),raw.y)):0}
+ const station=layout.tracks.map((t,i)=>({kind:'station',id:t.id,x:origin.x+i*2+1,y:origin.y,track:t}))
  const external=[],turnbacks=[]
  for(const side of [-1,1]){
   let i=0
@@ -20,10 +21,10 @@ export function railStationTileFrame(node,network,layout){
   const direction=side===-1?'up':'down',turn=layout.turnbacks?.[direction]
   for(let n=0;n<(turn?.count??0);n++)turnbacks.push({kind:'turnback',side,x:i++*2,y:side*depth,port:side===-1?'S':'N',direction,index:n})
  }
- const sockets=station.flatMap(t=>[-1,1].map(side=>({...t,side,y:side,port:side===-1?'N':'S'})))
- const maxX=Math.max(2,...station.map(t=>t.x),...external.map(t=>t.x),...turnbacks.map(t=>t.x))+1
- const signature=JSON.stringify([node.name,count,depth,external.map(t=>[t.sectionId,t.trackId,t.side,t.x]),turnbacks.map(t=>[t.direction,t.index,t.x])])
- return {station,sockets,external,turnbacks,edges,depth,minX:-2,maxX,signature}
+ const sockets=station.flatMap(t=>[-1,1].map(side=>({...t,side,y:origin.y+side,port:side===-1?'N':'S'})))
+ const maxX=Math.max(2,...station.map(t=>t.x),...external.map(t=>t.x),...turnbacks.map(t=>t.x))+1,minX=Math.min(-2,origin.x-2)
+ const signature=JSON.stringify([node.name,count,depth,external.map(t=>[t.sectionId,t.trackId,t.side,t.x]),turnbacks.map(t=>[t.direction,t.index,t.x]),...(origin.x||origin.y?[[origin.x,origin.y]]:[])])
+ return {station,sockets,external,turnbacks,edges,depth,minX,maxX,signature,origin}
 }
 function addPiece(map,x,y,piece){
  const key=cellKey(x,y),row=map.get(key)??{x,y,pieces:[]}
@@ -62,20 +63,36 @@ export function createRailStationTiles(node,network,layout){
   for(const target of frame.turnbacks.filter(t=>t.side===side)){const ids=turn?.trackIds?.length?turn.trackIds:layout.tracks.filter(t=>t.role!=='siding').slice(0,1).map(t=>t.id);for(const stationTrackId of ids)paths.push({stationTrackId,target})}
   paths.filter(p=>p.target).forEach((link,i)=>{
    const from=frame.sockets.find(t=>t.id===link.stationTrackId&&t.side===side);if(!from)return
-   const level=side*Math.min(frame.depth-2,3+i)
+   const level=side*Math.min(frame.depth-2,side*from.y+2+i)
    const points=routeCells(from,link.target,level)
    for(let j=1;j<points.length-1;j++){const p=points[j],piece=pieceFor(direction(p,points[j-1]),direction(p,points[j+1]));if(piece)addPiece(map,p.x,p.y,piece)}
   })
  }
- return {frame,draft:normalizeRailTileDraft({signature:frame.signature,cells:[...map.values()],editedSides:[]})}
+ return {frame,draft:normalizeRailTileDraft({signature:frame.signature,stationOrigin:frame.origin,cells:[...map.values()],editedSides:[]})}
 }
 export function editRailStationTile(frame,draft,x,y,piece){
- if(!Number.isInteger(x)||!Number.isInteger(y)||x<frame.minX||x>frame.maxX||Math.abs(y)<2||Math.abs(y)>=frame.depth||(!TILE_PIECES.includes(piece)&&piece!=='erase'))return draft
+ if(!Number.isInteger(x)||!Number.isInteger(y)||x<frame.minX||x>frame.maxX||Math.abs(y-frame.origin.y)<2||Math.abs(y)>=frame.depth||(!TILE_PIECES.includes(piece)&&piece!=='erase'))return draft
  const map=new Map(draft.cells.map(r=>[cellKey(r.x,r.y),{...r,pieces:[...r.pieces]}]))
  if(piece==='erase')map.delete(cellKey(x,y))
  else addPiece(map,x,y,piece)
- const next=normalizeRailTileDraft({signature:frame.signature,cells:[...map.values()],editedSides:[...draft.editedSides,Math.sign(y)]})
+ const next=normalizeRailTileDraft({signature:frame.signature,stationOrigin:frame.origin,cells:[...map.values()],editedSides:[...draft.editedSides,Math.sign(y-frame.origin.y)]})
  return JSON.stringify(next.cells)===JSON.stringify(draft.cells)?draft:next
+}
+export function placeRailStationTile(node,network,layout,draft,x,y){
+ const frame=railStationTileFrame(node,network,layout)
+ if(!Number.isInteger(x)||!Number.isInteger(y)||x<frame.minX||x>frame.maxX||Math.abs(y)>Math.floor(frame.depth/3))return draft
+ const origin={x:Math.max(-128,Math.min(128,2*Math.round((x-layout.trackCount)/2))),y}
+ if(origin.x===frame.origin.x&&origin.y===frame.origin.y)return draft
+ const movedLayout={...layout,tileLayout:{...draft,stationOrigin:origin}},nextFrame=railStationTileFrame(node,network,movedLayout)
+ // If the current map was automatic, relocate the station and import the
+ // same existing physical connections. If the user already edited tiles,
+ // preserve their pieces outside the new station band and validate on save.
+ if(!draft.editedSides.length){
+  const next=createRailStationTiles(node,network,movedLayout)
+  const key=(f,d)=>JSON.stringify(railTileConnections(f,d).map(c=>[c.from.id,c.to.kind,c.to.sectionId??c.to.direction,c.to.trackId??c.to.index]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))))
+  return key(frame,draft)===key(next.frame,next.draft)?next.draft:draft
+ }
+ return normalizeRailTileDraft({signature:nextFrame.signature,stationOrigin:origin,cells:draft.cells.filter(c=>Math.abs(c.y-origin.y)>=2),editedSides:[-1,1]})
 }
 export function railTileConnections(frame,draft){
  const graph=new Map(),add=(a,b)=>{if(!graph.has(a))graph.set(a,new Set());if(!graph.has(b))graph.set(b,new Set());graph.get(a).add(b);graph.get(b).add(a)}

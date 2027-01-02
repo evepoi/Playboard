@@ -57,7 +57,7 @@ function closeStationSettings(){
  resetStationSettings();return true
 }
 function openStationSettings(name){
- if(!props.railPublisher||stationEditName.value===name||!railNetwork.value.stations.some(n=>n.name===name&&n.type==='station'))return
+ if(!props.railPublisher||stationEditName.value===name||!railNetwork.value.stations.some(n=>n.name===name&&['station','construction'].includes(n.type)))return
  if(!closeStationSettings())return
  stationEditName.value=name;releaseStationPanel=beginProtectedRequest()
 }
@@ -162,7 +162,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <LunaProjectCard v-for="(project,index) in visibleProjects" :key="project.id" :project="project" :now="now" :number="index+1" />
      </div>
     </template>
-    <template v-else-if="currentMenu==='rail-world'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span>기존 철도망을 격자 위에서 관람</span></div><RailOperationBoard key="rail-world" grid-mode :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" :timetables="railTimetables" :standard-clock="standardClock" @select-station="openStationSettings" /></template>
+    <template v-else-if="currentMenu==='rail-world'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span>기존 철도망을 격자 위에서 관람</span></div><RailOperationBoard key="rail-world" grid-mode :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" :timetables="railTimetables" :standard-clock="standardClock"  :can-edit-stations="railPublisher" @select-station="openStationSettings" /></template>
     <template v-else-if="currentMenu==='rail-editor'">
       <section class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="railNotice">{{railNotice}}</span><span v-if="!railPublisher">편집·자정 발행은 소유자 계정으로 로그인하면 가능합니다.</span><button v-if="canImportLegacy" :disabled="railBusy||syncBusy" @click="importLegacyRail">기존 기기 노선 발행 예약</button><span v-if="railImportError" role="alert">{{railImportError}}</span></section>
       <RailRouteEditor v-if="railPublisher" :routes="railRoutes" :busy="syncBusy||railBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" />
@@ -171,7 +171,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
     <template v-else-if="currentMenu==='rail-connections'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailConnectionEditor v-if="railPublisher&&desktopMode" :network="railNetwork" :busy="syncBusy||railBusy" :save-node="saveNode" /></template>
     <template v-else-if="currentMenu==='rail-trains'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTrainEditor :models="railTrains" :settings="railPreviewSettings" :has-timetables="railTimetables.length>0" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-train="saveRailTrain" :remove-train="deleteRailTrain" :save-settings="saveRailPreviewSettings" /></template>
     <template v-else-if="currentMenu==='rail-timetable'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTimetableEditor :routes="railRoutes" :network="railNetwork" :models="railTrains" :timetables="railTimetables" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-timetable="saveRailTimetable" :remove-timetable="deleteRailTimetable" :rebalance-timetables="rebalanceRailTimetables" :save-group="saveRailOperationGroup" :standard-clock="standardClock" /></template>
-    <template v-else-if="currentMenu==='rail'"><div class="rail-data-status"><strong>{{railStatus}}</strong></div><RailOperationBoard key="rail-normal" :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" :timetables="railTimetables" :standard-clock="standardClock" @select-station="openStationSettings" /></template>
+    <template v-else-if="currentMenu==='rail'"><div class="rail-data-status"><strong>{{railStatus}}</strong></div><RailOperationBoard key="rail-normal" :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" :timetables="railTimetables" :standard-clock="standardClock"  :can-edit-stations="railPublisher" @select-station="openStationSettings" /></template>
     <div v-else class="project-empty"><p>준비 중</p></div>
     <aside v-if="stationPanelVisible" class="station-settings-panel" aria-labelledby="station-settings-title" data-pb-scroll>
      <div class="station-settings-content">

@@ -5,19 +5,19 @@ import {sectionKey,normalizeRailDistance} from '../lib/rail-network.mjs'
 import RailSectionEditor from './RailSectionEditor.vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 const props=defineProps({routes:{type:Array,required:true},routeOnly:Boolean,busy:Boolean,saveRoute:{type:Function,required:true},removeRoute:{type:Function,required:true},network:{type:Object,required:true},saveSection:{type:Function,required:true}})
-const construction=ref(false)
+const construction=ref(true)
 const editId=ref(null),name=ref(''),stationsText=ref(''),distanceDraft=ref({}),notice=ref(''),error=ref('')
 const stations=computed(()=>parseStationLines(stationsText.value))
 const pairs=computed(()=>{const seen=new Set();return stations.value.slice(1).flatMap((b,i)=>{const a=stations.value[i],id=sectionKey(a,b);if(a===b||seen.has(id))return [];seen.add(id);const existing=props.network.sections.find(s=>s.id===id);return [{id,a,b,existing}]})})
 const distanceValue=p=>Object.hasOwn(distanceDraft.value,p.id)?distanceDraft.value[p.id]:(p.existing?.distanceKm??'')
 const distanceSummary=computed(()=>{const values=pairs.value.map(p=>normalizeRailDistance(distanceValue(p)));return {total:values.reduce((sum,n)=>sum+(n??0),0),missing:values.filter(n=>n===null).length}})
 const original=computed(()=>props.routes.find(r=>r.id===editId.value))
-const dirty=computed(()=>construction.value||name.value!==(original.value?.name??'')||stationsText.value!==(original.value?.stations.join('\n')??'')||pairs.value.some(p=>Object.hasOwn(distanceDraft.value,p.id)&&String(distanceDraft.value[p.id])!==String(p.existing?.distanceKm??'')))
+const dirty=computed(()=>!construction.value||name.value!==(original.value?.name??'')||stationsText.value!==(original.value?.stations.join('\n')??'')||pairs.value.some(p=>Object.hasOwn(distanceDraft.value,p.id)&&String(distanceDraft.value[p.id])!==String(p.existing?.distanceKm??'')))
 let release
 watch(dirty,value=>{if(value&&!release)release=beginProtectedRequest();else if(!value&&release){release();release=null}})
 onUnmounted(()=>release?.())
-function reset(){construction.value=false;editId.value=null;name.value='';stationsText.value='';distanceDraft.value={};error.value=''}
-function edit(route){if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return;construction.value=false;editId.value=route.id;name.value=route.name;stationsText.value=route.stations.join('\n');distanceDraft.value={};notice.value='';error.value=''}
+function reset(){construction.value=true;editId.value=null;name.value='';stationsText.value='';distanceDraft.value={};error.value=''}
+function edit(route){if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return;construction.value=true;editId.value=route.id;name.value=route.name;stationsText.value=route.stations.join('\n');distanceDraft.value={};notice.value='';error.value=''}
 function startNew(){if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return;reset();notice.value=''}
 async function submit(){
  if(props.busy)return
