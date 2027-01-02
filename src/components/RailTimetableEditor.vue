@@ -1,8 +1,8 @@
 <script setup>
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
-import {allowedTimetableTracks,resolveRailTimetable,railTimetableConflicts,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,defaultRailTravelMinutes,recommendRailFleet} from '../lib/rail-timetable.mjs'
-import {railStationCanStop} from '../lib/rail-preview-geometry.mjs'
+import {allowedTimetableTracks,resolveRailTimetable,railTimetableConflicts,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailTravelMinutes,recommendRailFleet} from '../lib/rail-timetable.mjs'
+import {railStationCanStop,railStationTrackOptions} from '../lib/rail-preview-geometry.mjs'
 import {NODE_TYPES,stationApproaches,sectionKey} from '../lib/rail-network.mjs'
 const props=defineProps({routes:Array,network:Object,models:Array,timetables:Array,canEdit:Boolean,busy:Boolean,saveTimetable:Function,removeTimetable:Function,standardClock:{type:Function,default:()=>Date.now()}})
 const blank=()=>({id:'',name:'',modelId:'',departure:'',headway:null,fleetSize:null,autoDispatch:true,lastDeparture:'',enabled:true,path:[],legs:[],dwell:[],turnIndex:0,turnMinutes:2,turnMode:'station',turnTrack:1,stationDwell:1,turnWaitOnly:true})
@@ -37,8 +37,8 @@ function selectEndpoint(key,value){if(key==='from')from.value=value;else to.valu
 function chooseTurn(value){const path=basePath.value;if(value.startsWith('yard:'))setOutbound(path,'yard',value.slice(5),true);else setOutbound(path,value,'',true)}
 function chooseModel(id){draft.value.modelId=id;draft.value.legs=draft.value.legs.map((l,i)=>({...l,trackId:trackChoices(i).find(t=>t.id===l.trackId)?.id??trackChoices(i)[0]?.id??0}));refreshAutoLegs();draft.value.dwell=draft.value.dwell.map((n,i)=>i===0?n:canStop(i)?Math.max(defaultDwell(i),n):0)}
 function stopInfo(i){if(!model.value||i<=0||i>=draft.value.path.length-1 )return null;const id=sectionKey(draft.value.path[i-1],draft.value.path[i]),edge=props.network.sections.find(e=>e.id===id),node=props.network.stations.find(n=>n.name===draft.value.path[i]);return edge?{node,leg:{sectionId:id,trackId:draft.value.legs[i-1]?.trackId,trackCount:edge.trackCount,direction:i<=draft.value.turnIndex?'forward':'reverse'}}:null}
-function canStop(i){const info=stopInfo(i);return !!info&&railStationCanStop(info.node,model.value,info.leg)}
-function defaultDwell(i){const info=stopInfo(i);return info?((draft.value.path[i]===to.value&&i<=draft.value.turnIndex&&railStationCanStop(info.node,model.value,info.leg)||defaultRailDwell(info.node,model.value,info.leg)>0)?(draft.value.stationDwell??1):0):0}
+function canStop(i){const info=stopInfo(i);if(!info)return false;return info.node?.stationLayout?.tracks?.length&&i!==draft.value.turnIndex?railStationTrackOptions(info.node,info.leg,props.network.sections,model.value,true).length>0:railStationCanStop(info.node,model.value,info.leg)}
+function defaultDwell(i){const info=stopInfo(i);return info&&canStop(i)&&(draft.value.path[i]===to.value&&i<=draft.value.turnIndex||model.value?.kind==='metro-local')?(draft.value.stationDwell??1):0}
 function changeTrack(i,value){draft.value.legs[i].trackId=Number(value);if(draft.value.legs[i].autoMinutes)draft.value.legs[i].minutes=defaultMinutes(i);if(!canStop(i+1))draft.value.dwell[i+1]=0}
 const plan=computed(()=>resolveRailTimetable({...draft.value,id:draft.value.id||'draft'},props.network,props.models))
 const plans=computed(()=>props.timetables.map(t=>resolveRailTimetable(t,props.network,props.models)))

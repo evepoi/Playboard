@@ -200,3 +200,11 @@ test('a six-track station between single and double sections shares the wider th
  const key=transitionThroatKey(net.stations.find(n=>n.name==='문산'),net.sections,{sectionId:bc,trackId:1});assert.ok(key);assert.equal(plan.resources.filter(r=>r.key===key).length,2)
  assert.equal(transitionThroatKey(net.stations.find(n=>n.name==='문산'),net.sections,{sectionId:ab,trackId:1}),null)
 })
+
+test('ordinary station tracks are selected by compatible platform and physical connection, not main/secondary labels',()=>{
+ const route={name:'단선',stations:['A','B','C']},ab=sectionKey('A','B'),bc=sectionKey('B','C'),net=buildRailNetwork([route],{[ab]:defaultTrackConfig(1),[bc]:defaultTrackConfig(1)},{A:{type:'station',platform:'high'},B:{type:'station',stationLayout:{trackCount:2,tracks:[{id:1,role:'main',left:'low'},{id:2,role:'secondary',left:'high'}]}},C:{type:'station',platform:'high'}})
+ const service={...row,path:['A','B','C','B','A'],legs:Array.from({length:4},()=>({trackId:1,minutes:2})),dwell:[0,1,0,1,0],turnIndex:2}
+ const plan=resolveRailTimetable(service,net,[model]);assert.equal(plan.error,undefined)
+ const train=activeRailTimetables([plan],at(9,2,30))[0];assert.equal(train.leg.arrivalStationTrack,2)
+ const next=activeRailTimetables([plan],at(9,3))[0];assert.equal(next.leg.originStationTrack,2)
+})

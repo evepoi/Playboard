@@ -48,6 +48,7 @@ export function normalizeStationLayout(input,type='station'){
   // platform heights for old data, but never let an explicit "none" stop trains.
   if(role==='siding'){track.end=t?.end==='through'?'through':'terminal';if(track.end==='terminal'&&typeof t?.approach==='string'&&t.approach)track.approach=t.approach}
   if(role==='passing'){track.hasPlatform=typeof t?.hasPlatform==='boolean'?t.hasPlatform:[left,right].some(x=>['high','low','mixed'].includes(x));track.platformDirection=['up','down','both'].includes(t?.platformDirection)?t.platformDirection:'both'}
+  else if(role!=='siding'){if(t?.hasPlatform===true&&[left,right].includes('unspecified')&&!['high','low','mixed'].some(k=>k===left||k===right))track.hasPlatform=true;if(['up','down','both'].includes(t?.platformDirection))track.platformDirection=t.platformDirection}
   if(role==='passing'&&!track.hasPlatform||type==='passing'||role==='siding'){track.left='none';track.right='none';delete track.leftOrder;delete track.rightOrder;if(role==='passing')track.hasPlatform=false}
   return track
  })
@@ -194,6 +195,8 @@ export function buildRailNetwork(routes,settings={},nodeSettings={}){
   }
  }
  const network={stations:[...stations.values()],sections:[...sections.values()]}
+ const adjacent=new Map();for(const edge of sections.values())for(const name of [edge.a,edge.b]){const rows=adjacent.get(name)??[];rows.push(edge);adjacent.set(name,rows)}
+ for(const node of stations.values())if(!node.stationLayout&&['station','closed','junction','passing'].includes(node.type)){const counts=(adjacent.get(node.name)??[]).map(e=>e.trackCount);if(counts.length>1&&Math.min(...counts)<Math.max(...counts))node.mergeTrackCount=Math.min(...counts)}
  for(const node of stations.values())if(isStationType(node.type)&&node.stationLayout){for(const direction of ['up','down']){const c=node.stationLayout.turnbacks[direction];if(!c.count)continue;c.approach=resolveTurnbackApproach(network,node.name,direction,c.approach);if(c.approach===terminalTurnbackApproach(direction)){const tracks=c.approachTracks??defaultApproachTracks(0,c.count);c.mainCount=tracks.filter(t=>t.role==='main').length;c.positions=turnbackPositionRows(tracks,c.mainCount);c.count=c.positions.length}}}
  for(const edge of sections.values())for(const name of [edge.a,edge.b]){
   const node=stations.get(name),configured=['up','down'].some(d=>node.stationLayout?.turnbacks?.[d]?.approach===edge.id&&node.stationLayout.turnbacks[d].approachTracks?.length)

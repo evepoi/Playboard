@@ -6,7 +6,7 @@ const emit=defineEmits(['update:modelValue'])
 const layout=computed(()=>props.modelValue)
 const roles=computed(()=>Object.fromEntries(Object.entries(STATION_TRACK_ROLES).filter(([key])=>props.turnbackOnly?['main','secondary','turnback'].includes(key):key!=='turnback')))
 const approaches=computed(()=>stationApproaches(props.network,props.name))
-function change(config){emit('update:modelValue',normalizeStationLayout(config,props.nodeType))}
+function change(config){const tracks=props.turnbackOnly?config.tracks:config.tracks.map(t=>t.role==='siding'?t:{...t,role:'main'});emit('update:modelValue',normalizeStationLayout({...config,tracks},props.nodeType))}
 function trackChange(id,key,value){change({...layout.value,tracks:layout.value.tracks.map(t=>t.id===id?{...t,[key]:value,...(key==='role'&&['turnback','siding'].includes(value)?{end:'terminal',approach:''}:{}),...(key==='role'&&value==='passing'?{hasPlatform:false,left:'none',right:'none'}:{})}:t)})}
 const directionChoices=d=>directionalStationApproaches(props.network,props.name,d)
 const approachId=d=>resolveTurnbackApproach(props.network,props.name,d,layout.value.turnbacks[d].approach)
@@ -24,7 +24,7 @@ function approachRows(d){
 }
 function saveApproach(d,tracks,overrides={}){
  const rows=normalizeApproachTracks(tracks),count=rows.filter(t=>t.role==='turnback').length,prior=layout.value.turnbacks[d]
- const ids=prior.trackIds.length?prior.trackIds:layout.value.tracks.filter(t=>['main','secondary','unspecified'].includes(t.role)).map(t=>t.id).slice(0,1)
+ const ids=prior.trackIds.length?prior.trackIds:layout.value.tracks.filter(t=>!['siding','turnback'].includes(t.role)).map(t=>t.id).slice(0,1)
  const next={...prior,...overrides,count,approach:overrides.approach??approachId(d),approachTracks:rows,trackIds:overrides.trackIds??ids}
  change({...layout.value,turnbacks:{...layout.value.turnbacks,[d]:next}})
 }
@@ -34,33 +34,33 @@ function setTotal(d,value){const base=mainCount(d),n=Math.max(1,Math.min(8,Math.
 function setTerminalMain(d,value){const count=Math.max(0,Math.min(4,Math.trunc(Number(value)||0)));saveApproach(d,defaultApproachTracks(count,Math.max(1,layout.value.turnbacks[d].count)))}
 function setRole(d,index,role){const rows=approachRows(d);if(rows[index].role===role)return;let j=rows.map((t,i)=>({t,i})).filter(x=>x.t.role===role).sort((a,b)=>Math.abs(a.i-index)-Math.abs(b.i-index))[0]?.i;if(j===undefined)return;[rows[index],rows[j]]=[rows[j],rows[index]];saveApproach(d,rows)}
 function setEnd(d,index,end){const rows=approachRows(d);rows[index]={...rows[index],end};saveApproach(d,rows)}
-function setConnection(d,connection){const prior=layout.value.turnbacks[d],ids=prior.trackIds.length>=2?prior.trackIds:layout.value.tracks.filter(t=>['main','secondary','unspecified'].includes(t.role)).map(t=>t.id).slice(0,2);saveApproach(d,approachRows(d),{connection,trackIds:ids})}
+function setConnection(d,connection){const prior=layout.value.turnbacks[d],ids=prior.trackIds.length>=2?prior.trackIds:layout.value.tracks.filter(t=>!['siding','turnback'].includes(t.role)).map(t=>t.id).slice(0,2);saveApproach(d,approachRows(d),{connection,trackIds:ids})}
 function toggleTrack(d,id,enabled){const ids=layout.value.turnbacks[d].trackIds;saveApproach(d,approachRows(d),{trackIds:enabled?[...ids,id]:ids.filter(x=>x!==id)})}
 function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return '좌 '+TRACK_PLATFORM_TYPES[s.left]+' · 우 '+TRACK_PLATFORM_TYPES[s.right]}
 </script>
 <template>
  <section class="station-layout" aria-label="역 내부 선로 배치">
   <div class="layout-head"><strong>{{turnbackOnly?'회차유치선 선로 배치':passOnly?'대피신호장 선로 배치':'역 내부 선로 배치'}}</strong><span>{{layout.trackCount}}선 · 위에서 설정한 선로 수 적용</span></div>
-  <p>상행 진행 방향 기준 좌측부터 1번, 2번 순서입니다. {{turnbackOnly?'회차선 위치와 종단/연결을 지정합니다.':'각 선로의 역할과 승강장을 지정합니다.'}}</p>
+  <p>상행 진행 방향 기준 좌측부터 1번, 2번 순서입니다. {{turnbackOnly?'회차선 위치와 종단/연결을 지정합니다.':'일반 운행선은 동일하게 연결되고, 승강장과 통행 방향으로 정차를 결정합니다.'}}</p>
   <label v-if="!passOnly&&!turnbackOnly">역 전체 고상·저상홈 배치<select aria-label="역 전체 승강장 배치 순서" :value="layout.platformSequence??'parallel'" @change="change({...layout,platformSequence:$event.target.value})"><option v-for="(label,key) in STATION_PLATFORM_SEQUENCES" :key="key" :value="key">{{label}}</option></select></label>
   <p v-if="!passOnly&&!turnbackOnly">순차 배치는 철도망 위에서 아래로 보이는 순서입니다. 열차는 자신에게 맞는 승강장 위치에 정차합니다.</p>
   <div v-for="t in layout.tracks" :key="t.id" class="station-track">
    <strong>{{t.id}}번 선로</strong>
    <div class="track-fields">
-    <label>선로 구분<select :aria-label="'역내 '+t.id+'번 선로 구분'" :value="t.role" @change="trackChange(t.id,'role',$event.target.value)"><option v-for="(label,key) in roles" :key="key" :value="key">{{label}}</option></select></label>
+    <label v-if="turnbackOnly">선로 구분<select :aria-label="'역내 '+t.id+'번 선로 구분'" :value="t.role" @change="trackChange(t.id,'role',$event.target.value)"><option v-for="(label,key) in roles" :key="key" :value="key">{{label}}</option></select></label>
+    <label v-if="!turnbackOnly">유치선 여부<select :value="t.role==='siding'?'yes':'no'" :aria-label="'역내 '+t.id+'번 유치선 여부'" @change="trackChange(t.id,'role',$event.target.value==='yes'?'siding':'main')"><option value="no">일반 운행선</option><option value="yes">유치선</option></select></label>
     <label>통행 방향<select :aria-label="'역내 '+t.id+'번 선로 통행 방향'" :value="t.direction" @change="trackChange(t.id,'direction',$event.target.value)"><option v-for="(label,key) in STATION_DIRECTIONS" :key="key" :value="key">{{label}}</option></select></label>
-    <label v-if="!passOnly&&!turnbackOnly&&(t.role!=='passing'||t.hasPlatform)&&t.role!=='siding'">상행 기준 좌측<select :aria-label="'역내 '+t.id+'번 선로 좌측 승강장'" :value="t.left" @change="trackChange(t.id,'left',$event.target.value)"><option v-for="(label,key) in TRACK_PLATFORM_TYPES" :key="key" :value="key">{{label}}</option></select></label>
-    <label v-if="!passOnly&&!turnbackOnly&&(t.role!=='passing'||t.hasPlatform)&&t.role!=='siding'">상행 기준 우측<select :aria-label="'역내 '+t.id+'번 선로 우측 승강장'" :value="t.right" @change="trackChange(t.id,'right',$event.target.value)"><option v-for="(label,key) in TRACK_PLATFORM_TYPES" :key="key" :value="key">{{label}}</option></select></label>
+    <label v-if="!passOnly&&!turnbackOnly&&t.role!=='siding'">상행 기준 좌측<select :aria-label="'역내 '+t.id+'번 선로 좌측 승강장'" :value="t.left" @change="trackChange(t.id,'left',$event.target.value)"><option v-for="(label,key) in TRACK_PLATFORM_TYPES" :key="key" :value="key">{{label}}</option></select></label>
+    <label v-if="!passOnly&&!turnbackOnly&&t.role!=='siding'">상행 기준 우측<select :aria-label="'역내 '+t.id+'번 선로 우측 승강장'" :value="t.right" @change="trackChange(t.id,'right',$event.target.value)"><option v-for="(label,key) in TRACK_PLATFORM_TYPES" :key="key" :value="key">{{label}}</option></select></label>
     <label v-for="side in (!passOnly&&!turnbackOnly&&(!layout.platformSequence||layout.platformSequence==='parallel')?['left','right'].filter(side=>t[side]==='mixed'):[])" :key="side">{{side==='left'?'좌측':'우측'}} 혼용홈 배치<select :value="t[side+'Order']??'high-low'" @change="trackChange(t.id,side+'Order',$event.target.value)"><option value="high-low">고상홈 → 저상홈</option><option value="low-high">저상홈 → 고상홈</option></select></label>
-    <label v-if="!passOnly&&!turnbackOnly&&t.role==='passing'&&t.hasPlatform">정차 가능 방향<select :value="t.platformDirection" :aria-label="'역내 '+t.id+'번 통과선 정차 가능 방향'" @change="trackChange(t.id,'platformDirection',$event.target.value)"><option value="both">양방향</option><option value="up">상행</option><option value="down">하행</option></select></label>
-    <label v-if="!passOnly&&!turnbackOnly&&t.role==='passing'">승강장 유무<select :value="t.hasPlatform?'yes':'no'" :aria-label="'역내 '+t.id+'번 통과선 승강장 유무'" @change="trackChange(t.id,'hasPlatform',$event.target.value==='yes')"><option value="no">없음</option><option value="yes">있음</option></select></label>
+    <label v-if="!passOnly&&!turnbackOnly&&t.role!=='siding'&&(t.hasPlatform||['high','low','mixed'].includes(t.left)||['high','low','mixed'].includes(t.right))">정차 가능 방향<select :value="t.platformDirection??'both'" :aria-label="'역내 '+t.id+'번 정차 가능 방향'" @change="trackChange(t.id,'platformDirection',$event.target.value)"><option value="both">양방향</option><option value="up">상행</option><option value="down">하행</option></select></label>
     <label v-if="!turnbackOnly&&t.role==='siding'">유치선 연결<select :value="t.end??'terminal'" @change="trackChange(t.id,'end',$event.target.value)"><option value="terminal">한쪽 진입 · 종단선</option><option value="through" :disabled="approaches.length<2">양쪽 본선 연결</option></select></label>
     <label v-if="!turnbackOnly&&t.role==='siding'&&(t.end??'terminal')==='terminal'">유치선 진입 방향<select :value="t.approach??''" @change="trackChange(t.id,'approach',$event.target.value)"><option value="">기본 연결 구간</option><option v-for="a in approaches" :key="a.id" :value="a.id">{{a.name}} ↔ {{name}}</option></select></label>
     <label v-if="turnbackOnly&&t.role==='turnback'">회차선 이후<select :value="t.end" :aria-label="t.id+'번 회차선 이후'" @change="trackChange(t.id,'end',$event.target.value)"><option value="terminal">종단선</option><option value="through">계속 연결</option></select></label>
     <label v-if="turnbackOnly&&t.role==='turnback'&&t.end==='terminal'">회차선 진입 위치<select :value="t.approach" :aria-label="t.id+'번 회차선 진입 위치'" @change="trackChange(t.id,'approach',$event.target.value)"><option value="">기본 진입 구간</option><option v-for="a in approaches" :key="a.id" :value="a.id">{{a.name}} ↔ {{name}}</option></select></label>
    </div>
-   <p v-if="!passOnly&&!turnbackOnly&&!['passing','siding'].includes(t.role)&&(t.direction==='up'||t.direction==='both')">상행 하차: {{sideText(t,'up')}}</p>
-   <p v-if="!passOnly&&!turnbackOnly&&!['passing','siding'].includes(t.role)&&(t.direction==='down'||t.direction==='both')">하행 하차: {{sideText(t,'down')}}</p>
+   <p v-if="!passOnly&&!turnbackOnly&&t.role!=='siding'&&(t.direction==='up'||t.direction==='both')">상행 하차: {{sideText(t,'up')}}</p>
+   <p v-if="!passOnly&&!turnbackOnly&&t.role!=='siding'&&(t.direction==='down'||t.direction==='both')">하행 하차: {{sideText(t,'down')}}</p>
   </div>
   <template v-if="!passOnly&&!turnbackOnly"><strong class="turnback-title">회차선 설정 여부</strong>
   <p>상행(역 위쪽)과 하행(역 아래쪽)의 구간은 자동으로 지정됩니다. 회차선 설정을 켜면 바로 전체 선로를 배치할 수 있습니다.</p>

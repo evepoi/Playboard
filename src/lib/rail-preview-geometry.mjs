@@ -2,19 +2,23 @@
 export const LOOP_HALF_WIDTH=40,LOOP_STRAIGHT_HALF=30,LOOP_OFFSET=-13
 export const STATION_HALF_LENGTH=21,STATION_FAN_LENGTH=40,RAIL_TRACK_SPACING=10
 export function railStationProfiles(network,{includeLegacyAttached=false}={}){
- return new Map(network.stations.filter(n=>n.stationLayout?.tracks?.length).map(n=>{
-  const count=n.stationLayout.tracks.length,spacing=Math.min(RAIL_TRACK_SPACING,Math.max(3,150/Math.max(1,count-1)))
-  let tracks=n.stationLayout.tracks.map((t,i)=>({...t,offset:(i-(count-1)/2)*spacing}))
-  const approaches=network.sections.filter(e=>e.a===n.name||e.b===n.name)
-  // On an entirely single-track approach, the station's primary through
-  // lane remains centered on the actual mainline; additional lanes branch off.
+ const profiles=new Map(),adjacent=new Map()
+ for(const edge of network.sections)for(const name of [edge.a,edge.b]){const list=adjacent.get(name)??[];list.push(edge);adjacent.set(name,list)}
+ for(const n of network.stations){
+  const approaches=adjacent.get(n.name)??[],counts=approaches.map(e=>e.trackCount),virtual=!n.stationLayout?.tracks?.length
+  const merge=virtual&&['station','closed','junction','passing'].includes(n.type)&&counts.length>1&&Math.min(...counts)<Math.max(...counts)?Math.min(...counts):null
+  const source=virtual?(merge?Array.from({length:merge},(_,i)=>({id:i+1,role:'main',left:'none',right:'none'})):[]):n.stationLayout.tracks
+  if(!source.length)continue
+  const count=source.length,spacing=Math.min(RAIL_TRACK_SPACING,Math.max(3,150/Math.max(1,count-1)))
+  let tracks=source.map((t,i)=>({...t,offset:(i-(count-1)/2)*spacing}))
   if(['station','passing','closed'].includes(n.type)&&approaches.length&&approaches.every(e=>e.trackCount===1)){
    const primary=mappedStationTrack({type:n.type,tracks,defaultApproach:approaches[0].id},approaches[0],0)
    if(primary&&primary.role!=='siding')tracks=tracks.map(t=>({...t,offset:t.offset-primary.offset}))
   }
   const extent=Math.max(0,...tracks.map(t=>Math.abs(t.offset)))
-  return [n.name,{name:n.name,type:n.type,tracks,extent,platformSequence:n.stationLayout.platformSequence??'parallel',defaultApproach:network.sections.find(e=>e.a===n.name||e.b===n.name)?.id??'',turnbacks:includeLegacyAttached?n.stationLayout.turnbacks??{}:{},transitionPairs:stationTransitionPairs(n,network.sections)}]
- }))
+  profiles.set(n.name,{name:n.name,type:n.type,virtual,tracks,extent,platformSequence:n.stationLayout?.platformSequence??'parallel',defaultApproach:approaches[0]?.id??'',turnbacks:includeLegacyAttached?n.stationLayout?.turnbacks??{}:{},transitionPairs:stationTransitionPairs(n,approaches)})
+ }
+ return profiles
 }
 function trackOffset(edge,index){return (index-(edge.trackCount-1)/2)*RAIL_TRACK_SPACING}
 function accessibleTrack(profile,edge,t){return profile.type!=='turnback'||t.end!=='terminal'||(t.approach||profile.defaultApproach)===edge.id}
@@ -22,13 +26,12 @@ function mappedStationTrack(profile,edge,offset,override=null){
  if(!profile)return null
  if(override){const match=profile.tracks.find(t=>t.id===override);if(match)return match}
  const available=profile.tracks.filter(t=>accessibleTrack(profile,edge,t))
- let through=available.filter(t=>!['loop','siding'].includes(t.role)&&t.end!=='terminal')
+ let through=available.filter(t=>!['siding','turnback'].includes(t.role)&&t.end!=='terminal')
  if(!through.length)through=available.filter(t=>t.role!=='siding')
  if(!through.length)through=available
  if(!through.length)return null
  if(edge.trackCount===1){
-  const main=through.filter(t=>t.role==='main')
-  return [...(main.length?main:through)].sort((a,b)=>Math.abs(a.offset)-Math.abs(b.offset))[0]
+  return [...through].sort((a,b)=>Math.abs(a.offset)-Math.abs(b.offset))[0]
  }
  const index=Math.max(0,Math.min(edge.trackCount-1,Math.round(offset/RAIL_TRACK_SPACING+(edge.trackCount-1)/2)))
  return through[Math.round(index*(through.length-1)/(edge.trackCount-1))]
@@ -168,8 +171,8 @@ export function railStationDecorations(network,profiles,point){
   const p=point(name),edges=sectionsByNode.get(name)??[]
   for(const t of profile.tracks){
    const y=p.y+t.offset
-   tracks.push({id:name+':'+t.id,name,role:t.role,points:[{x:p.x-STATION_HALF_LENGTH,y},{x:p.x+STATION_HALF_LENGTH,y}]})
-   if(t.role==='passing'&&t.hasPlatform&&!['high','low','mixed'].includes(t.left)&&!['high','low','mixed'].includes(t.right))platforms.push({id:name+':'+t.id+':platform',kind:'present',points:[{x:p.x-16,y:y-2.8},{x:p.x+16,y:y-2.8}]})
+   tracks.push({id:name+':'+t.id,name,role:profile.type==='turnback'?t.role:t.role==='siding'?'siding':'main',points:[{x:p.x-STATION_HALF_LENGTH,y},{x:p.x+STATION_HALF_LENGTH,y}]})
+   if(t.hasPlatform&&!['high','low','mixed'].includes(t.left)&&!['high','low','mixed'].includes(t.right))platforms.push({id:name+':'+t.id+':platform',kind:'present',points:[{x:p.x-16,y:y-2.8},{x:p.x+16,y:y-2.8}]})
    if(t.role==='siding'){
     const selected=edges.find(e=>e.id===t.approach)??edges.find(e=>e.id===profile.defaultApproach)??edges[0],connected=t.end==='through'?edges:selected?[selected]:[],sides=new Set()
     for(const edge of connected){const other=edge.a===name?edge.b:edge.a,mid=(p.x+point(other).x)/2,side=Math.sign(mid-p.x);if(!side||sides.has(side))continue;sides.add(side)
@@ -187,18 +190,19 @@ export function railStationDecorations(network,profiles,point){
     platforms.push({id:name+':'+t.id+':'+side+':'+i,kind:band.kind,points:[{x:p.x+band.start,y:y+offset},{x:p.x+band.end,y:y+offset}]})
    }
   }
-  const approaches=new Map()
+  const approaches=[]
   for(const edge of edges){
    const other=edge.a===name?edge.b:edge.a,mid=(p.x+point(other).x)/2,side=Math.sign(mid-p.x)
-   if(side&&Math.abs(mid-p.x)>=STATION_FAN_LENGTH&&!approaches.has(side))approaches.set(side,{edge,mid,other})
+   if(side&&Math.abs(mid-p.x)>=STATION_FAN_LENGTH)approaches.push({edge,mid,side})
   }
-  for(const [side,approach] of approaches){
+  for(const approach of approaches){
+   const {side}=approach;
    const {edge,mid}=approach
    const mapped=Array.from({length:edge.trackCount},(_,i)=>({offset:trackOffset(edge,i),track:mappedStationTrack(profile,edge,trackOffset(edge,i))})).filter(m=>m.track)
    for(const t of profile.tracks){
     if(t.role==='siding'||!mapped.length||!accessibleTrack(profile,edge,t)||mapped.some(m=>m.track.id===t.id))continue
-    const closest=[...mapped].sort((a,b)=>Math.abs(a.track.offset-t.offset)-Math.abs(b.track.offset-t.offset))[0]
-    fans.push({id:name+':'+side+':'+t.id,name,role:t.role,points:stationEndpoint(p,mid,closest.offset,t.offset,widenedOffset(profile,edge,closest.offset))})
+    const nearest=Math.min(...mapped.map(m=>Math.abs(m.track.offset-t.offset)))
+    for(const closest of mapped.filter(m=>Math.abs(Math.abs(m.track.offset-t.offset)-nearest)<1e-8))fans.push({id:name+':'+edge.id+':'+side+':'+t.id+':'+closest.offset,name,role:profile.type==='turnback'?t.role:'main',points:stationEndpoint(p,mid+closest.offset,closest.offset,t.offset,widenedOffset(profile,edge,closest.offset))})
    }
   }
   for(const direction of ['up','down']){
@@ -209,8 +213,8 @@ export function railStationDecorations(network,profiles,point){
    if(!approach)continue
    const other=approach.a===name?approach.b:approach.a,side=virtual?(direction==='up'?-1:1):Math.sign(point(other).x-p.x)
    if(!side)continue
-   const selectedTracks=profile.tracks.filter(t=>config.trackIds?.includes(t.id));const connected=selectedTracks.length?selectedTracks:[profile.tracks.find(t=>t.role==='main')??profile.tracks[0]]
-   if(config.connection==='crossover'&&connected.length<2){const otherTrack=profile.tracks.find(t=>t.id!==connected[0]?.id&&['main','secondary','unspecified'].includes(t.role))??profile.tracks.find(t=>t.id!==connected[0]?.id);if(otherTrack)connected.push(otherTrack)}
+   const selectedTracks=profile.tracks.filter(t=>config.trackIds?.includes(t.id));const connected=selectedTracks.length?selectedTracks:[profile.tracks.find(t=>!['siding','turnback'].includes(t.role))??profile.tracks[0]]
+   if(config.connection==='crossover'&&connected.length<2){const otherTrack=profile.tracks.find(t=>t.id!==connected[0]?.id&&!['siding','turnback'].includes(t.role))??profile.tracks.find(t=>t.id!==connected[0]?.id);if(otherTrack)connected.push(otherTrack)}
    connected.sort((a,b)=>a.offset-b.offset);const from=connected[0]
    const central=centralTurnbackLayout(profile,approach)
    if(virtual){for(let i=0;i<approach.trackCount;i++){const offset=trackOffset(approach,i),track=mappedStationTrack(profile,approach,offset)??from;const y=p.y+offset,x=p.x+side*63;const mainPoints=[...stationEndpoint(p,p.x+side*66,offset,track.offset,widenedOffset(profile,approach,offset)),{x,y}];fans.push({id:name+':'+direction+':extension:'+i,name,role:'main',points:mainPoints});endStops.push({id:name+':'+direction+':extension:'+i+':end',points:[{x,y:y-2.5},{x,y:y+2.5}]})}}
@@ -284,18 +288,20 @@ export function railStationAccessibleTracks(node,leg,edges=null){
  const reachable=t=>{const distance=Math.abs(base.id-t.id),nearest=Math.min(...mapped.map(other=>Math.abs(other.track.id-t.id)));return distance===nearest||mapped.some(other=>Math.abs(other.track.id-t.id)===nearest&&pairedTransition(pairs,leg.sectionId,leg.trackId,other.id))}
  return node.stationLayout.tracks.filter(t=>!['siding','turnback'].includes(t.role)&&t.end!=='terminal'&&(!dir||!['up','down'].includes(t.direction)||t.direction===dir)&&reachable(t)).sort((a,b)=>Math.abs(a.id-base.id)-Math.abs(b.id-base.id)||a.id-b.id).map(t=>t.id)
 }
-export function railStationTrackOptions(node,leg,edges=null){
+export function railStationTrackOptions(node,leg,edges=null,model=null,needsStop=false){
  const base=stationTrackForLeg(node,leg)
- if(!base||node?.type!=='station')return base?[base.id]:[]
+ if(!base||node?.type!=='station')return needsStop?[]:base?[base.id]:[]
  const dir=leg.direction==='forward'?'down':leg.direction==='reverse'?'up':leg.direction
- const role=t=>['main','secondary','unspecified'].includes(t.role)?'main':t.role
- const signature=t=>JSON.stringify([role(t),[t.left,t.right].sort(),t.role==='passing'?!!t.hasPlatform:null])
- const byId=new Map(node.stationLayout.tracks.map(t=>[t.id,t])),choices=railStationAccessibleTracks(node,leg,edges).filter(id=>{const t=byId.get(id);return signature(t)===signature(base)&&(!dir||t.role!=='passing'||!['up','down'].includes(t.platformDirection)||t.platformDirection===dir)})
- return choices.length?choices:[base.id]
+ const signature=t=>{const heights=[t.left,t.right].sort();return JSON.stringify([heights,heights.some(h=>['high','low','mixed'].includes(h))?null:!!t.hasPlatform])}
+ const byId=new Map(node.stationLayout.tracks.map(t=>[t.id,t])),accessible=railStationAccessibleTracks(node,leg,edges)
+ if(needsStop&&model)return accessible.filter(id=>railStationCanStop(node,model,leg,{override:id}))
+ const choices=accessible.filter(id=>signature(byId.get(id))===signature(base))
+ return choices.length?choices:accessible
 }
 export function railStationLaneKey(node,leg,{loop=false,override=null}={}){
  if(!node||!leg)return null
  const track=override?node.stationLayout?.tracks?.find(t=>t.id===override):loop?node.stationLayout?.tracks?.find(t=>t.role==='loop'):stationTrackForLeg(node,leg)
+ if(!track&&node.mergeTrackCount){const count=node.mergeTrackCount,index=leg.trackCount>1?Math.round((leg.trackId-1)*(count-1)/(leg.trackCount-1)):0;return JSON.stringify([node.name,'merge:'+index])}
  // Exact physical station lane when configured; otherwise the same transverse
  // offset used by the diagram is the shared abstract platform lane.
  const offset=(leg.trackId-1-(leg.trackCount-1)/2)*RAIL_TRACK_SPACING
@@ -307,12 +313,12 @@ export function railStationCanStop(node,model,leg,{loop=false,override=null}={})
  const track=override?node.stationLayout?.tracks?.find(t=>t.id===override):loop?node.stationLayout?.tracks?.find(t=>t.role==='loop'):stationTrackForLeg(node,leg)
  if(loop&&!track)return false
  if(track){
-  if(track.role==='siding'||track.role==='passing'&&!track.hasPlatform)return false
+  if(['siding','turnback'].includes(track.role)||track.role==='passing'&&track.hasPlatform===false)return false
   const travel=leg?.direction==='forward'?'down':leg?.direction==='reverse'?'up':leg?.direction
-  if(track.role==='passing'&&travel&&track.platformDirection&&track.platformDirection!=='both'&&track.platformDirection!==travel)return false
+  if(travel&&track.platformDirection&&track.platformDirection!=='both'&&track.platformDirection!==travel)return false
   if(match(track.left)||match(track.right))return true
   if(known(track.left)||known(track.right))return false
-  if(track.role==='passing'&&track.hasPlatform)return !height||height==='unspecified'
+  if(track.hasPlatform)return !height||height==='unspecified'
   return false
  }
  if(node.stationLayout?.tracks?.length)return false

@@ -191,7 +191,7 @@ test('preview reserves the wider transition throat and retains its reservation o
 
 test('mixed single-double route recognizes six-track Munsan as a meet and leaves the same platform',()=>{
  const names=['도라산','임진강','운천','문산','파주','서울역'],routes=[{id:'dorasan-seoul',name:'도라산-서울역',stations:names}],settings=Object.fromEntries(names.slice(1,4).map((n,i)=>[sectionKey(names[i],n),defaultTrackConfig(1)]))
- const nodes={'문산':{type:'station',stationLayout:{trackCount:6,tracks:Array.from({length:6},(_,i)=>({id:i+1,role:'main',direction:i<3?'down':'up',left:'high'}))}}}
+ const nodes={'문산':{type:'station',stationLayout:{trackCount:6,tracks:Array.from({length:6},(_,i)=>({id:i+1,role:i%2?'secondary':'main',direction:i<3?'down':'up',left:'high'}))}}}
  const network=buildRailNetwork(routes,settings,nodes),preview=createRailPreview(routes,network,432)
  assert.equal(preview.trains.length,2);assert.ok(preview.trains.every(t=>t.meeting==='문산'))
  assert.ok(!preview.warnings.some(w=>w.reason?.includes('한 편성 왕복')))

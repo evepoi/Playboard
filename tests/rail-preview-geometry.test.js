@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions} from '../src/lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions,railStationLaneKey} from '../src/lib/rail-preview-geometry.mjs'
 const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
 const point=name=>positions[name]
 const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
@@ -170,4 +170,19 @@ test('single track to six-track station to double track draws a fan and a real X
  assert.equal(path[0].y,point('B').y+profiles.get('B').tracks[5].offset)
  assert.ok(path.some((p,i)=>p.x===diagonal.points[0].x&&p.y===diagonal.points[0].y&&path[i+1]?.x===diagonal.points[1].x&&path[i+1]?.y===diagonal.points[1].y))
  assert.equal(stationTransitionPairs(station,[{...ab,trackCount:2,tracks:bc.tracks},bc]).length,0)
+})
+
+test('all ordinary station lanes share the same fan geometry, including an equally close middle lane',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:2,tracks:[{id:1,direction:'forward',types:['전철']},{id:2,direction:'reverse',types:['전철']}]},bc={...ab,id:'BC',a:'B',b:'C'}
+ const station={name:'B',type:'station',stationLayout:{tracks:[{id:1,role:'main',left:'high'},{id:2,role:'secondary',left:'high'},{id:3,role:'passing',hasPlatform:true,left:'high'}]}},network={sections:[ab,bc],stations:[{name:'A'},{name:'C'},station]}
+ const profiles=railStationProfiles(network),geo=railStationDecorations(network,profiles,point)
+ assert.ok(geo.tracks.filter(t=>t.name==='B').every(t=>t.role==='main'))
+ const fans=geo.fans.filter(t=>t.name==='B');assert.equal(fans.length,4)
+ for(const trackId of [1,2]){const move={sectionId:'BC',trackId,trackCount:2,from:'B',to:'C',originStationTrack:2,direction:'forward'},path=railLegPoints(bc,move,point,null,profiles);assert.ok(fans.some(f=>f.points.every(p=>path.some(v=>p.x===v.x&&p.y===v.y))))}
+})
+test('an unconfigured single-to-double junction joins both lanes at the same physical marker point',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:1},bc={id:'BC',a:'B',b:'C',trackCount:2},node={name:'B',type:'junction',mergeTrackCount:1},network={sections:[ab,bc],stations:[{name:'A'},node,{name:'C'}]},profiles=railStationProfiles(network)
+ assert.equal(profiles.get('B').virtual,true)
+ const arrival={sectionId:'AB',trackId:1,trackCount:1,from:'A',to:'B'},at=railLegPoints(ab,arrival,point,null,profiles).at(-1)
+ for(const trackId of [1,2]){const departure={sectionId:'BC',trackId,trackCount:2,from:'B',to:'C'};assert.deepEqual(railLegPoints(bc,departure,point,null,profiles)[0],at);assert.equal(railStationLaneKey(node,departure),railStationLaneKey(node,arrival))}
 })

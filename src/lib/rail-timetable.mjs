@@ -103,7 +103,7 @@ export function resolveRailTimetable(raw,network,models){
   if(i===0&&row.dwell[0])intervals.splice(0,0,{...move,start:at-leg.minutes-row.dwell[0],end:at-leg.minutes,station:from,dwell:true,originHold:true,stationVisit:i,key:JSON.stringify(['station',originSlot])})
   if(arrivalSlot)resources.push({key:JSON.stringify(['station',arrivalSlot]),start:move.end-leg.minutes*.25,end:move.end,visit:i+1})
   const turn=i+1===row.turnIndex,stopDuration=row.dwell[i+1],turnDuration=turn?row.turnMinutes:0,attached=turn&&['up','down'].includes(row.turnMode),duration=stopDuration+turnDuration+(attached&&row.turnWaitOnly?1:0)
-  if(stopDuration>0&&!railStationCanStop(node,model,move))return {error:to+' : 여객 정차를 설정할 수 없는 위치입니다.'}
+  if(stopDuration>0&&!(node.stationLayout?.tracks?.length&&!turn?railStationTrackOptions(node,move,network.sections,model,true).length:railStationCanStop(node,model,move)))return {error:to+' : 여객 정차를 설정할 수 없는 위치입니다.'}
   calls.push({station:to,arrival:at,departure:at+duration,stop:stopDuration>0,turn})
   if(stopDuration)intervals.push({...move,start:at,end:at+stopDuration,station:to,dwell:true,turn:null,turnTrack:row.turnTrack,stationVisit:i+1,...(arrivalSlot?{key:JSON.stringify(['station',arrivalSlot])}:{})})
   if(attached){
@@ -121,7 +121,8 @@ export function resolveRailTimetable(raw,network,models){
  for(let i=0;i<row.path.length;i++){
   const node=nodes.get(row.path[i]),incoming=moves[i-1],outgoing=moves[i]
   if(node?.type!=='station'||i===row.turnIndex&&(row.turnMode!=='station'||outgoing?.terminalArrivalTrack))continue
-  const a=incoming?railStationTrackOptions(node,incoming,network.sections):null,b=outgoing?railStationTrackOptions(node,outgoing,network.sections):null,ids=a&&b?a.filter(id=>b.includes(id)):a??b??[]
+  const stop=i>0&&row.dwell[i]>0,a=incoming?railStationTrackOptions(node,incoming,network.sections,model,stop):null,b=outgoing?railStationTrackOptions(node,outgoing,network.sections,model,stop):null,ids=a&&b?a.filter(id=>b.includes(id)):a??b??[]
+  if(stop&&node.stationLayout?.tracks?.length&&!ids.length)return {error:node.name+' : 정차 후 연결할 수 있는 승강장 선로가 없습니다.'}
   if(ids.length===1){fixedStation.set(i,ids[0]);continue}
   if(ids.length<2)continue
   const ranges=resources.filter(r=>r.visit===i);if(!ranges.length)continue
