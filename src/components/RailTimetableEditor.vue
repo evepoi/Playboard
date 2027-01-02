@@ -67,6 +67,7 @@ async function submit(){
 async function recalculate(){if(props.busy||recalculating.value||!props.canEdit)return;recalculating.value=true;notice.value='';error.value='';try{const skipped=await props.rebalanceTimetables();notice.value='자동 배차 재계산 완료 · 기존 운행은 마친 뒤 새 배차 적용'+(skipped?.length?' · 연결 규칙 확인 필요 '+skipped.length+'건':'')}catch(e){error.value=e.message||'자동 배차 재계산 실패'}finally{recalculating.value=false}}
 async function remove(t){if(!props.canEdit||props.busy||!confirm(t.name+' 운행을 삭제할까요?'))return;try{await props.removeTimetable(t.id);if(draft.value.id===t.id)reset();notice.value='운행 삭제 발행 예약 완료'}catch(e){error.value=e.message}}
 const groups=computed(()=>base.value?[{title:draft.value.to+'행',indices:Array.from({length:base.value.turnIndex+1},(_,i)=>i)},{title:draft.value.from+'행',indices:Array.from({length:base.value.turnIndex},(_,i)=>base.value.turnIndex+1+i)}]:[])
+defineExpose({hasUnsavedChanges:()=>dirty.value})
 </script>
 <template>
  <div class="operation-editor">

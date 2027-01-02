@@ -4,7 +4,8 @@ import {normalizeStationLayout,initialRailStationLayout,railExplicitApproach,NOD
 import {defaultRailApproachLinks} from '../lib/rail-preview-geometry.mjs'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import RailStationLayoutEditor from './RailStationLayoutEditor.vue'
-const props=defineProps({network:Object,busy:Boolean,saveNode:Function})
+const props=defineProps({network:Object,initialName:String,busy:Boolean,saveNode:Function})
+const emit=defineEmits(['select-position'])
 const positions=computed(()=>props.network.stations.filter(n=>['station','construction','closed','passing','junction'].includes(n.type)))
 const selected=ref(''),selectedEdge=ref(''),draft=ref(null),original=ref(''),armed=ref(null),notice=ref(''),error=ref('')
 const node=computed(()=>positions.value.find(n=>n.name===selected.value))
@@ -28,9 +29,10 @@ function load(n){if(!n){draft.value=null;original.value='';return}
  draft.value=normalizeStationLayout(d,n.type);original.value=JSON.stringify(draft.value);armed.value=null
  if(!approaches.value.some(e=>e.id===selectedEdge.value))selectedEdge.value=approaches.value[0]?.id??''
 }
-watch(positions,rows=>{if(!rows.some(n=>n.name===selected.value))selected.value=rows[0]?.name??''},{immediate:true})
+watch(positions,rows=>{if(!rows.some(n=>n.name===selected.value))selected.value=rows.find(n=>n.name===props.initialName)?.name??rows[0]?.name??''},{immediate:true})
 watch(node,(n,old)=>{load(n);if(n?.name!==old?.name){notice.value='';error.value=''}},{immediate:true})
 watch(selectedEdge,()=>armed.value=null)
+watch(selected,name=>emit('select-position',name),{immediate:true})
 const dirty=computed(()=>!!draft.value&&JSON.stringify(draft.value)!==original.value)
 let release
 watch(dirty,v=>{if(v&&!release)release=beginProtectedRequest();else if(!v&&release){release();release=null}})
@@ -49,12 +51,13 @@ function disconnect(){if(armed.value===null)return;changeLinks(links.value.filte
 function resetApproach(){if(!edge.value||!draft.value||props.busy)return;draft.value=normalizeStationLayout({...draft.value,approachLinks:(draft.value.approachLinks??[]).filter(l=>l.sectionId!==edge.value.id)},node.value.type);armed.value=null}
 function resize(value){const count=Math.max(1,Math.min(STATION_TRACK_MAX,Math.trunc(Number(value)||1)));draft.value=normalizeStationLayout({...draft.value,trackCount:count},node.value.type);armed.value=null}
 async function save(){if(!draft.value||props.busy||!dirty.value)return;try{await props.saveNode(node.value.name,{type:node.value.type,stationLayout:draft.value},{layoutOnly:true});original.value=JSON.stringify(draft.value);notice.value='선로 연결 임시저장 완료 · 자정 발행 대기';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
+defineExpose({hasUnsavedChanges:()=>dirty.value})
 </script>
 <template>
  <section class="connection-editor" aria-label="분기선로 편집">
   <div class="connection-head"><strong>분기선로</strong><span>본선 연결 · 회차선</span></div>
   <p>역 또는 웨이포인트를 선택하고, 역내 선로와 다음 구간의 선로를 차례로 눌러 연결하세요. 자동 배선은 그대로 유지되며, 그린 배선만 실제 열차 경로에 반영됩니다.</p>
-  <label>위치<select :value="selected" :disabled="busy" aria-label="분기선로 위치" @change="switchNode($event.target.value)"><option v-for="n in positions" :key="n.name" :value="n.name">{{n.name}} · {{NODE_TYPES[n.type]}}</option></select></label>
+  <label>위치<select :value="selected" :disabled="busy" aria-label="분기선로 위치" @change="switchNode($event.target.value);$event.target.value=selected"><option v-for="n in positions" :key="n.name" :value="n.name">{{n.name}} · {{NODE_TYPES[n.type]}}</option></select></label>
   <template v-if="node&&draft">
    <label v-if="node.type==='junction'">분기점 내부 선로 수<input type="number" :min="1" :max="STATION_TRACK_MAX" :value="draft.trackCount" :disabled="busy" @change="resize($event.target.value)"/></label>
    <p v-else>역내 {{draft.trackCount}}선 · 선로 수와 승강장은 역 메뉴에서 설정합니다.</p>

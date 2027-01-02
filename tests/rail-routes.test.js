@@ -32,7 +32,8 @@ test('rail editor, operation board and world board share the published or owner-
  assert.match(world,/<RailOperationBoard key="rail-world" grid-mode :routes="railRoutes" :network="railNetwork"/)
  assert.match(world,/rail-world[^\n]+pcOnly:true/)
  assert.match(world,/rail-connections[^\n]+pcOnly:true/)
- assert.match(world,/<RailConnectionEditor v-if="railPublisher&&desktopMode"/)
+ assert.match(world,/<aside v-if="railPublisher&&desktopMode&&worldPanel"/)
+ assert.match(world,/<RailConnectionEditor v-else-if="worldPanel===\'connections\'"/)
  assert.match(world,/readRailRoutes\(railSource.value\)/)
  assert.match(world,/props.stageRailNetwork\(upsertRailRoute\(railSource.value,draft\)\)/)
  assert.doesNotMatch(world,/writeBoardSave\(localStorage,saved\)/)
@@ -48,4 +49,16 @@ test('new appended or reverse-entered sections inherit the existing physical run
   assert.equal(railStationDirectionLabel(network,'금촌','up'),'↑ 월롱 방면')
   assert.deepEqual(next.railSegmentSettings[key],base.railSegmentSettings[key])
  }
+})
+
+test('the PC wiring board opens all editors inline and keeps the observation board read-only',async()=>{
+ const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8'),board=await readFile(new URL('../src/components/RailOperationBoard.vue',import.meta.url),'utf8')
+ assert.match(world,/key="rail-wiring" grid-mode :editable="railPublisher&&desktopMode"/)
+ assert.match(world,/@edit-node="editWorldNode" @edit-section="editWorldSection"/)
+ for(const panel of ['routes','section','node','connections','trains','operations'])assert.ok(world.includes("worldPanel==='"+panel+"'"))
+ assert.match(world,/hasUnsavedChanges/)
+ assert.match(world,/key="rail-world" grid-mode :routes="railRoutes"/)
+ assert.match(world,/key="rail-normal" :routes="railRoutes"/)
+ assert.match(board,/<path v-if="editable" class="edit-hit"/)
+ assert.match(board,/if\(props.editable\)\{emit\('edit-node',name\);return\}/)
 })

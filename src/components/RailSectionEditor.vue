@@ -2,7 +2,8 @@
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {defaultTrackConfig,normalizeTrackConfig,normalizeRailDistance,resizeTrackConfig,trackGroup,TRAIN_TYPES,TRACK_LABELS} from '../lib/rail-network.mjs'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
-const props=defineProps({network:{type:Object,required:true},busy:Boolean,saveSection:{type:Function,required:true}})
+const props=defineProps({network:{type:Object,required:true},initialSectionId:String,busy:Boolean,saveSection:{type:Function,required:true}})
+const emit=defineEmits(['select-section'])
 const selected=ref(''),draft=ref(defaultTrackConfig()),notice=ref(''),error=ref('')
 const section=computed(()=>props.network.sections.find(s=>s.id===selected.value))
 const original=ref(JSON.stringify(draft.value))
@@ -10,8 +11,10 @@ let release
 const dirtyForm=computed(()=>JSON.stringify(draft.value)!==original.value)
 watch(dirtyForm,dirty=>{if(dirty&&!release)release=beginProtectedRequest();else if(!dirty&&release){release();release=null}})
 onUnmounted(()=>release?.())
-watch(()=>props.network.sections,sections=>{if(!sections.some(s=>s.id===selected.value))selected.value=sections[0]?.id??''},{immediate:true})
+watch(()=>props.network.sections,sections=>{if(!sections.some(s=>s.id===selected.value))selected.value=sections.find(s=>s.id===props.initialSectionId)?.id??sections[0]?.id??''},{immediate:true})
 watch(section,(value,previous)=>{draft.value=normalizeTrackConfig(value);original.value=JSON.stringify(draft.value);if(value?.id!==previous?.id){notice.value='';error.value=''}},{immediate:true})
+watch(selected,id=>emit('select-section',id),{immediate:true})
+function changeSelected(id){if(dirtyForm.value&&!confirm('편집 중인 내용을 취소할까요?'))return;selected.value=id}
 function cancelEdit(){draft.value=normalizeTrackConfig(section.value);original.value=JSON.stringify(draft.value);error.value='';notice.value=''}
 function setCount(value){draft.value=resizeTrackConfig(draft.value,Number(value));notice.value=''}
 async function save(){
@@ -23,11 +26,12 @@ async function save(){
  }catch(e){error.value=e.message||'저장하지 못했습니다.'}
 }
 function groupName(i){const group=trackGroup(draft.value.trackCount,i);return group==='outer'?'외측':group==='inner'?'내측':'본선'}
+defineExpose({hasUnsavedChanges:()=>dirtyForm.value})
 </script>
 <template>
  <section v-if="network.sections.length" class="section-editor" aria-label="선로 구간 설정">
   <div class="seg-title"><strong>역 사이 선로 설정</strong><span>{{network.sections.length}}개 구간</span></div>
-  <label>역 사이 구간<select v-model="selected" aria-label="선로 구간"><option v-for="s in network.sections" :key="s.id" :value="s.id">{{s.a}} ↔ {{s.b}}{{s.routes.length>1?' · 공용':''}}</option></select></label>
+  <label>역 사이 구간<select :value="selected" aria-label="선로 구간" @change="changeSelected($event.target.value);$event.target.value=selected"><option v-for="s in network.sections" :key="s.id" :value="s.id">{{s.a}} ↔ {{s.b}}{{s.routes.length>1?' · 공용':''}}</option></select></label>
   <template v-if="section">
    <p class="route-names">이용 구간: {{section.routes.join(' · ')}}</p>
    <label>역간 거리 (km)<input v-model.number="draft.distanceKm" type="number" min="0.001" max="20000" step="0.001" placeholder="미설정" aria-label="구간 거리" /></label>

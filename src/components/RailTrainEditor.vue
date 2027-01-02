@@ -36,6 +36,7 @@ async function submit(){
 }
 async function remove(model){if(!props.canEdit||props.busy||!confirm(model.name+' 열차를 삭제할까요?'))return;try{await props.removeTrain(model.id);if(draft.value.id===model.id)reset();notice.value='열차 삭제 발행 예약 완료'}catch(e){error.value=e.message||'삭제하지 못했습니다.'}}
 async function applySettings(){if(!props.canEdit||props.busy||props.hasTimetables)return;try{await props.saveSettings(settingsDraft.value);notice.value='관람 설정 임시저장 완료 · 자정 발행 대기';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
+defineExpose({hasUnsavedChanges:()=>dirty.value})
 </script>
 <template>
  <div class="train-editor">

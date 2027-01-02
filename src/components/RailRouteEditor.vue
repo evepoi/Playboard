@@ -4,7 +4,7 @@ import {parseStationLines} from '../lib/rail-routes.mjs'
 import {sectionKey,normalizeRailDistance} from '../lib/rail-network.mjs'
 import RailSectionEditor from './RailSectionEditor.vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
-const props=defineProps({routes:{type:Array,required:true},busy:Boolean,saveRoute:{type:Function,required:true},removeRoute:{type:Function,required:true},network:{type:Object,required:true},saveSection:{type:Function,required:true}})
+const props=defineProps({routes:{type:Array,required:true},routeOnly:Boolean,busy:Boolean,saveRoute:{type:Function,required:true},removeRoute:{type:Function,required:true},network:{type:Object,required:true},saveSection:{type:Function,required:true}})
 const construction=ref(false)
 const editId=ref(null),name=ref(''),stationsText=ref(''),distanceDraft=ref({}),notice=ref(''),error=ref('')
 const stations=computed(()=>parseStationLines(stationsText.value))
@@ -27,6 +27,7 @@ async function submit(){
  }catch(e){error.value=e?.message||'저장에 실패했습니다.';notice.value=''}
 }
 async function remove(route){if(props.busy||!confirm(route.name+' 노선을 삭제할까요?'))return;try{await props.removeRoute(route.id);if(editId.value===route.id)reset();notice.value='노선 삭제 발행 예약 완료.'}catch(e){error.value=e?.message||'삭제에 실패했습니다.'}}
+defineExpose({hasUnsavedChanges:()=>dirty.value})
 </script>
 <template>
  <div class="route-editor">
@@ -46,7 +47,7 @@ async function remove(route){if(props.busy||!confirm(route.name+' 노선을 삭�
     <button type="button" @click="edit(r)">수정</button><button type="button" class="delete" :aria-label="r.name+' 삭제'" :disabled="busy" @click="remove(r)">삭제</button>
    </div>
   </section>
-  <RailSectionEditor class="section-settings" :network="network" :busy="busy" :save-section="saveSection" />
+  <RailSectionEditor v-if="!routeOnly" class="section-settings" :network="network" :busy="busy" :save-section="saveSection" />
  </div>
 </template>
 <style scoped>

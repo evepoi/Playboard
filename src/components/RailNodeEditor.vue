@@ -3,7 +3,8 @@ import {computed,ref,watch,onUnmounted} from 'vue'
 import {normalizeNodeConfig,NODE_TYPES,isSidingType,sidingAccessRows,normalizeStationLayout,isTrackLayoutType,STATION_TRACK_MAX,directionalStationApproaches,initialRailStationLayout} from '../lib/rail-network.mjs'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import RailStationLayoutEditor from './RailStationLayoutEditor.vue'
-const props=defineProps({nodes:{type:Array,required:true},network:{type:Object,required:true},models:{type:Array,default:()=>[]},busy:Boolean,saveNode:{type:Function,required:true}})
+const props=defineProps({nodes:{type:Array,required:true},network:{type:Object,required:true},models:{type:Array,default:()=>[]},initialName:String,busy:Boolean,saveNode:{type:Function,required:true}})
+const emit=defineEmits(['select-position'])
 const selected=ref(''),type=ref('station'),transfer=ref('auto'),transferGroup=ref(''),stopMinutes=ref(1),turnMinutes=ref(2),formationAllowed=ref(false),platform=ref('unspecified'),platformCount=ref(null),platformTracks=ref([]),stationLayout=ref(normalizeStationLayout({trackCount:2})),sidingCount=ref(1),sidingConnections=ref([]),notice=ref(''),error=ref('')
 const isPassing=computed(()=>type.value==='passing')
 const nodeTypes=computed(()=>Object.fromEntries(Object.entries(NODE_TYPES).filter(([key])=>key!=='turnback'||type.value==='turnback')))
@@ -27,16 +28,19 @@ let release
 const dirtyForm=computed(()=>original.value!==''&&currentData()!==original.value)
 watch(dirtyForm,dirty=>{if(dirty&&!release)release=beginProtectedRequest();else if(!dirty&&release){release();release=null}})
 onUnmounted(()=>release?.())
-watch(()=>props.nodes,nodes=>{if(!nodes.some(n=>n.name===selected.value))selected.value=nodes[0]?.name??''},{immediate:true})
+watch(()=>props.nodes,nodes=>{if(!nodes.some(n=>n.name===selected.value))selected.value=nodes.find(n=>n.name===props.initialName)?.name??nodes[0]?.name??''},{immediate:true})
 function loadNode(value){const data=normalizeNodeConfig(value);type.value=data.type;transfer.value=data.transfer===true?'yes':data.transfer===false?'no':'auto';transferGroup.value=data.transferGroup??'';stopMinutes.value=data.stopMinutes??1;turnMinutes.value=data.turnMinutes??2;formationAllowed.value=data.formationAllowed??data.type==='depot';platform.value=data.platform;platformCount.value=data.platformCount;platformTracks.value=data.platformTracks??[];stationLayout.value=data.stationLayout??initialRailStationLayout(props.network,value?.name,data.type);sidingCount.value=data.sidingCount??1;sidingConnections.value=data.sidingConnections??[];original.value=currentData();}
 watch(node,(value,previous)=>{loadNode(value);if(value?.name!==previous?.name){notice.value='';error.value=''}},{immediate:true})
+watch(selected,name=>emit('select-position',name),{immediate:true})
+function changeSelected(name){if(dirtyForm.value&&!confirm('편집 중인 내용을 취소할까요?'))return;selected.value=name}
 function cancelEdit(){loadNode(node.value);error.value='';notice.value=''}
 async function save(){if(!node.value||props.busy)return;try{if(['station','construction'].includes(type.value)&&(!Number.isInteger(stopMinutes.value)||stopMinutes.value<1||stopMinutes.value>120||!Number.isInteger(turnMinutes.value)||turnMinutes.value<1||turnMinutes.value>120))throw Error('정차·회차시간은 1~120분으로 입력해 주세요.');if(sidingType.value&&!turnbackType.value&&(!Number.isSafeInteger(Number(sidingCount.value))||Number(sidingCount.value)<1))throw Error('유치선 수를 1 이상의 정수로 입력해 주세요.');const transferOnly=original.value!==''&&currentData()!==original.value&&nonTransferData(currentData())===nonTransferData(original.value);await props.saveNode(node.value.name,{type:type.value,...(transfer.value==='auto'?{}:{transfer:transfer.value==='yes'}),...(['station','construction'].includes(type.value)&&transfer.value!=='no'&&transferGroup.value.trim()?{transferGroup:transferGroup.value.trim()}:{}),...(['station','construction'].includes(type.value)?{stopMinutes:stopMinutes.value,turnMinutes:turnMinutes.value}:{}),...(['station','construction','depot'].includes(type.value)?{formationAllowed:formationAllowed.value}:{}),platform:platform.value,platformCount:platformCount.value,platformTracks:platformTracks.value,stationLayout:stationLayout.value,sidingCount:turnbackType.value?stationLayout.value.trackCount:sidingCount.value,sidingConnections:sidingConnections.value},{transferOnly});notice.value='위치 설정 임시저장 완료 · 자정 발행 대기';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
+defineExpose({hasUnsavedChanges:()=>dirtyForm.value})
 </script>
 <template>
  <section v-if="nodes.length" class="node-editor" aria-label="역·차고지·유치선·웨이포인트 설정">
   <div class="node-header"><strong>역·폐역·차고지·유치선·웨이포인트 설정</strong><span>{{nodes.length}}개 위치</span></div>
-  <label>위치<select v-model="selected" aria-label="역·차고지·유치선·웨이포인트 선택"><option v-for="n in nodes" :key="n.name" :value="n.name">{{n.name}}{{n.routes.length>1?' · 공용':''}}</option></select></label>
+  <label>위치<select :value="selected" aria-label="역·차고지·유치선·웨이포인트 선택" @change="changeSelected($event.target.value);$event.target.value=selected"><option v-for="n in nodes" :key="n.name" :value="n.name">{{n.name}}{{n.routes.length>1?' · 공용':''}}</option></select></label>
   <template v-if="node">
    <div class="node-fields">
     <label>유형<select :value="type" aria-label="위치 유형" @change="changeType($event.target.value)"><option v-for="(label,key) in nodeTypes" :key="key" :value="key" :disabled="key==='turnback'">{{key==='turnback'?'기존 회차유치선':label}}</option></select></label>

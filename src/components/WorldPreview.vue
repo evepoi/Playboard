@@ -6,6 +6,7 @@ import LunaProjectCard from './LunaProjectCard.vue'
 import RailRouteEditor from './RailRouteEditor.vue'
 import RailNodeEditor from './RailNodeEditor.vue'
 import RailConnectionEditor from './RailConnectionEditor.vue'
+import RailSectionEditor from './RailSectionEditor.vue'
 import RailOperationBoard from './RailOperationBoard.vue'
 import RailTrainEditor from './RailTrainEditor.vue'
 import RailTimetableEditor from './RailTimetableEditor.vue'
@@ -60,6 +61,25 @@ async function saveRailOperationGroup(id,group){ensureRailEdit();await props.sta
 async function deleteRailTimetable(id){ensureRailEdit();await props.stageRailNetwork(removeRailTimetable(railSource.value,id))}
 async function saveRailPreviewSettings(settings){ensureRailEdit();if(railTimetables.value.length)throw Error('시간표가 등록되어 시범 관람 설정은 비활성화되었습니다.');await props.stageRailNetwork(updateRailPreviewSettings(railSource.value,settings))}
 async function importLegacyRail(){try{ensureRailEdit();await props.stageRailNetwork(legacyRail.value);railImportError.value=''}catch(e){railImportError.value=e.message||'발행 예약 실패'}}
+const wiringPanels=[{id:'routes',label:'공용구간'},{id:'section',label:'구간 선로'},{id:'node',label:'역·시설'},{id:'connections',label:'분기·회차'},{id:'trains',label:'열차'},{id:'operations',label:'열차운행'}]
+const WIRING_VIEW_KEY='playboard-rail-wiring-panel-v1'
+function loadWiringView(){try{return JSON.parse(sessionStorage.getItem(WIRING_VIEW_KEY)||'{}')??{}}catch{return {}}}
+const wiringView=loadWiringView(),worldPanel=ref(wiringPanels.some(p=>p.id===wiringView.panel)?wiringView.panel:''),worldNodeTarget=ref(typeof wiringView.node==='string'?wiringView.node:''),worldSectionTarget=ref(typeof wiringView.section==='string'?wiringView.section:''),worldEditorKey=ref(0),worldEditorRef=ref(null)
+function persistWiringView(){try{sessionStorage.setItem(WIRING_VIEW_KEY,JSON.stringify({panel:worldPanel.value,node:worldNodeTarget.value,section:worldSectionTarget.value}))}catch{}}
+function canLeaveWiringEditor(){return !props.syncBusy&&!props.railBusy&&(!worldEditorRef.value?.hasUnsavedChanges?.()||confirm('저장하지 않은 수정사항을 취소할까요?'))}
+function openWorldPanel(tab,target){
+ if(!props.railPublisher||!desktopMode.value)return
+ const same=worldPanel.value===tab&&(target===undefined||target===(tab==='section'?worldSectionTarget.value:worldNodeTarget.value))
+ if(same)return
+ if(!canLeaveWiringEditor())return
+ if(target!==undefined){if(tab==='section')worldSectionTarget.value=target;else worldNodeTarget.value=target}
+ worldPanel.value=tab;worldEditorKey.value++;persistWiringView()
+}
+function closeWorldPanel(){if(!canLeaveWiringEditor())return;worldPanel.value='';worldEditorKey.value++;persistWiringView()}
+function editWorldNode(name){const n=railNetwork.value.stations.find(s=>s.name===name);if(n)openWorldPanel(n.type==='junction'||worldPanel.value==='connections'&&['station','construction','closed','passing'].includes(n.type)?'connections':'node',name)}
+function syncWorldNode(name){worldNodeTarget.value=name;persistWiringView()}
+function syncWorldSection(id){worldSectionTarget.value=id;persistWiringView()}
+function editWorldSection(id){if(railNetwork.value.sections.some(e=>e.id===id))openWorldPanel('section',id)}
 const visibleProjects=computed(()=>visibleProjectQueue(projectEntries,now.value))
 const currentDialogue=computed(()=>resolveLunaDialogue(lunaDialogues,lunaNpcs,visibleProjects.value,now.value))
 const minyoungPhotos=computed(()=>lunaPhotos.filter(photo=>photo.npcId==='park-min-young'&&photo.fictional===true&&Number.isFinite(Date.parse(photo.capturedAt))&&Date.parse(photo.capturedAt)<=now.value).sort((a,b)=>Date.parse(b.capturedAt)-Date.parse(a.capturedAt)))
@@ -68,7 +88,7 @@ const menus=[
  {id:'rail-world',label:'철도 월드판',title:'철도 월드판 격자',desktopOnly:true,pcOnly:true,icon:'M3 3h18v18H3ZM9 3v18M15 3v18M3 9h18M3 15h18'},
  {id:'rail-editor',label:'철도망',title:'철도망 설정',desktopOnly:true,icon:'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4'},
  {id:'rail-stations',label:'역',title:'역 및 철도 시설 설정',desktopOnly:true,icon:'M3 20h18M5 20V7l7-4 7 4v13M8 11h8M8 15h8'},
- {id:'rail-connections',label:'분기선로',title:'분기선로 및 회차선 설정',desktopOnly:true,pcOnly:true,icon:'M5 3v18M19 3v5l-7 7v6M5 12l7-7V3'},
+ {id:'rail-connections',label:'배선편집판',title:'배선편집판 · 철도 설정',desktopOnly:true,pcOnly:true,icon:'M5 3v18M19 3v5l-7 7v6M5 12l7-7V3'},
  {id:'rail-trains',label:'열차',title:'철도 열차 설정',desktopOnly:true,icon:'M6 3h12v14H6ZM6 12h12M8 15h.01M16 15h.01M9 17l-3 4m9-4 3 4'},
  {id:'rail-timetable',label:'열차운행',title:'열차운행 등록',desktopOnly:true,icon:'M4 4h16v16H4ZM4 9h16M10 9v11M14 4v5'},
  {id:'air',label:'항공',icon:'M12 2v20M12 7 3 13v3l9-3 9 3v-3l-9-6ZM12 18l-4 3m4-3 4 3'},
@@ -84,7 +104,7 @@ const updateDesktop=e=>{desktopMode.value=e.matches;mobileRailOpen.value=false}
 const visibleMenus=computed(()=>menus.filter(menu=>!menu.desktopOnly||desktopMode.value))
 const currentMenu=computed(()=>menus.some(menu=>menu.id===activeMenu.value&&(!menu.pcOnly||desktopMode.value))?activeMenu.value:'rail')
 const activeLabel=computed(()=>{const menu=menus.find(m=>m.id===currentMenu.value);return menu?.title||menu?.label||'철도'})
-function selectMenu(id){mobileRailOpen.value=!desktopMode.value&&id==='rail'?(currentMenu.value==='rail'?!mobileRailOpen.value:true):false;activeMenu.value=id;try{sessionStorage.setItem(MENU_KEY,id)}catch{}}
+function selectMenu(id){if(currentMenu.value==='rail-connections'&&id!=='rail-connections'&&!canLeaveWiringEditor())return;mobileRailOpen.value=!desktopMode.value&&id==='rail'?(currentMenu.value==='rail'?!mobileRailOpen.value:true):false;activeMenu.value=id;try{sessionStorage.setItem(MENU_KEY,id)}catch{}}
 
 function exportSave(){return exportBoardSave(world.value,props.standardClock())}
 function importSave(save){
@@ -152,7 +172,24 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <RailRouteEditor v-if="railPublisher" :routes="railRoutes" :busy="syncBusy||railBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" />
     </template>
     <template v-else-if="currentMenu==='rail-stations'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailNodeEditor v-if="railPublisher" :nodes="railNetwork.stations" :network="railNetwork" :models="railTrains" :busy="syncBusy||railBusy" :save-node="saveNode" /><p v-if="railPublisher&&!railNetwork.stations.length" class="project-empty">철도망에서 공용구간을 먼저 등록하세요.</p></template>
-    <template v-else-if="currentMenu==='rail-connections'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailConnectionEditor v-if="railPublisher&&desktopMode" :network="railNetwork" :busy="syncBusy||railBusy" :save-node="saveNode" /></template>
+    <template v-else-if="currentMenu==='rail-connections'">
+      <div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span><span v-else>역·웨이포인트 또는 선로를 누르면 설정창이 열립니다.</span></div>
+      <div v-if="railPublisher&&desktopMode" class="wiring-toolbar" aria-label="배선편집판 메뉴">
+       <button v-for="panel in wiringPanels" :key="panel.id" :class="{active:worldPanel===panel.id}" :aria-pressed="worldPanel===panel.id" :disabled="railBusy||syncBusy" @click="openWorldPanel(panel.id)">{{panel.label}}</button>
+      </div>
+      <div class="wiring-workspace" :class="{'has-panel':railPublisher&&desktopMode&&worldPanel}">
+       <div class="wiring-map"><RailOperationBoard key="rail-wiring" grid-mode :editable="railPublisher&&desktopMode" :edit-node-name="worldNodeTarget" :edit-section-id="worldSectionTarget" :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" :timetables="railTimetables" :standard-clock="standardClock" @edit-node="editWorldNode" @edit-section="editWorldSection" /></div>
+       <aside v-if="railPublisher&&desktopMode&&worldPanel" class="wiring-panel" aria-label="배선편집 설정창">
+        <div class="wiring-panel-head"><strong>{{wiringPanels.find(p=>p.id===worldPanel)?.label}}</strong><button :disabled="railBusy||syncBusy" @click="closeWorldPanel">닫기</button></div>
+        <RailRouteEditor v-if="worldPanel==='routes'" :key="worldEditorKey" ref="worldEditorRef" route-only :routes="railRoutes" :busy="syncBusy||railBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" />
+        <RailSectionEditor v-else-if="worldPanel==='section'" :key="worldEditorKey" ref="worldEditorRef"  :initial-section-id="worldSectionTarget" @select-section="syncWorldSection" :network="railNetwork" :busy="syncBusy||railBusy" :save-section="saveSection" />
+        <RailNodeEditor v-else-if="worldPanel==='node'" :key="worldEditorKey" ref="worldEditorRef"  :initial-name="worldNodeTarget" @select-position="syncWorldNode" :nodes="railNetwork.stations" :network="railNetwork" :models="railTrains" :busy="syncBusy||railBusy" :save-node="saveNode" />
+        <RailConnectionEditor v-else-if="worldPanel==='connections'" :key="worldEditorKey" ref="worldEditorRef"  :initial-name="worldNodeTarget" @select-position="syncWorldNode" :network="railNetwork" :busy="syncBusy||railBusy" :save-node="saveNode" />
+        <RailTrainEditor v-else-if="worldPanel==='trains'" :key="worldEditorKey" ref="worldEditorRef" :models="railTrains" :settings="railPreviewSettings" :has-timetables="railTimetables.length>0" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-train="saveRailTrain" :remove-train="deleteRailTrain" :save-settings="saveRailPreviewSettings" />
+        <RailTimetableEditor v-else-if="worldPanel==='operations'" :key="worldEditorKey" ref="worldEditorRef" :routes="railRoutes" :network="railNetwork" :models="railTrains" :timetables="railTimetables" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-timetable="saveRailTimetable" :remove-timetable="deleteRailTimetable" :rebalance-timetables="rebalanceRailTimetables" :save-group="saveRailOperationGroup" :standard-clock="standardClock" />
+       </aside>
+      </div>
+    </template>
     <template v-else-if="currentMenu==='rail-trains'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTrainEditor :models="railTrains" :settings="railPreviewSettings" :has-timetables="railTimetables.length>0" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-train="saveRailTrain" :remove-train="deleteRailTrain" :save-settings="saveRailPreviewSettings" /></template>
     <template v-else-if="currentMenu==='rail-timetable'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTimetableEditor :routes="railRoutes" :network="railNetwork" :models="railTrains" :timetables="railTimetables" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-timetable="saveRailTimetable" :remove-timetable="deleteRailTimetable" :rebalance-timetables="rebalanceRailTimetables" :save-group="saveRailOperationGroup" :standard-clock="standardClock" /></template>
     <template v-else-if="currentMenu==='rail'"><div class="rail-data-status"><strong>{{railStatus}}</strong></div><RailOperationBoard key="rail-normal" :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" :timetables="railTimetables" :standard-clock="standardClock" /></template>
@@ -262,4 +299,5 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 .content-view,.content-menu,.npc-lightbox{scrollbar-width:none;-ms-overflow-style:none}
 .content-view::-webkit-scrollbar,.content-menu::-webkit-scrollbar,.npc-lightbox::-webkit-scrollbar{display:none}
 .rail-data-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#aab8ca;font:12px/1.4 system-ui}.rail-data-status strong{color:#d8b97e;font:600 12px system-ui}.rail-data-status button{width:auto;min-width:0;min-height:30px;white-space:nowrap;padding:5px 9px;border:1px solid #d8b97e;border-radius:6px;background:#253347;color:#f2e3c2;font:600 12px system-ui}
+.wiring-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.wiring-toolbar button,.wiring-panel-head button{width:auto;min-height:34px;padding:6px 11px;border:1px solid #45546a;border-radius:6px;color:#e8edf5;background:#253347;font:600 12px system-ui;white-space:nowrap}.wiring-toolbar button.active{background:#d8b97e;color:#172131}.wiring-workspace{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;min-width:0;gap:12px}.wiring-workspace.has-panel{grid-template-columns:minmax(0,1fr) minmax(380px,520px)}.wiring-map{min-width:0}.wiring-panel{display:grid;gap:10px;min-width:0;min-height:0;max-height:78dvh;overflow:auto;scrollbar-width:thin;padding:8px;border:1px solid #344154;border-radius:8px;background:#101722}.wiring-panel-head{display:flex;justify-content:space-between;align-items:center;color:#f2e3c2;position:sticky;top:0;z-index:3;background:#101722;padding:4px 0}.wiring-panel :deep(.route-editor),.wiring-panel :deep(.operation-editor),.wiring-panel :deep(.train-editor){grid-template-columns:minmax(0,1fr)}.wiring-panel :deep(.wiring-scroll){max-width:100%}@media(max-width:1100px){.wiring-workspace.has-panel{grid-template-columns:minmax(0,1fr)}.wiring-panel{max-height:none}}
 </style>
