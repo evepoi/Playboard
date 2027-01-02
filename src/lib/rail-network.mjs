@@ -32,6 +32,7 @@ export function initialRailStationLayout(network,name,type='station'){
 }
 export function railStationDirectionLabel(network,name,direction){
  if(direction==='both')return '양방향'
+ if(direction!=='up'&&direction!=='down')return '미설정'
  const names=[...new Set(directionalStationApproaches(network,name,direction).map(x=>x.name))]
  return (direction==='up'?'↑ ':'↓ ')+(names.length?names.join(' / ')+' 방면':direction==='up'?'상행':'하행')
 }

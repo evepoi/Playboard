@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows,sidingAccessRows,normalizeStationLayout,stationTrackPlatforms,stationApproaches,turnbackLayoutForSection,resolveTurnbackApproach,defaultApproachTracks} from '../src/lib/rail-network.mjs'
+import {railStationDirectionLabel,STATION_DIRECTIONS,buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows,sidingAccessRows,normalizeStationLayout,stationTrackPlatforms,stationApproaches,turnbackLayoutForSection,resolveTurnbackApproach,defaultApproachTracks} from '../src/lib/rail-network.mjs'
 import {exportBoardSave} from '../src/lib/board-save.mjs'
 const routes=[{id:'a',name:'경부선',stations:['서울','용산','구로','수원']},{id:'b',name:'경인선',stations:['용산','서울','구로','인천']},{id:'c',name:'지선',stations:['구로','용산','서울','인천']}]
 test('shared station and reverse segment are deduplicated, unrelated edges remain distinct',()=>{
@@ -180,4 +180,11 @@ test('turnback connection configuration survives normalization and route resolut
  const routes=[{name:'본선',stations:['A','B']}],id=sectionKey('A','B'),layout={trackCount:2,turnbacks:{up:{count:1,connection:'crossover',trackIds:[1,2],approachTracks:[{role:'main'},{role:'turnback',end:'terminal'},{role:'main'}]}}}
  const save=updateNodeConfig({},'B',{type:'station',stationLayout:layout}),b=buildRailNetwork(routes,{},save.railNodeSettings).stations[1]
  assert.equal(b.stationLayout.turnbacks.up.connection,'crossover');assert.equal(b.stationLayout.turnbacks.up.approach,id)
+})
+
+test('station direction choices display unspecified separately from the single down direction',()=>{
+ const net=buildRailNetwork([{id:'r',name:'경의선',stations:['파주','월롱','금촌']}])
+ const labels=Object.keys(STATION_DIRECTIONS).map(direction=>railStationDirectionLabel(net,'월롱',direction))
+ assert.deepEqual(labels,['미설정','↑ 파주 방면','↓ 금촌 방면','양방향'])
+ assert.equal(new Set(labels).size,labels.length)
 })
