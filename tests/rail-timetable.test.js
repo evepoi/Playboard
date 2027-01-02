@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {buildRailNetwork,sectionKey} from '../src/lib/rail-network.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
-import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall} from '../src/lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable} from '../src/lib/rail-timetable.mjs'
 const model={id:'train',name:'완행',kind:'metro-local',cars:6,maxSpeed:100,platform:'high',weight:3,enabled:true}
 const route={id:'route',name:'노선',stations:['A','W','B','Y']}
 const nodes={A:{type:'station',platform:'high'},W:{type:'junction'},B:{type:'station',platform:'high'},Y:{type:'turnback',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'turnback',approach:sectionKey('B','Y'),end:'terminal'}]}}}
@@ -87,4 +87,26 @@ test('transfer station designation survives shared network publication',()=>{
  assert.equal(published.railNodeSettings.W.transfer,undefined)
  const net=buildRailNetwork(routes,{},published.railNodeSettings);assert.deepEqual(net.stations.find(n=>n.name==='B').routes,['노선','연결 노선'])
  assert.deepEqual(findRailTimetablePath(net,'A','C'),['A','W','B','C'])
+})
+
+test('auto departure chooses a free slot without moving existing trains',()=>{
+ const other=resolveRailTimetable({...row,headway:20,lastDeparture:'09:40'},network,[model])
+ const draft={...row,id:'auto',departure:'',headway:20}
+ const result=placeUntimedRailTimetable(draft,network,[model],[other],at(9,0))
+ const p=resolveRailTimetable(result,network,[model])
+ assert.equal(p.row.headway,20);assert.equal(railTimetableConflicts(p,[other]),null)
+ assert.ok(result.anchorAt>at(9,0));assert.equal(other.row.departure,'09:00')
+ assert.equal(activeRailTimetables([p],result.anchorAt)[0].leg.from,'A')
+ assert.equal(placeUntimedRailTimetable(result,network,[model],[other],at(10,0)).anchorAt,result.anchorAt)
+})
+test('automatic frequency leaves room and explicit fleet count sets capacity from roundtrip',()=>{
+ const other=resolveRailTimetable({...row,departure:'09:00'},network,[model])
+ const full=placeUntimedRailTimetable({...row,id:'auto',departure:'',autoDispatch:true},network,[model],[other],at(9,0))
+ const p=resolveRailTimetable(full,network,[model]);assert.ok(p.row.autoDispatch);assert.equal(railTimetableConflicts(p,[other]),null)
+ assert.equal(p.row.headway,undefined);assert.ok(p.headway>=p.cycle)
+ const fleet=resolveRailTimetable({...row,departure:'',fleetSize:2},network,[model])
+ assert.equal(fleet.headway,8);assert.equal(Math.ceil(fleet.cycle/fleet.headway),2)
+ assert.equal(normalizeRailTimetable({...row,fleetSize:2,headway:10}),null)
+ const fixed=placeUntimedRailTimetable({...row,id:'fixed',autoDispatch:true,departure:'10:00'},network,[model],[other],at(9,0))
+ assert.equal(fixed.departure,'10:00');assert.equal(railTimetableConflicts(resolveRailTimetable(fixed,network,[model]),[other]),null)
 })

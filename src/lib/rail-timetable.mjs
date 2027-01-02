@@ -16,9 +16,13 @@ export function normalizeRailTimetable(raw){
  if(legs.reduce((s,l)=>s+l.minutes,0)+raw.dwell.reduce((s,n)=>s+n,0)+turnMinutes>=DAY)return null
  const headway=raw.headway===undefined||raw.headway===null||raw.headway===''?null:raw.headway
  if(headway!==null&&!integer(headway,1,DAY))return null
- const lastDeparture=raw.lastDeparture??'';if(lastDeparture!==''&&(headway===null||raw.departure===''||parseRailTime(lastDeparture)===null))return null
+ const fleetSize=raw.fleetSize===undefined||raw.fleetSize===null||raw.fleetSize===''?null:raw.fleetSize
+ if(fleetSize!==null&&(!integer(fleetSize,1,120)||headway!==null))return null
+ const autoDispatch=raw.autoDispatch===true&&fleetSize===null&&headway===null
+ const autoHeadway=autoDispatch&&integer(raw.autoHeadway,legs.reduce((sum,l)=>sum+l.minutes,0)+raw.dwell.reduce((sum,n)=>sum+n,0)+turnMinutes,DAY)?raw.autoHeadway:null
+ const lastDeparture=raw.lastDeparture??'';if(lastDeparture!==''&&((headway===null&&fleetSize===null&&!autoDispatch)||raw.departure===''||parseRailTime(lastDeparture)===null))return null
  const anchorAt=raw.departure===''&&Number.isSafeInteger(raw.anchorAt)&&raw.anchorAt>0?raw.anchorAt:null
- return {id,name,modelId,departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],turnIndex,turnMinutes,turnMode,turnTrack,...(headway===null?{}:{headway}),...(lastDeparture?{lastDeparture}:{}),...(anchorAt?{anchorAt}:{})}
+ return {id,name,modelId,departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],turnIndex,turnMinutes,turnMode,turnTrack,...(headway===null?{}:{headway}),...(fleetSize===null?{}:{fleetSize}),...(autoDispatch?{autoDispatch:true}:{}),...(autoHeadway===null?{}:{autoHeadway}),...(lastDeparture?{lastDeparture}:{}),...(anchorAt?{anchorAt}:{})}
 }
 export function normalizeRailTimetableList(rows=[]){
  if(!Array.isArray(rows)||rows.length>2000)return null
@@ -84,7 +88,7 @@ export function resolveRailTimetable(raw,network,models){
 const localMinute=ms=>ms/60000+540
 export function railTimetableDepartures(plan){
  const row=plan.row,repeat=row.departure===''
- const headway=row.headway??(repeat?plan.cycle:null)
+ const headway=row.headway??(row.fleetSize?Math.ceil(plan.cycle/row.fleetSize):row.autoHeadway??(repeat||row.autoDispatch?plan.cycle:null))
  const first=repeat&&row.anchorAt?((localMinute(row.anchorAt)%DAY)+DAY)%DAY+row.dwell[0]:plan.origin
  if(headway===null)return {headway:null,departures:[first]}
  // An untimed service begins when saved. Its daily dispatch cycle never puts
@@ -143,6 +147,79 @@ export function railTimetableConflicts(plan,others){
   }
  }
  return null
+}
+// Automatic departures are inserted into the existing daily block and station
+// reservations rather than shifting other services. Each offset repeats daily.
+function mergedWindows(windows){
+ const result=[]
+ for(const w of windows){
+  const last=result.at(-1)
+  if(last&&w.start<=last.end+1e-8)last.end=Math.max(last.end,w.end)
+  else result.push({start:w.start,end:w.end})
+ }
+ return result
+}
+function overlapsWindow(windows,start,end){
+ let lo=0,hi=windows.length
+ while(lo<hi){const mid=(lo+hi)>>1;if(windows[mid].end<=start+1e-8)lo=mid+1;else hi=mid}
+ return lo<windows.length&&windows[lo].start<end-1e-8
+}
+function shiftedFits(shared,shift){
+ for(const [mine,busy] of shared)for(const w of mine){
+  const start=(w.start+shift)%DAY,end=start+w.end-w.start
+  if(overlapsWindow(busy,start,Math.min(DAY,end))||end>DAY&&overlapsWindow(busy,0,end-DAY))return false
+ }
+ return true
+}
+export function placeUntimedRailTimetable(draft,network,models,others,now){
+ const original=resolveRailTimetable(draft,network,models)
+ if(original.error)throw Error(original.error)
+ if(draft.departure!==''&&!original.row.autoDispatch)return original.row
+ const at=Math.trunc(now)
+ if(!Number.isSafeInteger(at)||at<=0)throw Error('표준시간을 확인해 주세요.')
+ if(draft.anchorAt&&!railTimetableConflicts(original,others))return original.row
+ const automatic=original.row.headway==null&&original.row.fleetSize==null
+ const row={...original.row,...(automatic?{autoDispatch:true}:{}),...(draft.departure===''?{anchorAt:at}:{})}
+ if(!row.enabled)return row
+ const occupied=new Map()
+ for(const other of others){
+  if(other.error||!other.row.enabled||other.row.id===row.id)continue
+  for(const [key,rows] of blockWindows(other)){const list=occupied.get(key)??[];list.push(...rows);occupied.set(key,list)}
+ }
+ for(const [key,rows] of occupied){rows.sort((a,b)=>a.start-b.start||b.end-a.end);occupied.set(key,mergedWindows(rows))}
+ // An explicit frequency is never altered. Otherwise use the normal cycle and
+ // progressively leave more room for trains already running on the network.
+ const fixed=row.headway??(row.fleetSize?original.headway:null)
+ const periods=fixed!==null?[fixed]:Array.from({length:Math.floor(DAY/original.cycle)},(_,i)=>(i+1)*original.cycle)
+ if(fixed===null&&periods.at(-1)!==DAY)periods.push(DAY)
+ let reason=''
+ // If even one daily roundtrip cannot be fitted, no denser repetition can fit.
+ const feasible=[]
+ if(automatic&&draft.departure===''){
+  const single=resolveRailTimetable({...row,autoHeadway:DAY},network,models),shared=[]
+  for(const [key,rows] of blockWindows(single))if(occupied.has(key))shared.push([mergedWindows(rows),occupied.get(key)])
+  for(let step=0;step<DAY*4;step++)if(shiftedFits(shared,step/4))feasible.push(step)
+  if(!feasible.length)throw Error('기존 운행과 겹치지 않는 자동 출발 슬롯이 없습니다. 배차간격이나 운행 선로를 조정해 주세요.')
+ }
+ for(const headway of periods){
+  const candidate={...row,...(automatic?{autoHeadway:headway}:{} )}
+  const plan=resolveRailTimetable(candidate,network,models)
+  if(plan.error)throw Error(plan.error)
+  const own=railTimetableConflicts(plan,[])
+  if(own){reason=own;continue}
+  const shared=[]
+  for(const [key,rows] of blockWindows(plan))if(occupied.has(key))shared.push([mergedWindows(rows),occupied.get(key)])
+  // A quarter minute matches the finest clearance reservation in the model.
+  // Search up to the next full day, retaining the original clock seconds.
+  const steps=automatic&&draft.departure===''?feasible:Array.from({length:draft.departure===''?DAY*4:1},(_,i)=>i)
+  for(const step of steps){
+   const shift=step/4
+   if(!shiftedFits(shared,shift))continue
+   const placed=resolveRailTimetable({...candidate,...(draft.departure===''?{anchorAt:at+step*15000}:{})},network,models)
+   if(!placed.error&&!railTimetableConflicts(placed,others))return placed.row
+  }
+ }
+ throw Error(reason&&fixed!==null?reason:'기존 운행과 겹치지 않는 자동 출발 슬롯이 없습니다. 배차간격이나 운행 선로를 조정해 주세요.')
 }
 export function upsertRailTimetable(source,draft,network,models){
  const plan=resolveRailTimetable(draft,network,models);if(plan.error)throw Error(plan.error)

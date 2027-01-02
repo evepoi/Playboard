@@ -7,7 +7,7 @@ import RailRouteEditor from './RailRouteEditor.vue'
 import RailOperationBoard from './RailOperationBoard.vue'
 import RailTrainEditor from './RailTrainEditor.vue'
 import RailTimetableEditor from './RailTimetableEditor.vue'
-import {readRailTimetables,upsertRailTimetable,removeRailTimetable} from '../lib/rail-timetable.mjs'
+import {readRailTimetables,upsertRailTimetable,removeRailTimetable,resolveRailTimetable,placeUntimedRailTimetable} from '../lib/rail-timetable.mjs'
 import {readRailTrains,readRailPreviewSettings,upsertRailTrain,removeRailTrain,updateRailPreviewSettings} from '../lib/rail-trains.mjs'
 import publishedRailNetwork from '../data/rail-network.json'
 import {readRailRoutes,upsertRailRoute,removeRailRoute} from '../lib/rail-routes.mjs'
@@ -52,7 +52,7 @@ async function saveRoute(draft){ensureRailEdit();await props.stageRailNetwork(up
 async function removeRoute(id){ensureRailEdit();await props.stageRailNetwork(removeRailRoute(railSource.value,id))}
 async function saveRailTrain(draft){ensureRailEdit();await props.stageRailNetwork(upsertRailTrain(railSource.value,draft))}
 async function deleteRailTrain(id){ensureRailEdit();await props.stageRailNetwork(removeRailTrain(railSource.value,id))}
-async function saveRailTimetable(draft){ensureRailEdit();const schedule=draft.departure===''&&!draft.anchorAt?{...draft,anchorAt:Math.trunc(props.standardClock())}:draft;await props.stageRailNetwork(upsertRailTimetable(railSource.value,schedule,railNetwork.value,railTrains.value))}
+async function saveRailTimetable(draft){ensureRailEdit();const schedule=draft.departure===''||draft.autoDispatch?placeUntimedRailTimetable(draft,railNetwork.value,railTrains.value,readRailTimetables(railSource.value).map(t=>resolveRailTimetable(t,railNetwork.value,railTrains.value)),props.standardClock()):draft;await props.stageRailNetwork(upsertRailTimetable(railSource.value,schedule,railNetwork.value,railTrains.value));return schedule}
 async function deleteRailTimetable(id){ensureRailEdit();await props.stageRailNetwork(removeRailTimetable(railSource.value,id))}
 async function saveRailPreviewSettings(settings){ensureRailEdit();if(railTimetables.value.length)throw Error('시간표가 등록되어 시범 관람 설정은 비활성화되었습니다.');await props.stageRailNetwork(updateRailPreviewSettings(railSource.value,settings))}
 async function importLegacyRail(){try{ensureRailEdit();await props.stageRailNetwork(legacyRail.value);railImportError.value=''}catch(e){railImportError.value=e.message||'발행 예약 실패'}}
