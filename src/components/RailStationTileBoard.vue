@@ -7,18 +7,26 @@ const current=computed(()=>({...props.node,type:props.nodeType,stationLayout:pro
 const frame=computed(()=>railStationTileFrame(current.value,props.network,props.modelValue))
 const draft=computed(()=>props.modelValue.tileLayout?.signature===frame.value.signature?props.modelValue.tileLayout:createRailStationTiles(current.value,props.network,props.modelValue).draft)
 const connected=computed(()=>railTileConnections(frame.value,draft.value))
-const mode=ref('NS'),history=ref([]),svg=ref(null),viewport=ref(null),hovered=ref(null),dragging=ref(false)
+const mode=ref('NS'),history=ref([]),svg=ref(null),tileWorld=ref(null),viewport=ref(null),hovered=ref(null),dragging=ref(false)
 let lastCell=null,pan=null,resizeObserver=null
 const ports={N:[0,-.5],E:[.5,0],S:[0,.5],W:[-.5,0]}
 const names={NS:'세로 직선',EW:'가로 직선',NE:'위 오른쪽 대각선',NW:'위 왼쪽 대각선',SE:'아래 오른쪽 대각선',SW:'아래 왼쪽 대각선'}
 function railPath(piece){const a=ports[piece[0]],b=ports[piece[1]];return 'M '+a.join(' ')+' L '+b.join(' ')}
 const box=computed(()=>({x:frame.value.minX-.5,y:-frame.value.depth-2.6,w:frame.value.maxX-frame.value.minX+1,h:frame.value.depth*2+5.2}))
-const viewBox=computed(()=>[box.value.x,box.value.y,box.value.w,box.value.h].join(' '))
 const pieces=computed(()=>draft.value.cells.flatMap(c=>c.pieces.map(piece=>({key:c.x+':'+c.y+':'+piece,x:c.x,y:c.y,piece}))))
 const neighborLabels=computed(()=>frame.value.edges.map(edge=>{const rows=frame.value.external.filter(t=>t.sectionId===edge.id);return rows.length?{id:edge.id,name:rows[0].name,x:rows.reduce((n,t)=>n+t.x,0)/rows.length,y:rows[0].y,side:rows[0].side}:null}).filter(Boolean))
-const viewportWidth=ref(0),zoom=ref(1),baseSize=computed(()=>Math.max(34,(viewportWidth.value||480)/box.value.w)),size=computed(()=>baseSize.value*zoom.value)
+const viewportWidth=ref(0),viewportHeight=ref(0),zoom=ref(1)
+const horizontal=computed(()=>(viewportWidth.value||720)>(viewportHeight.value||520)&&box.value.h>box.value.w)
+const sceneBox=computed(()=>horizontal.value?{x:box.value.y,y:-box.value.x-box.value.w,w:box.value.h,h:box.value.w}:box.value)
+const baseSize=computed(()=>Math.max(8,Math.min((viewportWidth.value||720)/sceneBox.value.w,(viewportHeight.value||520)/sceneBox.value.h)))
+const size=computed(()=>baseSize.value*zoom.value)
+const canvasWidth=computed(()=>Math.max(viewportWidth.value||720,sceneBox.value.w*size.value)),canvasHeight=computed(()=>Math.max(viewportHeight.value||520,sceneBox.value.h*size.value))
+const canvasBox=computed(()=>{const b=sceneBox.value,w=canvasWidth.value/size.value,h=canvasHeight.value/size.value;return {x:b.x-(w-b.w)/2,y:b.y-(h-b.h)/2,w,h}})
+const viewBox=computed(()=>[canvasBox.value.x,canvasBox.value.y,canvasBox.value.w,canvasBox.value.h].join(' '))
+const upright=(x=0,y=0)=>horizontal.value?'rotate(90 '+x+' '+y+')':undefined
+const pieceName=piece=>horizontal.value?names[{NS:'EW',EW:'NS',NE:'NW',NW:'SW',SE:'NE',SW:'SE'}[piece]]:names[piece]
 const zoomLabel=computed(()=>Math.round(zoom.value*100)+'%')
-function measure(){if(viewport.value)viewportWidth.value=Math.max(0,viewport.value.clientWidth-2)}
+function measure(){if(viewport.value){viewportWidth.value=Math.max(0,viewport.value.clientWidth-2);viewportHeight.value=Math.max(0,viewport.value.clientHeight-2)}}
 async function zoomAt(value,event){
  const v=viewport.value,el=svg.value;if(!v||!el)return
  const area=v.getBoundingClientRect(),old=el.getBoundingClientRect(),cx=event?.clientX??area.left+area.width/2,cy=event?.clientY??area.top+area.height/2
@@ -29,7 +37,7 @@ async function zoomAt(value,event){
 }
 function wheel(event){if(!event.deltaY)return;zoomAt(zoom.value*Math.exp(-event.deltaY*.0017),event)}
 
-function localPoint(event){const el=svg.value,m=el?.getScreenCTM();if(!m)return null;const p=el.createSVGPoint();p.x=event.clientX;p.y=event.clientY;const q=p.matrixTransform(m.inverse());return {x:Math.round(q.x),y:Math.round(q.y)}}
+function localPoint(event){const el=svg.value,m=tileWorld.value?.getScreenCTM();if(!m)return null;const p=el.createSVGPoint();p.x=event.clientX;p.y=event.clientY;const q=p.matrixTransform(m.inverse());return {x:Math.round(q.x),y:Math.round(q.y)}}
 function editable(p){return p&&p.x>=frame.value.minX&&p.x<=frame.value.maxX&&Math.abs(p.y)>=2&&Math.abs(p.y)<frame.value.depth}
 function updateDraft(next){emit('update:modelValue',{...props.modelValue,tileLayout:next})}
 function paint(p){
@@ -61,14 +69,15 @@ const platformColor=kind=>kind==='high'?'#e6b85e':kind==='low'?'#69b7e7':kind===
  <section class="tile-board" aria-label="역 주변 격자 배선 편집" @keydown="keydown">
   <div class="tile-heading"><strong>{{node.name}} · 격자 배선</strong><span>{{modelValue.trackCount}}선 / 본선 연결 {{connected.filter(c=>c.to.kind==='external').length}}개</span><button type="button" class="tile-fit" title="화면 너비에 맞춤" @click="zoomAt(1)">{{zoomLabel}} · 화면 맞춤</button></div>
   <div class="tile-toolbar" aria-label="선로 부품 선택">
-   <button v-for="piece in TILE_PIECES" :key="piece" type="button" :aria-label="names[piece]" :title="names[piece]" :aria-pressed="mode===piece" :disabled="busy" @click="mode=piece"><svg viewBox="-.55 -.55 1.1 1.1" aria-hidden="true"><path :d="railPath(piece)" class="sample-outer"/><path :d="railPath(piece)" class="sample-inner"/></svg></button>
+   <button v-for="piece in TILE_PIECES" :key="piece" type="button" :aria-label="pieceName(piece)" :title="pieceName(piece)" :aria-pressed="mode===piece" :disabled="busy" @click="mode=piece"><svg viewBox="-.55 -.55 1.1 1.1" aria-hidden="true"><g :transform="horizontal?'rotate(-90)':undefined"><path :d="railPath(piece)" class="sample-outer"/><path :d="railPath(piece)" class="sample-inner"/></g></svg></button>
    <button type="button" :aria-pressed="mode==='erase'" :disabled="busy" @click="mode='erase'">지우개</button><button type="button" :aria-pressed="mode==='select'" @click="mode='select'">선택</button><button type="button" :disabled="!history.length||busy" @click="undo">되돌리기</button>
    <button type="button" :disabled="busy" @click="reset">자동 배선</button>
   </div>
   <div ref="viewport" class="tile-scroll" @wheel.prevent="wheel" @contextmenu.prevent>
-   <svg ref="svg" class="tile-map" :viewBox="viewBox"  :width="box.w*size" :height="box.h*size" :style="{width:box.w*size+'px',height:box.h*size+'px'}" tabindex="0" :aria-label="node.name+'의 선로 배치 격자'" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @pointerleave="hovered=null" text-rendering="geometricPrecision">
+   <svg ref="svg" class="tile-map" :viewBox="viewBox"  :width="canvasWidth" :height="canvasHeight" :style="{width:canvasWidth+'px',height:canvasHeight+'px'}" tabindex="0" :aria-label="node.name+'의 선로 배치 격자'" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @pointerleave="hovered=null" text-rendering="geometricPrecision">
     <defs><pattern id="rail-tile-cell-grid" width="1" height="1" x="-.5" y="-.5" patternUnits="userSpaceOnUse"><path d="M 1 0 H 0 V 1" class="grid-line"/></pattern></defs>
-    <rect :x="box.x" :y="box.y" :width="box.w" :height="box.h" fill="url(#rail-tile-cell-grid)"/>
+    <rect :x="canvasBox.x" :y="canvasBox.y" :width="canvasBox.w" :height="canvasBox.h" fill="url(#rail-tile-cell-grid)"/>
+    <g ref="tileWorld" :transform="horizontal?'rotate(-90)':undefined">
     <rect :x="box.x" y="-1.5" :width="box.w" height="3" class="station-zone"/>
     <g v-for="c in pieces" :key="c.key" :transform="'translate('+c.x+' '+c.y+')'" pointer-events="none">
      <path :d="railPath(c.piece)" class="tile-rail-outer"/>
@@ -81,12 +90,13 @@ const platformColor=kind=>kind==='high'?'#e6b85e':kind==='low'?'#69b7e7':kind===
      <rect v-if="platformColor(t.track.left)" x="-.47" y="-1" width=".18" height="2" :fill="platformColor(t.track.left)"/>
      <rect v-if="platformColor(t.track.right)" x=".29" y="-1" width=".18" height="2" :fill="platformColor(t.track.right)"/>
      <circle cy="-1.45" r=".13" class="tile-node"/><circle cy="1.45" r=".13" class="tile-node"/>
-     <rect x="-.29" y="-.24" width=".58" height=".48" rx=".08" class="tile-number-bg"/><text y=".13" text-anchor="middle" class="tile-label">{{t.id}}</text>
+     <rect x="-.29" y="-.24" width=".58" height=".48" rx=".08" class="tile-number-bg"/><text y=".13" :transform="upright(0,.13)" text-anchor="middle" class="tile-label">{{t.id}}</text>
     </g>
-    <g :transform="'translate('+frame.minX+' 0)'" class="tile-station-building" role="button" tabindex="0" aria-label="역 기본 설정" @pointerdown="stopNodePointer" @click="emit('select-station')" @keydown.enter.prevent="emit('select-station')"><rect x="-.45" y="-.65" width=".9" height="1.3" rx=".08"/><path d="M -.34 -.12 L 0 -.43 L .34 -.12 M -.23 -.12 V .3 H .23 V -.12" fill="none"/><text y=".95" text-anchor="middle" class="tile-label">{{node.name}}</text></g>
-    <g v-for="a in frame.external" :key="a.sectionId+':'+a.trackId" :transform="'translate('+a.x+' '+a.y+')'" aria-hidden="true"><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.5)" class="tile-rail-outer"/><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.5)" class="tile-rail-inner"/><circle :cy="-a.side*.46" r=".13" class="tile-node"/><text :y="a.side*.91" text-anchor="middle" class="tile-label">{{a.trackId}}</text></g>
-    <text v-for="a in neighborLabels" :key="a.id" :x="a.x" :y="a.y+a.side*1.65" text-anchor="middle" class="tile-neighbor">{{a.name}} 방면</text>
-    <g v-for="a in frame.turnbacks" :key="a.direction+':'+a.index" :transform="'translate('+a.x+' '+a.y+')'" class="turnback-anchor" role="button" tabindex="0" :aria-label="a.direction+' 회차선 설정'" @pointerdown="stopNodePointer" @click="emit('select-turnback',a.direction)" @keydown.enter.prevent="emit('select-turnback',a.direction)"><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.34)" class="tile-rail-outer tile-siding"/><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.34)" class="tile-rail-inner"/><path :d="'M -.22 '+(a.side*.34)+' H .22'" class="stop-buffer"/><text :y="a.side*.9" text-anchor="middle" class="tile-label">회{{a.index+1}}</text></g>
+    <g :transform="'translate('+frame.minX+' 0)'" class="tile-station-building" role="button" tabindex="0" aria-label="역 기본 설정" @pointerdown="stopNodePointer" @click="emit('select-station')" @keydown.enter.prevent="emit('select-station')"><rect x="-.45" y="-.65" width=".9" height="1.3" rx=".08"/><path d="M -.34 -.12 L 0 -.43 L .34 -.12 M -.23 -.12 V .3 H .23 V -.12" fill="none"/><text y=".95" :transform="upright(0,.95)" text-anchor="middle" class="tile-label">{{node.name}}</text></g>
+    <g v-for="a in frame.external" :key="a.sectionId+':'+a.trackId" :transform="'translate('+a.x+' '+a.y+')'" aria-hidden="true"><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.5)" class="tile-rail-outer"/><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.5)" class="tile-rail-inner"/><circle :cy="-a.side*.46" r=".13" class="tile-node"/><text :y="a.side*.91" :transform="upright(0,a.side*.91)" text-anchor="middle" class="tile-label">{{a.trackId}}</text></g>
+    <text v-for="a in neighborLabels" :key="a.id" :x="a.x" :y="a.y+a.side*1.65" :transform="upright(a.x,a.y+a.side*1.65)" text-anchor="middle" class="tile-neighbor">{{a.name}} 방면</text>
+    <g v-for="a in frame.turnbacks" :key="a.direction+':'+a.index" :transform="'translate('+a.x+' '+a.y+')'" class="turnback-anchor" role="button" tabindex="0" :aria-label="a.direction+' 회차선 설정'" @pointerdown="stopNodePointer" @click="emit('select-turnback',a.direction)" @keydown.enter.prevent="emit('select-turnback',a.direction)"><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.34)" class="tile-rail-outer tile-siding"/><path :d="'M 0 '+(-a.side*.5)+' V '+(a.side*.34)" class="tile-rail-inner"/><path :d="'M -.22 '+(a.side*.34)+' H .22'" class="stop-buffer"/><text :y="a.side*.9" :transform="upright(0,a.side*.9)" text-anchor="middle" class="tile-label">회{{a.index+1}}</text></g>
+    </g>
    </svg>
   </div>
   <small class="tile-guide">휠 확대·축소 / 우클릭 이동 · 직선 또는 대각선 부품을 선택하고 칸을 누르거나 드래그하세요.</small>

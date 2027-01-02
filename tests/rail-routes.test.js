@@ -140,10 +140,19 @@ test('station tile editor is used by the station side panel with an explicit sav
 
 test('station tile board fills the editing viewport, zooms with the wheel and renders diagonal rails as straight segments',async()=>{
  const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
- assert.match(tile,/viewportWidth.value\|\|480/)
+ assert.match(tile,/Math.min\(\(viewportWidth.value\|\|720\)\/sceneBox.value.w,\(viewportHeight.value\|\|520\)\/sceneBox.value.h\)/)
  assert.match(tile,/@wheel.prevent="wheel"/)
  assert.match(tile,/@contextmenu.prevent/)
  assert.match(tile,/event.button===2/)
  assert.match(tile,/return 'M '\+a.join\(' '\)\+' L '\+b.join\(' '\)/)
  assert.doesNotMatch(tile,/Q 0 0/)
+})
+
+test('the station tile camera fits both dimensions and keeps hit testing in the rotated grid coordinates',async()=>{
+ const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
+ assert.match(tile,/const sceneBox=computed\(\(\)=>horizontal.value/)
+ assert.match(tile,/:width="canvasWidth" :height="canvasHeight"/)
+ assert.match(tile,/tileWorld.value\?\.getScreenCTM\(\)/)
+ assert.match(tile,/<g ref="tileWorld" :transform="horizontal\?'rotate\(-90\)'/)
+ assert.match(tile,/:x="canvasBox.x" :y="canvasBox.y"/)
 })
