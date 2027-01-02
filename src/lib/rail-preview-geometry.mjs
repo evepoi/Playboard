@@ -228,15 +228,32 @@ export function railStationDecorations(network,profiles,point){
     const outer=p.y+(virtual&&approach.trackCount===0?(i-(count-1)/2)*RAIL_TRACK_SPACING:center??order*(profile.extent+10+Math.max(0,ordinal)*4))
     const distance=virtual?66:Math.abs(point(other).x-p.x)/2,enter=center===undefined?32:Math.min(32,distance*.7),end=center===undefined?48:Math.min(48,distance*.85)
     laneCenters.push(outer)
-    const points=[{x:p.x+side*STATION_HALF_LENGTH,y:p.y+from.offset},{x:p.x+side*enter,y:outer},{x:p.x+side*end,y:outer}]
-    const connections=connected.map(t=>({trackId:t.id,stationY:p.y+t.offset,points:[{x:p.x+side*STATION_HALF_LENGTH,y:p.y+t.offset},{x:p.x+side*enter,y:outer},{x:p.x+side*end,y:outer}]}))
-    for(const c of connections.slice(1))fans.push({id:name+':'+direction+':'+i+':connection:'+c.trackId,name,role:'turnback',points:c.points.slice(0,2)})
-    const through=placement?.end==='through'
-    if(through){const index=position==='left'?0:position==='right'?approach.trackCount-1:Math.max(0,Math.min(approach.trackCount-1,Number(position.split(':')[1])-1));points.push({x:p.x+side*Math.min(54,distance),y:p.y+trackOffset(approach,index)})}
+    const through=placement?.end==='through',sideBranch=!virtual&&(position==='left'||position==='right')&&approach.trackCount>0
+    let points=[{x:p.x+side*STATION_HALF_LENGTH,y:p.y+from.offset},{x:p.x+side*enter,y:outer},{x:p.x+side*end,y:outer}]
+    let connections=connected.map(t=>({trackId:t.id,stationY:p.y+t.offset,points:[{x:p.x+side*STATION_HALF_LENGTH,y:p.y+t.offset},{x:p.x+side*enter,y:outer},{x:p.x+side*end,y:outer}]})),sideEnd=null
+    if(sideBranch){
+     const trackId=position==='left'?1:approach.trackCount,merge=Math.min(STATION_FAN_LENGTH,distance),limit=Math.max(merge+12,Math.min(distance*.97,merge+30)),lead=merge+(limit-merge)*.30,branch=merge+(limit-merge)*.67
+     const rail=terminalTrackPath(approach,name,trackId,point,profiles),split=splitTrackAtX(rail,p.x+side*merge)
+     if(split){
+      const join=split.before.at(-1),leadPoint={x:p.x+side*lead,y:join.y+order*8}
+      points=[join,leadPoint,{x:p.x+side*branch,y:outer},{x:p.x+side*limit,y:outer}]
+      sideEnd=points.at(-1)
+      connections=connected.map(t=>{
+       const raw=railTrackPoints(approach,trackOffset(approach,trackId-1),point,profiles,new Map([[name,t.id]])),outward=approach.a===name?raw:raw.reverse(),prefix=splitTrackAtX(outward,join.x)
+       return {trackId:t.id,stationY:p.y+t.offset,points:[...(prefix?.before??[{x:p.x,y:p.y+t.offset},join]),...points.slice(1)]}
+      })
+      // Main fan paths already exist. Draw only one common lead off the
+      // converged mainline; do not draw a separate siding lead per platform.
+      if(through){const rejoin=splitTrackAtX(rail,p.x+side*(limit+Math.min(8,distance*.1)));if(rejoin)points.push(rejoin.before.at(-1))}
+     }
+    }
+    if(!sideEnd){for(const c of connections.slice(1))fans.push({id:name+':'+direction+':'+i+':connection:'+c.trackId,name,role:'turnback',points:c.points.slice(0,2)})
+     if(through){const index=position==='left'?0:position==='right'?approach.trackCount-1:Math.max(0,Math.min(approach.trackCount-1,Number(position.split(':')[1])-1));points.push({x:p.x+side*Math.min(54,distance),y:p.y+trackOffset(approach,index)})}
+    }
     turnbacks.push({id:name+':'+direction+':'+i,name,direction,count:config.count,through,points,connections})
-    if(!through)endStops.push({id:name+':'+direction+':'+i+':end',points:[{x:p.x+side*end,y:outer-2.5},{x:p.x+side*end,y:outer+2.5}]})
+    if(!through){const stop=sideEnd??points.at(-1);endStops.push({id:name+':'+direction+':'+i+':end',points:[{x:stop.x,y:stop.y-2.5},{x:stop.x,y:stop.y+2.5}]})}
    }
-   if(config.connection==='crossover'&&connected.length>=2&&laneCenters.length>=2){
+   if(config.connection==='crossover'&&connected.length>=2&&laneCenters.length>=2&&(virtual||approach.trackCount>1||(config.positions??[]).some(t=>t.position?.startsWith('between:')))){
     const lanes=[...new Set(laneCenters)].sort((a,b)=>a-b),first=connected[0],last=connected.at(-1)
     if(lanes.length>=2){const startX=p.x+side*STATION_HALF_LENGTH,endX=p.x+side*(virtual?48:Math.min(48,Math.abs(point(other).x-p.x)*.42));crossovers.push({id:name+':'+direction+':x1',name,direction,points:[{x:startX,y:p.y+first.offset},{x:endX,y:lanes.at(-1)}]},{id:name+':'+direction+':x2',name,direction,points:[{x:startX,y:p.y+last.offset},{x:endX,y:lanes[0]}]})}
    }

@@ -186,3 +186,12 @@ test('an unconfigured single-to-double junction joins both lanes at the same phy
  const arrival={sectionId:'AB',trackId:1,trackCount:1,from:'A',to:'B'},at=railLegPoints(ab,arrival,point,null,profiles).at(-1)
  for(const trackId of [1,2]){const departure={sectionId:'BC',trackId,trackCount:2,from:'B',to:'C'};assert.deepEqual(railLegPoints(bc,departure,point,null,profiles)[0],at);assert.equal(railStationLaneKey(node,departure),railStationLaneKey(node,arrival))}
 })
+
+test('side turnbacks branch once from the merged single mainline, not directly from six station lanes',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:1},bc={id:'BC',a:'B',b:'C',trackCount:2}
+ const station={name:'B',type:'station',stationLayout:{tracks:Array.from({length:6},(_,i)=>({id:i+1,role:'main'})),turnbacks:{up:{count:2,approach:'AB',trackIds:[1,2,3,4,5,6],positions:[{position:'left',order:0,end:'terminal'},{position:'left',order:1,end:'terminal'}]}}}},network={sections:[ab,bc],stations:[{name:'A',type:'station'},station,{name:'C',type:'station'}]}
+ const profiles=railStationProfiles(network,{includeLegacyAttached:true}),g=railStationDecorations(network,profiles,point),yards=g.turnbacks.filter(v=>v.name==='B')
+ assert.equal(yards.length,2);assert.deepEqual(yards[0].points.slice(0,2),yards[1].points.slice(0,2));assert.ok(yards[0].points[0].x<point('B').x-20)
+ assert.equal(yards[0].connections.length,6);assert.ok(yards[0].connections.every(c=>c.points.some(v=>v.x===yards[0].points[0].x&&v.y===yards[0].points[0].y)))
+ assert.equal(g.fans.filter(v=>v.role==='turnback').length,0)
+})
