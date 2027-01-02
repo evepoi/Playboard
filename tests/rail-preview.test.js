@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {railPreviewPosition,railStationProfiles} from '../src/lib/rail-preview-geometry.mjs'
 import {buildRailNetwork,defaultTrackConfig,sectionKey} from '../src/lib/rail-network.mjs'
 import {createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind,captureRailPreview,restoreRailPreview,previewPassengerStop} from '../src/lib/rail-preview.mjs'
 function simulate(preview,seconds,observe){for(let i=0;i<seconds*10;i++){advanceRailPreview(preview,.1);const occupied=preview.trains.filter(t=>t.leg).map(t=>railPreviewBlockKey(t.leg.sectionId,t.leg.trackId));assert.equal(occupied.length,new Set(occupied).size);for(const t of preview.trains.filter(t=>t.leg))assert.equal(preview.blocks.get(railPreviewBlockKey(t.leg.sectionId,t.leg.trackId)),t.id);observe?.(preview)}}
@@ -22,7 +23,7 @@ test('single track trains wait and meet at a configured passing loop, then rever
 })
 test('double tracks use separate direction blocks and shared route blocks never overlap',()=>{
  const routes=[{name:'A선',stations:['A','B','C']},{name:'B선',stations:['A','B','D']}]
- const preview=createRailPreview(routes,buildRailNetwork(routes));assert.equal(preview.trains.length,8)
+ const preview=createRailPreview(routes,buildRailNetwork(routes),123);assert.equal(preview.trains.length,8)
  let simultaneous=false,reversals=0
  simulate(preview,90,p=>{if(p.trains.filter(t=>t.leg?.sectionId===sectionKey('A','B')).length===2)simultaneous=true;if(p.trains[0].direction==='reverse')reversals++})
  assert.ok(simultaneous);assert.ok(reversals>0)
@@ -186,4 +187,20 @@ test('preview reserves the wider transition throat and retains its reservation o
  const routes=[{name:'문산',stations:['A','B','C']}],net=buildRailNetwork(routes,{[sectionKey('A','B')]:defaultTrackConfig(1)},{B:{type:'station',stationLayout:{trackCount:6,tracks:Array.from({length:6},(_,i)=>({id:i+1,role:'main',left:'high'}))}}}),preview=createRailPreview(routes,net,100);let seen=false
  simulate(preview,80,p=>{for(const t of p.trains.filter(t=>t.leg?.sectionId===sectionKey('B','C')&&t.progress<.4)){const key=JSON.stringify(['throat',JSON.stringify(['B',sectionKey('B','C')])]);assert.equal(p.blocks.get(key),t.id);if(!seen){seen=true;const restored=restoreRailPreview(routes,net,captureRailPreview(p));assert.equal(restored.blocks.get(key),t.id)}}})
  assert.ok(seen)
+})
+
+test('mixed single-double route recognizes six-track Munsan as a meet and leaves the same platform',()=>{
+ const names=['도라산','임진강','운천','문산','파주','서울역'],routes=[{id:'dorasan-seoul',name:'도라산-서울역',stations:names}],settings=Object.fromEntries(names.slice(1,4).map((n,i)=>[sectionKey(names[i],n),defaultTrackConfig(1)]))
+ const nodes={'문산':{type:'station',stationLayout:{trackCount:6,tracks:Array.from({length:6},(_,i)=>({id:i+1,role:'main',direction:i<3?'down':'up',left:'high'}))}}}
+ const network=buildRailNetwork(routes,settings,nodes),preview=createRailPreview(routes,network,432)
+ assert.equal(preview.trains.length,2);assert.ok(preview.trains.every(t=>t.meeting==='문산'))
+ assert.ok(!preview.warnings.some(w=>w.reason?.includes('한 편성 왕복')))
+ let departures=0;const point=name=>({x:names.indexOf(name)*142,y:70}),edges=new Map(network.sections.map(e=>[e.id,e])),profiles=railStationProfiles(network,{includeLegacyAttached:true})
+ simulate(preview,240,p=>{for(const t of p.trains.filter(t=>t.leg?.from==='문산'&&t.lastLeg?.to==='문산'&&t.lastDirection===t.direction)){departures++;assert.equal(t.leg.originStationTrack,t.lastLeg.arrivalStationTrack);const waiting=railPreviewPosition({...t,leg:null,progress:0},edges,point,profiles),start=railPreviewPosition({...t,progress:0},edges,point,profiles);assert.ok(Math.abs(waiting.x-start.x)<1e-8&&Math.abs(waiting.y-start.y)<1e-8)}})
+ assert.ok(departures>0);assert.ok(preview.trains.every(t=>t.meetRound>=2))
+})
+test('a storage siding alone is not a usable opposing-train meeting lane',()=>{
+ const routes=[{name:'단선',stations:['A','B','C']}],settings={[sectionKey('A','B')]:defaultTrackConfig(1),[sectionKey('B','C')]:defaultTrackConfig(1)},nodes={B:{type:'station',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'siding'}]}}}
+ const preview=createRailPreview(routes,buildRailNetwork(routes,settings,nodes),12)
+ assert.equal(preview.trains.length,1);assert.ok(preview.warnings.some(w=>w.reason?.includes('한 편성 왕복')))
 })

@@ -273,16 +273,24 @@ export function stationTrackForLeg(node,leg){
  return mappedStationTrack(profile,{id:leg.sectionId,trackCount:leg.trackCount},(leg.trackId-1-(leg.trackCount-1)/2)*RAIL_TRACK_SPACING)
 }
 // Only equivalent platform/role and travel-direction lanes are interchangeable.
+// Physical access is separate from platform equivalence. A train already
+// occupying a usable through lane can leave from that same lane instead of
+// jumping to the nearest default lane on a narrower or wider approach.
+export function railStationAccessibleTracks(node,leg,edges=null){
+ const base=stationTrackForLeg(node,leg)
+ if(!base||!['station','passing'].includes(node?.type))return base?[base.id]:[]
+ const edgeList=edges?Array.from(edges):null,edge=edgeList?.find(e=>e.id===leg.sectionId),dir=edge&&leg.from?(edge.a===leg.from?'down':'up'):leg.direction==='forward'?'down':leg.direction==='reverse'?'up':leg.direction
+ const mapped=Array.from({length:leg.trackCount},(_,i)=>({id:i+1,track:stationTrackForLeg(node,{...leg,trackId:i+1})})).filter(v=>v.track),pairs=edgeList?[...stationTransitionPairs(node,edgeList),...(leg.terminalArrivalTrack?terminalCrossoverPairs(node,edgeList):[])]:[]
+ const reachable=t=>{const distance=Math.abs(base.id-t.id),nearest=Math.min(...mapped.map(other=>Math.abs(other.track.id-t.id)));return distance===nearest||mapped.some(other=>Math.abs(other.track.id-t.id)===nearest&&pairedTransition(pairs,leg.sectionId,leg.trackId,other.id))}
+ return node.stationLayout.tracks.filter(t=>!['siding','turnback'].includes(t.role)&&t.end!=='terminal'&&(!dir||!['up','down'].includes(t.direction)||t.direction===dir)&&reachable(t)).sort((a,b)=>Math.abs(a.id-base.id)-Math.abs(b.id-base.id)||a.id-b.id).map(t=>t.id)
+}
 export function railStationTrackOptions(node,leg,edges=null){
  const base=stationTrackForLeg(node,leg)
  if(!base||node?.type!=='station')return base?[base.id]:[]
  const dir=leg.direction==='forward'?'down':leg.direction==='reverse'?'up':leg.direction
  const role=t=>['main','secondary','unspecified'].includes(t.role)?'main':t.role
  const signature=t=>JSON.stringify([role(t),[t.left,t.right].sort(),t.role==='passing'?!!t.hasPlatform:null])
- const allowed=t=>(!dir||!['up','down'].includes(t.direction)||t.direction===dir)&&(!dir||t.role!=='passing'||!['up','down'].includes(t.platformDirection)||t.platformDirection===dir)
- const mapped=Array.from({length:leg.trackCount},(_,i)=>({id:i+1,track:stationTrackForLeg(node,{...leg,trackId:i+1})})).filter(v=>v.track),pairs=edges?stationTransitionPairs(node,edges):[]
- const reachable=t=>{const distance=Math.abs(base.id-t.id),nearest=Math.min(...mapped.map(other=>Math.abs(other.track.id-t.id)));return distance===nearest||mapped.some(other=>Math.abs(other.track.id-t.id)===nearest&&pairedTransition(pairs,leg.sectionId,leg.trackId,other.id))}
- const choices=node.stationLayout.tracks.filter(t=>allowed(t)&&signature(t)===signature(base)&&reachable(t)).sort((a,b)=>Math.abs(a.id-base.id)-Math.abs(b.id-base.id)||a.id-b.id).map(t=>t.id)
+ const byId=new Map(node.stationLayout.tracks.map(t=>[t.id,t])),choices=railStationAccessibleTracks(node,leg,edges).filter(id=>{const t=byId.get(id);return signature(t)===signature(base)&&(!dir||t.role!=='passing'||!['up','down'].includes(t.platformDirection)||t.platformDirection===dir)})
  return choices.length?choices:[base.id]
 }
 export function railStationLaneKey(node,leg,{loop=false,override=null}={}){
