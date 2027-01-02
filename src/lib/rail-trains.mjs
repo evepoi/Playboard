@@ -52,3 +52,9 @@ export function eligiblePreviewModels(trains){
  if(!trains.length)return PREVIEW_TRAIN_KINDS.map(k=>({...k,modelId:null,modelName:k.label,cars:null,maxSpeed:null,weight:1}))
  return trains.filter(t=>t.enabled).map(t=>({...previewTrainKind(t.kind),modelId:t.id,modelName:t.name,cars:t.cars,maxSpeed:t.maxSpeed,weight:t.weight,platform:t.platform}))
 }
+
+// Use the same enabled model list for the railway map legend and its preview.
+export function railPreviewLegend(catalog=[],settings=DEFAULT_PREVIEW_SETTINGS){
+ const config=normalizeRailPreviewSettings(settings)??DEFAULT_PREVIEW_SETTINGS
+ return config.enabled?eligiblePreviewModels(normalizeRailTrainList(catalog)??[]):[]
+}

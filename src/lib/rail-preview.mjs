@@ -1,6 +1,6 @@
 // Illustrative traffic until the actual fleet and timetable exist.
 // Each configured inter-location track is a preview block, not real signalling.
-import {PREVIEW_TRAIN_KINDS,previewTrainKind,eligiblePreviewModels,normalizeRailTrainList,normalizeRailPreviewSettings} from './rail-trains.mjs'
+import {PREVIEW_TRAIN_KINDS,previewTrainKind,railPreviewLegend,normalizeRailTrainList,normalizeRailPreviewSettings} from './rail-trains.mjs'
 export {PREVIEW_TRAIN_KINDS,previewTrainKind}
 const key=(a,b)=>JSON.stringify([a,b].sort())
 const blockKey=leg=>JSON.stringify([leg.sectionId,leg.trackId])
@@ -73,7 +73,7 @@ export function createRailPreview(routes,network,seed=Math.floor(Math.random()*4
  const nodes=new Map(network.stations.map(n=>[n.name,n])),edges=new Map(network.sections.map(e=>[e.id,e]))
  const trains=[],blocks=new Map(),seen=new Set(),warnings=[]
  const safeCatalog=normalizeRailTrainList(catalog)??[],config=normalizeRailPreviewSettings(settings)??{enabled:true,density:'normal'}
- const models=config.enabled?eligiblePreviewModels(safeCatalog):[]
+ const models=railPreviewLegend(safeCatalog,config)
  function add(plans,route,index,direction,pairId,slot,density,seed){
   const planIndex=(seed+slot)%plans.length,plan=plans[planIndex]
   const legs=plan.paths[direction],id=String(route.id??route.name)+':'+index+':'+direction+':'+slot

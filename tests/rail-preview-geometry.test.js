@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../src/lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations} from '../src/lib/rail-preview-geometry.mjs'
 const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
 const point=name=>positions[name]
 const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
@@ -40,4 +40,20 @@ test('vertical board transposes train heading and track geometry including a sto
  assert.deepEqual(marker,{x:46,y:218,angle:90})
  assert.deepEqual(railTrackPoints(edge,2,point).map(verticalRailPoint).at(-1),{x:46,y:218})
  assert.deepEqual(verticalRailMarker({x:218,y:46,angle:180}),{x:46,y:218,angle:-90})
+})
+
+test('station main and loop tracks are drawn in order and share train arrival/departure geometry',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:1},bc={id:'BC',a:'B',b:'C',trackCount:1}
+ const a={sectionId:'AB',trackId:1,trackCount:1,from:'A',to:'B'},b={sectionId:'BC',trackId:1,trackCount:1,from:'B',to:'C'}
+ const network={sections:[ab,bc],stations:[{name:'A'},{name:'B',stationLayout:{tracks:[{id:1,role:'main',left:'none',right:'none'},{id:2,role:'loop',left:'high',right:'none'}],turnbacks:{up:{count:1,approach:'AB',trackIds:[1]}}}},{name:'C'}]}
+ const profiles=railStationProfiles(network),geometry=railStationDecorations(network,profiles,point),edges=new Map([['AB',ab],['BC',bc]])
+ assert.equal(geometry.tracks.length,2);assert.equal(geometry.fans.length,2);assert.equal(geometry.platforms[0].kind,'high');assert.equal(geometry.turnbacks.length,1)
+ const main=railTrackPoints(ab,0,point,profiles).at(-1)
+ const train={meeting:'B',direction:'forward',paths:{forward:[a,b]},leg:a,progress:1}
+ const arrived=railPreviewPosition(train,edges,point,profiles)
+ const waiting=railPreviewPosition({...train,leg:null,lastLeg:a,lastDirection:'forward'},edges,point,profiles)
+ const departure=railPreviewPosition({...train,leg:b,progress:0},edges,point,profiles)
+ assert.notEqual(main.y,arrived.y);assert.deepEqual(arrived,waiting);assert.deepEqual(arrived,departure)
+ assert.equal(geometry.tracks[1].points[0].y,arrived.y)
+ assert.ok(geometry.fans.every(f=>f.points[0].y===arrived.y))
 })

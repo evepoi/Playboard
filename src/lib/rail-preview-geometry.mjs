@@ -1,8 +1,91 @@
 // One geometry source for the rendered tracks, moving markers and stationary markers.
 export const LOOP_HALF_WIDTH=40,LOOP_STRAIGHT_HALF=30,LOOP_OFFSET=-13
-export function railTrackPoints(edge,offset,point){
+export const STATION_HALF_LENGTH=21,STATION_FAN_LENGTH=40
+export function railStationProfiles(network){
+ return new Map(network.stations.filter(n=>n.stationLayout?.tracks?.length).map(n=>{
+  const count=n.stationLayout.tracks.length,spacing=Math.min(8,Math.max(2.5,100/Math.max(1,count-1)))
+  const tracks=n.stationLayout.tracks.map((t,i)=>({...t,offset:(i-(count-1)/2)*spacing}))
+  const extent=Math.max(0,...tracks.map(t=>Math.abs(t.offset)))
+  return [n.name,{tracks,extent,turnbacks:n.stationLayout.turnbacks??{}}]
+ }))
+}
+function trackOffset(edge,index){return (index-(edge.trackCount-1)/2)*4}
+function mappedStationTrack(profile,edge,offset,override=null){
+ if(!profile)return null
+ if(override){const match=profile.tracks.find(t=>t.id===override);if(match)return match}
+ let through=profile.tracks.filter(t=>!['loop','siding'].includes(t.role))
+ if(!through.length)through=profile.tracks.filter(t=>t.role!=='siding')
+ if(!through.length)through=profile.tracks
+ if(edge.trackCount===1){
+  const main=through.filter(t=>t.role==='main')
+  return [...(main.length?main:through)].sort((a,b)=>Math.abs(a.offset)-Math.abs(b.offset))[0]
+ }
+ const index=Math.max(0,Math.min(edge.trackCount-1,Math.round(offset/4+(edge.trackCount-1)/2)))
+ return through[Math.round(index*(through.length-1)/(edge.trackCount-1))]
+}
+function stationEndpoint(p,mid,baseOffset,stationOffset){
+ const distance=Math.abs(mid-p.x),side=Math.sign(mid-p.x)
+ const fan=Math.min(STATION_FAN_LENGTH,distance),body=Math.min(STATION_HALF_LENGTH,fan*.65)
+ if(!side||!fan)return [{x:p.x,y:p.y+stationOffset},{x:p.x,y:p.y+baseOffset}]
+ return [{x:p.x,y:p.y+stationOffset},{x:p.x+side*body,y:p.y+stationOffset},{x:p.x+side*fan,y:p.y+baseOffset}]
+}
+export function railTrackPoints(edge,offset,point,profiles=null,overrides=null){
  const a=point(edge.a),b=point(edge.b),mid=(a.x+b.x)/2+offset
- return [{x:a.x,y:a.y+offset},{x:mid,y:a.y+offset},{x:mid,y:b.y+offset},{x:b.x,y:b.y+offset}]
+ const ta=mappedStationTrack(profiles?.get(edge.a),edge,offset,overrides?.get(edge.a))
+ const tb=mappedStationTrack(profiles?.get(edge.b),edge,offset,overrides?.get(edge.b))
+ const start=ta?stationEndpoint(a,mid,offset,ta.offset):[{x:a.x,y:a.y+offset}]
+ const end=tb?stationEndpoint(b,mid,offset,tb.offset).reverse():[{x:b.x,y:b.y+offset}]
+ return [...start,{x:mid,y:a.y+offset},{x:mid,y:b.y+offset},...end]
+}
+// Drawing geometry uses the declared station track order; connection fans are
+// schematic because detailed switch positions are not part of the route data.
+export function railStationDecorations(network,profiles,point){
+ const sectionsByNode=new Map()
+ for(const edge of network.sections)for(const name of [edge.a,edge.b]){
+  const list=sectionsByNode.get(name)??[];list.push(edge);sectionsByNode.set(name,list)
+ }
+ const tracks=[],fans=[],platforms=[],turnbacks=[]
+ for(const [name,profile] of profiles){
+  const p=point(name),edges=sectionsByNode.get(name)??[]
+  for(const t of profile.tracks){
+   const y=p.y+t.offset
+   tracks.push({id:name+':'+t.id,name,role:t.role,points:[{x:p.x-STATION_HALF_LENGTH,y},{x:p.x+STATION_HALF_LENGTH,y}]})
+   for(const [side,offset] of [['left',-2.8],['right',2.8]])if(['high','low','mixed'].includes(t[side])){
+    platforms.push({id:name+':'+t.id+':'+side,kind:t[side],points:[{x:p.x-16,y:y+offset},{x:p.x+16,y:y+offset}]})
+   }
+  }
+  const approaches=new Map()
+  for(const edge of edges){
+   const other=edge.a===name?edge.b:edge.a,mid=(p.x+point(other).x)/2,side=Math.sign(mid-p.x)
+   if(side&&Math.abs(mid-p.x)>=STATION_FAN_LENGTH&&!approaches.has(side))approaches.set(side,{edge,mid,other})
+  }
+  for(const [side,approach] of approaches){
+   const {edge,mid}=approach
+   const mapped=Array.from({length:edge.trackCount},(_,i)=>({offset:trackOffset(edge,i),track:mappedStationTrack(profile,edge,trackOffset(edge,i))}))
+   for(const t of profile.tracks){
+    if(mapped.some(m=>m.track.id===t.id))continue
+    if(t.role==='siding'&&side!==[...approaches.keys()][0])continue
+    const closest=[...mapped].sort((a,b)=>Math.abs(a.track.offset-t.offset)-Math.abs(b.track.offset-t.offset))[0]
+    fans.push({id:name+':'+side+':'+t.id,name,role:t.role,points:stationEndpoint(p,mid,closest.offset,t.offset)})
+   }
+  }
+  for(const direction of ['up','down']){
+   const config=profile.turnbacks[direction]
+   if(!config?.count)continue
+   const approach=edges.find(e=>e.id===config.approach)
+   if(!approach)continue
+   const other=approach.a===name?approach.b:approach.a,side=Math.sign(point(other).x-p.x)
+   if(!side)continue
+   const from=profile.tracks.find(t=>config.trackIds?.includes(t.id))??profile.tracks.find(t=>t.role==='main')??profile.tracks[0]
+   const order=direction==='up'?-1:1
+   const count=Math.min(config.count,8)
+   for(let i=0;i<count;i++){
+    const outer=p.y+order*(profile.extent+10+i*3.5)
+    turnbacks.push({id:name+':'+direction+':'+i,name,direction,count:config.count,points:[{x:p.x+side*STATION_HALF_LENGTH,y:p.y+from.offset},{x:p.x+side*32,y:outer},{x:p.x+side*48,y:outer}]})
+   }
+  }
+ }
+ return {tracks,fans,platforms,turnbacks}
 }
 export function railLoopPoints(p){
  return [{x:p.x-LOOP_HALF_WIDTH,y:p.y},{x:p.x-LOOP_STRAIGHT_HALF,y:p.y+LOOP_OFFSET},{x:p.x+LOOP_STRAIGHT_HALF,y:p.y+LOOP_OFFSET},{x:p.x+LOOP_HALF_WIDTH,y:p.y}]
@@ -23,11 +106,13 @@ function loopEntry(p,neighbor){
  const side=Math.sign(neighbor.x-p.x)
  return [{x:p.x,y:p.y+LOOP_OFFSET},{x:p.x+side*LOOP_STRAIGHT_HALF,y:p.y+LOOP_OFFSET},{x:p.x+side*LOOP_HALF_WIDTH,y:p.y}]
 }
-export function railLegPoints(edge,leg,point,loopStation=null){
+export function railLegPoints(edge,leg,point,loopStation=null,profiles=null){
  const offset=(leg.trackId-1-(edge.trackCount-1)/2)*4
- let points=railTrackPoints(edge,offset,point)
- if(loopStation===edge.a&&edge.trackCount===1)points=[...loopEntry(point(edge.a),point(edge.b)),...points.slice(1)]
- if(loopStation===edge.b&&edge.trackCount===1)points=[...points.slice(0,-1),...loopEntry(point(edge.b),point(edge.a)).reverse()]
+ const loop=profiles?.get(loopStation)?.tracks.find(t=>t.role==='loop')
+ const overrides=loop?new Map([[loopStation,loop.id]]):null
+ let points=railTrackPoints(edge,offset,point,profiles,overrides)
+ if(!profiles&&loopStation===edge.a&&edge.trackCount===1)points=[...loopEntry(point(edge.a),point(edge.b)),...points.slice(1)]
+ if(!profiles&&loopStation===edge.b&&edge.trackCount===1)points=[...points.slice(0,-1),...loopEntry(point(edge.b),point(edge.a)).reverse()]
  if(leg.from!==edge.a)points.reverse()
  return points
 }
@@ -45,14 +130,14 @@ export function railPointOnPath(points,progress){
  }
  return {...points.at(-1),angle:lastAngle}
 }
-export function railPreviewPosition(train,edges,point){
+export function railPreviewPosition(train,edges,point,profiles=null){
  const leg=train.leg??train.lastLeg??train.paths[train.direction]?.[train.index]
  if(!leg)return null
  const edge=edges.get(leg.sectionId)
  if(!edge)return null
  const direction=train.leg?train.direction:train.lastLeg?train.lastDirection:train.direction
  const progress=train.leg?train.progress:train.lastLeg?1:0
- return railPointOnPath(railLegPoints(edge,leg,point,trainLoopStation(train,direction,point)),progress)
+ return railPointOnPath(railLegPoints(edge,leg,point,trainLoopStation(train,direction,point),profiles),progress)
 }
 
 // The topology is arranged in a logical left-to-right plane. Transpose the
