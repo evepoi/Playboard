@@ -107,7 +107,7 @@ test('the station layout preview draws paired rails, a grid, and selectable stat
  assert.match(diagram,/text-rendering="geometricPrecision"/)
 })
 
-test('station grid imports existing approaches and saves only edited tile sides',()=>{
+test('station grid imports existing approaches and validates edited connections',()=>{
  const network=buildRailNetwork([{id:'r',name:'경의선',stations:['파주','월롱','금촌']}],{},{}),node=network.stations.find(n=>n.name==='월롱'),layout=normalizeStationLayout({trackCount:2,tracks:[{id:1,role:'main',direction:'up'},{id:2,role:'main',direction:'down'}]})
  const {frame,draft}=createRailStationTiles(node,network,layout)
  assert.equal(railTileConnections(frame,draft).filter(c=>c.to.kind==='external').length,4)
@@ -117,7 +117,7 @@ test('station grid imports existing approaches and saves only edited tile sides'
  const applied=applyRailStationTiles(node,network,layout,changed)
  assert.equal(applied.approachLinks.length,2);assert.equal(applied.tileLayout.cells.length,changed.cells.length)
  assert.deepEqual(normalizeStationLayout(applied).tileLayout,applied.tileLayout)
- const erased={...draft,editedSides:[1],cells:draft.cells.filter(t=>t.y<0)}
+ const erased={...draft,editedSides:[1],cells:draft.cells.filter(t=>t.y<=frame.half)}
  assert.throws(()=>applyRailStationTiles(node,network,layout,erased),/기존 본선 연결이 끊겼습니다/)
 })
 test('rail tile crossings do not connect unless the pieces share a port',()=>{
