@@ -4,7 +4,7 @@ import {buildRailNetwork,sectionKey,resizeTrackConfig,defaultTrackConfig,railSta
 import {railStationProfiles,railStationDecorations,railTurnbackPosition,transitionThroatKey} from '../src/lib/rail-preview-geometry.mjs'
 import {upsertRailRoute} from '../src/lib/rail-routes.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
-import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes,railTimetableStationChoices,railTimetablePlatformChoices,automaticRailStationOptions,buildAutomaticRailLegs,automaticRailTurnback,registerAutomaticRailOperation,rebalanceRailOperations,railOperationStopChoice,railRetiringTerminalNeeded} from '../src/lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes,railTimetableStationChoices,railTimetablePlatformChoices,automaticRailStationOptions,buildAutomaticRailLegs,automaticRailTurnback,registerAutomaticRailOperation,rebalanceRailOperations,railOperationStopChoice,railRetiringTerminalNeeded,railOperationGroup,groupedRailOperations,updateRailOperationGroup} from '../src/lib/rail-timetable.mjs'
 const model={id:'train',name:'완행',kind:'metro-local',cars:6,maxSpeed:100,platform:'high',weight:3,enabled:true}
 const route={id:'route',name:'노선',stations:['A','W','B','Y']}
 const nodes={A:{type:'station',platform:'high'},W:{type:'junction'},B:{type:'station',platform:'high'},Y:{type:'turnback',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'turnback',approach:sectionKey('B','Y'),end:'terminal'}]}}}
@@ -430,4 +430,17 @@ test('former terminal crossover only stays until the last old outbound train cle
  assert.equal(railRetiringTerminalNeeded(fake,at(9,1)),true)
  assert.equal(railRetiringTerminalNeeded(fake,at(9,4,15)),true)
  assert.equal(railRetiringTerminalNeeded(fake,at(9,5,30)),false)
+})
+
+test('operation groups organize the display without changing any schedule or fleet metadata',()=>{
+ const a={...row,id:'local',name:'기본',group:'경의선',anchorAt:undefined},b={...row,id:'local2',name:'자동'},c={...row,id:'another',name:'별도',group:'공항철도'}
+ const source={railRoutes:[route],railTrains:[model],railTimetables:[a,b,c]}
+ const groups=groupedRailOperations(source.railTimetables,[model]);assert.deepEqual(groups.map(g=>g.name),['경의선','공항철도','지하철 완행'])
+ assert.equal(railOperationGroup(b,[model]),'지하철 완행')
+ const changed=updateRailOperationGroup(source,'local2','경의선')
+ const expected=normalizeRailTimetable({...b,group:'경의선'})
+ assert.deepEqual(changed.railTimetables[1],expected)
+ assert.deepEqual(changed.railTimetables[0],normalizeRailTimetable(a))
+ assert.deepEqual(normalizeRailNetworkDraft(changed).railTimetables.map(t=>t.group),['경의선','경의선','공항철도'])
+ assert.equal(updateRailOperationGroup(changed,'local2','').railTimetables[1].group,undefined)
 })
