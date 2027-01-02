@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railConsistLabelPosition,railConsistMarkers,railTurnbackPath,railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions,railStationLaneKey,railStationAccessibleTracks} from '../src/lib/rail-preview-geometry.mjs'
+import {railConsistLabelPosition,railConsistMarkers,railTurnbackPath,railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions,railStationLaneKey,railStationAccessibleTracks,railStationCanStop} from '../src/lib/rail-preview-geometry.mjs'
 const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
 const point=name=>positions[name]
 const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
@@ -256,4 +256,14 @@ test('directional outer stopping lines and inner passing lines connect to the co
   assert.ok((offset<0?station.tracks.slice(2):station.tracks.slice(0,2)).some(t=>pointAtStation.y===50+t.offset))
  }
  assert.ok(layout.fans.some(x=>x.name==='월롱'))
+})
+
+test('one-way station track ignores obsolete contradictory platform direction; bidirectional restrictions remain',()=>{
+ const model={kind:'metro-local',platform:'high'},leg={sectionId:'AB',trackId:1,trackCount:2,travelDirection:'up'},track={id:1,direction:'up',role:'main',left:'high',platformDirection:'down'}
+ const node={type:'station',stationLayout:{tracks:[track]}}
+ assert.equal(railStationCanStop(node,model,leg,{override:1}),true)
+ assert.equal(railStationCanStop(node,model,{...leg,travelDirection:'down'},{override:1}),false)
+ node.stationLayout.tracks[0]={...track,direction:'both'}
+ assert.equal(railStationCanStop(node,model,leg,{override:1}),false)
+ assert.equal(railStationCanStop(node,model,{...leg,travelDirection:'down'},{override:1}),true)
 })

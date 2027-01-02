@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {parseStationLines,readRailRoutes,upsertRailRoute,removeRailRoute} from '../src/lib/rail-routes.mjs'
+import {buildRailNetwork,sectionKey,defaultTrackConfig,initialRailStationLayout,railStationDirectionLabel} from '../src/lib/rail-network.mjs'
 import {exportBoardSave,isPristineBoardSave} from '../src/lib/board-save.mjs'
 import {readFile} from 'node:fs/promises'
 const base={timeModel:'server-standard-v1',custom:{keep:true}}
@@ -32,4 +33,15 @@ test('both rail pages share the published or owner-staged network without restor
  assert.match(world,/props.stageRailNetwork\(upsertRailRoute\(railSource.value,draft\)\)/)
  assert.doesNotMatch(world,/writeBoardSave\(localStorage,saved\)/)
  assert.doesNotMatch(world,/DtsGraphicsEditor|RailFormationBoard/)
+})
+
+test('new appended or reverse-entered sections inherit the existing physical running direction and station lanes',()=>{
+ const route={id:'r',name:'경의선',stations:['파주','월롱']},key=sectionKey('파주','월롱'),base={railRoutes:[route],railSegmentSettings:{[key]:{...defaultTrackConfig(2),from:'파주',to:'월롱',tracks:[{...defaultTrackConfig(2).tracks[0],direction:'reverse'},{...defaultTrackConfig(2).tracks[1],direction:'forward'}]}}}
+ for(const names of [['파주','월롱','금촌'],['금촌','월롱','파주']]){
+  const next=upsertRailRoute(base,{...route,stations:names}),network=buildRailNetwork(readRailRoutes(next),next.railSegmentSettings),added=network.sections.find(e=>e.id===sectionKey('월롱','금촌'))
+  assert.equal(added.topologyFrom??added.a,'월롱');assert.equal(added.topologyTo??added.b,'금촌')
+  assert.deepEqual(initialRailStationLayout(network,'금촌').tracks.map(t=>t.direction),['up','down'])
+  assert.equal(railStationDirectionLabel(network,'금촌','up'),'↑ 월롱 방면')
+  assert.deepEqual(next.railSegmentSettings[key],base.railSegmentSettings[key])
+ }
 })

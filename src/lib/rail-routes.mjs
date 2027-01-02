@@ -25,6 +25,25 @@ function routeOrientation(stations,network){
   return candidates.sort((a,b)=>a.distance-b.distance)[0]?.sign??1
  }
 }
+// Existing sections expose travel direction relative to route order. Convert
+// it back to the physical topology before copying only direction defaults.
+function physicalTrackDirection(edge,track){
+ if(track.direction==='both')return 'both'
+ return (edge.topologyFrom??edge.a)===edge.a?track.direction:track.direction==='forward'?'reverse':'forward'
+}
+function directionReference(stations,network,index){
+ const edges=new Map(network.sections.map(e=>[e.id,e])),refs=[]
+ for(let i=0;i<stations.length-1;i++){const edge=edges.get(sectionKey(stations[i],stations[i+1]));if(edge&&edge.trackCount>1)refs.push({edge,distance:Math.abs(i-index),i})}
+ if(refs.length)return refs.sort((a,b)=>a.distance-b.distance||a.i-b.i)[0].edge
+ const endpoints=[stations[index],stations[index+1]]
+ return network.sections.find(e=>e.trackCount>1&&endpoints.some(n=>e.a===n||e.b===n))??null
+}
+function inheritTrackDirections(config,reference){
+ if(!reference||config.trackCount===1)return config
+ const source=reference.tracks.map(t=>physicalTrackDirection(reference,t))
+ if(!source.some(d=>d!=='both'))return config
+ return {...config,tracks:config.tracks.map((t,i)=>({...t,direction:source[Math.round(i*(source.length-1)/(config.trackCount-1))]??t.direction}))}
+}
 export function upsertRailRoute(save,draft){
  const name=clean(draft?.name),id=clean(draft?.id),stations=Array.isArray(draft?.stations)?draft.stations.map(clean).filter(Boolean):parseStationLines(draft?.stations)
  if(!name||!id)throw Error('노선명을 입력해 주세요.')
@@ -39,13 +58,15 @@ export function upsertRailRoute(save,draft){
  for(let i=1;i<stations.length;i++){
   const a=stations[i-1],b=stations[i],key=sectionKey(a,b);if(a===b||seen.has(key))continue;seen.add(key)
   const existing=oldEdges.get(key),old=settings[key]??{},sign=orientation(i-1),hasDistance=Object.hasOwn(changes,key)
-  const from=old.from??(existing?(existing.topologyFrom??existing.a):(sign>0?a:b)),to=old.to??(existing?(existing.topologyTo??existing.b):(sign>0?b:a))
+  const from=existing?(old.from??existing.topologyFrom??existing.a):(sign>0?a:b),to=existing?(old.to??existing.topologyTo??existing.b):(sign>0?b:a)
+  const reference=!existing?directionReference(stations,oldNetwork,i-1):null
   // Existing untouched shared tracks are retained. New reverse-oriented
   // sections get an explicit canonical orientation even without a distance.
-  if(!hasDistance&&(existing||sign>0))continue
+  if(!hasDistance&&(existing||sign>0&&!reference))continue
   const input=changes[key],km=hasDistance?normalizeRailDistance(input):normalizeRailDistance(old.distanceKm)
   if(hasDistance&&input!==''&&input!==null&&km===null)throw Error(a+' ↔ '+b+' 거리는 0.001~20,000km로 입력해 주세요.')
-  settings[key]={...normalizeTrackConfig({...old,distanceKm:km}),from,to};changed=true
+  const config=normalizeTrackConfig({...old,distanceKm:km})
+  settings[key]={...inheritTrackDirections(config,reference),from,to};changed=true
  }
  if(changed)result.railSegmentSettings=settings
  return result

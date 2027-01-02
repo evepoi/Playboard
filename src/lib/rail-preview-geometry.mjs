@@ -346,7 +346,8 @@ export function railStationCanStop(node,model,leg,{loop=false,override=null}={})
  if(track){
   if(['siding','turnback'].includes(track.role)||track.role==='passing'&&track.hasPlatform===false||!stationTrainRuleAllows(track,model,'stop'))return false
   const travel=leg?.travelDirection??(leg?.direction==='forward'?'down':leg?.direction==='reverse'?'up':leg?.direction)
-  if(travel&&track.platformDirection&&track.platformDirection!=='both'&&track.platformDirection!==travel)return false
+  const platformDirection=['up','down'].includes(track.direction)?track.direction:track.platformDirection
+  if(travel&&platformDirection&&platformDirection!=='both'&&platformDirection!==travel)return false
   if(match(track.left)||match(track.right))return true
   if(known(track.left)||known(track.right))return false
   if(track.hasPlatform)return !height||height==='unspecified'
