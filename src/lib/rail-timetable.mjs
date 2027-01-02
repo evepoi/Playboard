@@ -1,6 +1,6 @@
 import {previewTrainKind} from './rail-trains.mjs'
 import {sectionKey} from './rail-network.mjs'
-import {railStationCanStop,railStationLaneKey,terminalCrossoverTrack,railStationTrackOptions} from './rail-preview-geometry.mjs'
+import {railStationCanStop,railStationLaneKey,terminalCrossoverTrack,railStationTrackOptions,transitionThroatKey} from './rail-preview-geometry.mjs'
 const DAY=1440
 const clean=(v,max=120)=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=max&&!/[\x00-\x1f\x7f]/.test(v)?v.trim():null
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max
@@ -94,6 +94,9 @@ export function resolveRailTimetable(raw,network,models){
    if(track){move.terminalArrivalTrack=track;for(let crossed=Math.min(track,leg.trackId);crossed<=Math.max(track,leg.trackId);crossed++)if(crossed!==leg.trackId)resources.push({key:JSON.stringify([edge.id,crossed]),start:move.start,end:move.start+leg.minutes*.5});const slot=railStationLaneKey(fromNode,previous);if(slot)resources.push({key:JSON.stringify(['station',slot]),start:move.start,end:move.start+leg.minutes*.5})}
   }
   if(row.turnMode==='yard'&&(i+1===row.turnIndex||i===row.turnIndex)){move.yard=row.path[row.turnIndex];move.yardTrack=row.turnTrack}
+  const fromThroat=transitionThroatKey(fromNode,network.sections,move),toThroat=transitionThroatKey(node,network.sections,move)
+  if(fromThroat)resources.push({key:fromThroat,start:move.start,end:move.start+leg.minutes*.5})
+  if(toThroat)resources.push({key:toThroat,start:move.end-leg.minutes*.5,end:move.end})
   intervals.push(move);at=move.end
   const originSlot=railStationLaneKey(fromNode,move,{override:move.yard===from?move.yardTrack:null}),arrivalSlot=railStationLaneKey(node,move,{override:move.yard===to?move.yardTrack:null})
   if(originSlot)resources.push({key:JSON.stringify(['station',originSlot]),start:move.start-(i===0?row.dwell[0]:0),end:move.start+leg.minutes*.25,visit:i})
@@ -114,16 +117,18 @@ export function resolveRailTimetable(raw,network,models){
   }else{if(turnDuration)intervals.push({...move,start:at+stopDuration,end:at+duration,station:to,dwell:true,turn:row.turnMode,turnTrack:row.turnTrack,stationVisit:i+1,...(arrivalSlot?{key:JSON.stringify(['station',arrivalSlot])}:{})});if(duration&&arrivalSlot)resources.push({key:JSON.stringify(['station',arrivalSlot]),start:at,end:at+duration,visit:i+1})}
   at+=duration
  }
- const moves=intervals.filter(l=>!l.dwell),flexStation=new Set()
+ const moves=intervals.filter(l=>!l.dwell),flexStation=new Set(),fixedStation=new Map()
  for(let i=0;i<row.path.length;i++){
   const node=nodes.get(row.path[i]),incoming=moves[i-1],outgoing=moves[i]
   if(node?.type!=='station'||i===row.turnIndex&&(row.turnMode!=='station'||outgoing?.terminalArrivalTrack))continue
-  const a=incoming?railStationTrackOptions(node,incoming):null,b=outgoing?railStationTrackOptions(node,outgoing):null,ids=a&&b?a.filter(id=>b.includes(id)):a??b??[]
+  const a=incoming?railStationTrackOptions(node,incoming,network.sections):null,b=outgoing?railStationTrackOptions(node,outgoing,network.sections):null,ids=a&&b?a.filter(id=>b.includes(id)):a??b??[]
+  if(ids.length===1){fixedStation.set(i,ids[0]);continue}
   if(ids.length<2)continue
   const ranges=resources.filter(r=>r.visit===i);if(!ranges.length)continue
   flexStation.add(i);flexVisits.push({id:'s:'+i,name:node.name,start:Math.min(...ranges.map(r=>r.start)),end:Math.max(...ranges.map(r=>r.end)),candidates:ids.map(track=>({track,key:JSON.stringify(['station',JSON.stringify([node.name,'station:'+track])])}))})
  }
- const plan={row,model,calls,trackChanges,intervals:intervals.map(l=>l.dwell&&flexStation.has(l.stationVisit)?{...l,flex:true}:l),resources:resources.filter(r=>!flexStation.has(r.visit)),flexVisits,end:at,origin,cycle:at-origin+row.dwell[0]};const departures=railTimetableDepartures(plan)
+ const fixedKey=i=>JSON.stringify(['station',JSON.stringify([row.path[i],'station:'+fixedStation.get(i)])])
+ const plan={row,model,calls,trackChanges,intervals:intervals.map(l=>({...l,...(fixedStation.has(l.originVisit)?{originStationTrack:fixedStation.get(l.originVisit)}:{}),...(fixedStation.has(l.arrivalVisit)?{arrivalStationTrack:fixedStation.get(l.arrivalVisit)}:{}),...(l.dwell&&fixedStation.has(l.stationVisit)?{key:fixedKey(l.stationVisit)}:{}),...(l.dwell&&flexStation.has(l.stationVisit)?{flex:true}:{})})),resources:resources.filter(r=>!flexStation.has(r.visit)).map(r=>fixedStation.has(r.visit)?{...r,key:fixedKey(r.visit)}:r),flexVisits,end:at,origin,cycle:at-origin+row.dwell[0]};const departures=railTimetableDepartures(plan)
  return {...plan,...departures}
 }
 const localMinute=ms=>ms/60000+540
@@ -157,7 +162,7 @@ function blockWindows(plan){
  for(const rows of map.values())rows.sort((a,b)=>a.start-b.start||b.end-a.end)
  return map
 }
-function resourceLabel(key){const [id,track]=JSON.parse(key);return id==='station'?JSON.parse(track)[0]+' 역내 선로':JSON.parse(id).join(' ↔ ')+' '+track+'번 선로'}
+function resourceLabel(key){const [id,track]=JSON.parse(key);return id==='station'?JSON.parse(track)[0]+' 역내 선로':id==='throat'?JSON.parse(track)[0]+' 역 진입부 건넘선':JSON.parse(id).join(' ↔ ')+' '+track+'번 선로'}
 function sameServiceConflict(windows){
  for(const [key,rows] of windows){
   let best=null,second=null

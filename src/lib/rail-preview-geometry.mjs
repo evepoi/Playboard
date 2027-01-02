@@ -13,7 +13,7 @@ export function railStationProfiles(network,{includeLegacyAttached=false}={}){
    if(primary&&primary.role!=='siding')tracks=tracks.map(t=>({...t,offset:t.offset-primary.offset}))
   }
   const extent=Math.max(0,...tracks.map(t=>Math.abs(t.offset)))
-  return [n.name,{name:n.name,type:n.type,tracks,extent,platformSequence:n.stationLayout.platformSequence??'parallel',defaultApproach:network.sections.find(e=>e.a===n.name||e.b===n.name)?.id??'',turnbacks:includeLegacyAttached?n.stationLayout.turnbacks??{}:{}}]
+  return [n.name,{name:n.name,type:n.type,tracks,extent,platformSequence:n.stationLayout.platformSequence??'parallel',defaultApproach:network.sections.find(e=>e.a===n.name||e.b===n.name)?.id??'',turnbacks:includeLegacyAttached?n.stationLayout.turnbacks??{}:{},transitionPairs:stationTransitionPairs(n,network.sections)}]
  }))
 }
 function trackOffset(edge,index){return (index-(edge.trackCount-1)/2)*RAIL_TRACK_SPACING}
@@ -75,18 +75,41 @@ export function railTrackPoints(edge,offset,point,profiles=null,overrides=null){
 }
 // Real physical end of a shared network section, not a timetable's
 // arbitrary last station. Only connect compatible opposing terminal lanes.
-export function terminalCrossoverPairs(node,edges){
- if(node?.type!=='station'||node.stationLayout?.turnbacks?.up?.count||node.stationLayout?.turnbacks?.down?.count)return []
- const connected=Array.from(edges).filter(e=>e.a===node.name||e.b===node.name)
- if(connected.length!==1)return []
- const edge=connected[0];if(edge.trackCount<2||!Array.isArray(edge.tracks))return []
+function crossoverPairsForEdge(node,edge){
+ if(edge.trackCount<2||!Array.isArray(edge.tracks))return []
  const arriving=edge.b===node.name?'forward':'reverse',leaving=arriving==='forward'?'reverse':'forward'
  const inbound=edge.tracks.filter(t=>t.direction==='both'||t.direction===arriving),outbound=edge.tracks.filter(t=>t.direction==='both'||t.direction===leaving)
  const pairs=new Map()
- const add=(a,list)=>{const b=list.filter(t=>t.id!==a.id&&a.types.some(k=>t.types.includes(k))).sort((x,y)=>Math.abs(x.id-a.id)-Math.abs(y.id-a.id))[0];if(b){const ids=[a.id,b.id].sort((x,y)=>x-y);pairs.set(ids.join(':'),{name:node.name,sectionId:edge.id,a:ids[0],b:ids[1]})}}
+ const add=(a,list)=>{const b=list.filter(t=>t.id!==a.id&&(a.types??[]).some(k=>(t.types??[]).includes(k))).sort((x,y)=>Math.abs(x.id-a.id)-Math.abs(y.id-a.id))[0];if(b){const ids=[a.id,b.id].sort((x,y)=>x-y);pairs.set(ids.join(':'),{name:node.name,sectionId:edge.id,a:ids[0],b:ids[1]})}}
  for(const a of inbound)add(a,outbound)
  for(const b of outbound)add(b,inbound)
  return [...pairs.values()]
+
+}
+export function terminalCrossoverPairs(node,edges){
+ if(node?.type!=='station'||node.stationLayout?.turnbacks?.up?.count||node.stationLayout?.turnbacks?.down?.count)return []
+ const connected=Array.from(edges).filter(e=>e.a===node.name||e.b===node.name)
+ return connected.length===1?crossoverPairsForEdge(node,connected[0]):[]
+}
+// An asymmetric through station is a junction between different line widths.
+// Install crossover pairs on each wider approach, not the single-track side.
+export function stationTransitionPairs(node,edges){
+ if(node?.type!=='station'||!node.stationLayout?.tracks?.length)return []
+ const connected=Array.from(edges).filter(e=>e.a===node.name||e.b===node.name)
+ if(connected.length<2)return []
+ return connected.flatMap(edge=>edge.trackCount>=2&&node.stationLayout.tracks.length>edge.trackCount&&connected.some(other=>other.id!==edge.id&&other.trackCount<edge.trackCount)?crossoverPairsForEdge(node,edge):[])
+}
+export function transitionThroatKey(node,edges,leg){
+ return stationTransitionPairs(node,edges).some(pair=>pair.sectionId===leg?.sectionId&&(pair.a===leg.trackId||pair.b===leg.trackId))?JSON.stringify(['throat',JSON.stringify([node.name,leg.sectionId])]):null
+}
+function pairedTransition(pairs,edgeId,a,b){return pairs?.some(p=>p.sectionId===edgeId&&(p.a===a&&p.b===b||p.b===a&&p.a===b))}
+function transitionLane(profile,edge,trackId,stationTrackId){
+ if(!stationTrackId||!profile?.transitionPairs?.length)return null
+ const mapped=Array.from({length:edge.trackCount},(_,i)=>({id:i+1,track:mappedStationTrack(profile,edge,trackOffset(edge,i))})).filter(t=>t.track)
+ const base=mapped.find(t=>t.id===trackId);if(!base)return null
+ const distance=t=>Math.abs(t.track.id-stationTrackId),closest=Math.min(...mapped.map(distance))
+ if(distance(base)===closest)return null
+ return mapped.find(t=>distance(t)===closest&&pairedTransition(profile.transitionPairs,edge.id,trackId,t.id))?.id??null
 }
 export function terminalCrossoverTrack(node,edges,previous,next){
  if(!previous||!next||previous.to!==next.from||previous.sectionId!==next.sectionId||previous.trackId===next.trackId)return null
@@ -96,6 +119,12 @@ function terminalSwitchPositions(edge,name,point){
  const p=point(name),other=point(edge.a===name?edge.b:edge.a),side=Math.sign(other.x-p.x),half=Math.abs(other.x-p.x)/2
  if(!side||half<12)return null
  return {inner:p.x+side*Math.min(STATION_HALF_LENGTH,half*.35),outer:p.x+side*Math.min(54,half*.85)}
+}
+function transitionSwitchPositions(edge,name,point){
+ const p=point(name),other=point(edge.a===name?edge.b:edge.a),side=Math.sign(other.x-p.x),half=Math.abs(other.x-p.x)/2
+ if(!side||half<20)return null
+ // The X follows the narrowed approach after the fan, not the platforms.
+ return {inner:p.x+side*Math.min(42,half*.62),outer:p.x+side*Math.min(60,half*.9)}
 }
 function splitTrackAtX(points,x){
  for(let i=0;i<points.length-1;i++){
@@ -110,8 +139,8 @@ function terminalTrackPath(edge,name,trackId,point,profiles){
  const points=railTrackPoints(edge,trackOffset(edge,trackId-1),point,profiles)
  return edge.a===name?points:points.reverse()
 }
-function terminalCrossingGeometry(edge,name,fromTrack,toTrack,point,profiles){
- const x=terminalSwitchPositions(edge,name,point);if(!x)return null
+function terminalCrossingGeometry(edge,name,fromTrack,toTrack,point,profiles,transition=false){
+ const x=(transition?transitionSwitchPositions:terminalSwitchPositions)(edge,name,point);if(!x)return null
  const inTrack=splitTrackAtX(terminalTrackPath(edge,name,fromTrack,point,profiles),x.inner),outTrack=splitTrackAtX(terminalTrackPath(edge,name,toTrack,point,profiles),x.outer)
  if(!inTrack||!outTrack)return null
  return [inTrack.before.at(-1),outTrack.after[0]]
@@ -209,7 +238,9 @@ export function railStationDecorations(network,profiles,point){
   }
  }
  for(const node of network.stations){
-  const edges=sectionsByNode.get(node.name)??[],pairs=terminalCrossoverPairs(node,edges)
+  const edges=sectionsByNode.get(node.name)??[]
+  for(const pair of stationTransitionPairs(node,edges)){const edge=edges.find(e=>e.id===pair.sectionId);for(const [a,b] of [[pair.a,pair.b],[pair.b,pair.a]]){const points=terminalCrossingGeometry(edge,node.name,a,b,point,profiles,true);if(points)crossovers.push({id:node.name+':transition:'+edge.id+':'+a+':'+b,name:node.name,transition:true,points})}}
+  const pairs=terminalCrossoverPairs(node,edges)
   if(!pairs.length)continue
   const edge=edges[0],p=point(node.name),other=point(edge.a===node.name?edge.b:edge.a),side=Math.sign(other.x-p.x),profile=profiles.get(node.name),ends=new Set()
   for(const pair of pairs)for(const [a,b] of [[pair.a,pair.b],[pair.b,pair.a]]){const points=terminalCrossingGeometry(edge,node.name,a,b,point,profiles);if(points)crossovers.push({id:node.name+':terminal:'+a+':'+b,name:node.name,terminal:true,points})
@@ -242,15 +273,16 @@ export function stationTrackForLeg(node,leg){
  return mappedStationTrack(profile,{id:leg.sectionId,trackCount:leg.trackCount},(leg.trackId-1-(leg.trackCount-1)/2)*RAIL_TRACK_SPACING)
 }
 // Only equivalent platform/role and travel-direction lanes are interchangeable.
-export function railStationTrackOptions(node,leg){
+export function railStationTrackOptions(node,leg,edges=null){
  const base=stationTrackForLeg(node,leg)
  if(!base||node?.type!=='station')return base?[base.id]:[]
  const dir=leg.direction==='forward'?'down':leg.direction==='reverse'?'up':leg.direction
  const role=t=>['main','secondary','unspecified'].includes(t.role)?'main':t.role
  const signature=t=>JSON.stringify([role(t),[t.left,t.right].sort(),t.role==='passing'?!!t.hasPlatform:null])
  const allowed=t=>(!dir||!['up','down'].includes(t.direction)||t.direction===dir)&&(!dir||t.role!=='passing'||!['up','down'].includes(t.platformDirection)||t.platformDirection===dir)
- const mapped=Array.from({length:leg.trackCount},(_,i)=>stationTrackForLeg(node,{...leg,trackId:i+1})).filter(Boolean)
- const choices=node.stationLayout.tracks.filter(t=>allowed(t)&&signature(t)===signature(base)&&mapped.every(other=>Math.abs(other.id-t.id)>=Math.abs(base.id-t.id))).sort((a,b)=>Math.abs(a.id-base.id)-Math.abs(b.id-base.id)||a.id-b.id).map(t=>t.id)
+ const mapped=Array.from({length:leg.trackCount},(_,i)=>({id:i+1,track:stationTrackForLeg(node,{...leg,trackId:i+1})})).filter(v=>v.track),pairs=edges?stationTransitionPairs(node,edges):[]
+ const reachable=t=>{const distance=Math.abs(base.id-t.id),nearest=Math.min(...mapped.map(other=>Math.abs(other.track.id-t.id)));return distance===nearest||mapped.some(other=>Math.abs(other.track.id-t.id)===nearest&&pairedTransition(pairs,leg.sectionId,leg.trackId,other.id))}
+ const choices=node.stationLayout.tracks.filter(t=>allowed(t)&&signature(t)===signature(base)&&reachable(t)).sort((a,b)=>Math.abs(a.id-base.id)-Math.abs(b.id-base.id)||a.id-b.id).map(t=>t.id)
  return choices.length?choices:[base.id]
 }
 export function railStationLaneKey(node,leg,{loop=false,override=null}={}){
@@ -302,6 +334,13 @@ export function railLegPoints(edge,leg,point,loopStation=null,profiles=null,stat
  if(!profiles&&loopStation===edge.b&&edge.trackCount===1)points=[...points.slice(0,-1),...loopEntry(point(edge.b),point(edge.a)).reverse()]
  if(points.length&&platform){const a=platformStopOffset(profiles?.get(edge.a),edge,offset,platform,overrides?.get(edge.a)),b=platformStopOffset(profiles?.get(edge.b),edge,offset,platform,overrides?.get(edge.b));if(a)points[0]={...points[0],x:points[0].x+a};if(b)points[points.length-1]={...points.at(-1),x:points.at(-1).x+b}}
  if(leg.from!==edge.a)points.reverse()
+ if(!leg.skipTransition)for(const name of [leg.from,leg.to]){
+  const profile=profiles?.get(name),lane=transitionLane(profile,edge,leg.trackId,overrides.get(name)),switchX=lane?transitionSwitchPositions(edge,name,point):null
+  if(!switchX)continue
+  const alternate=railLegPoints(edge,{...leg,trackId:lane,skipTransition:true,terminalArrivalTrack:null},point,loopStation,profiles,stationOverrides,platform),outward=name===leg.from
+  const a=splitTrackAtX(outward?alternate:[...alternate].reverse(),switchX.inner),b=splitTrackAtX(outward?points:[...points].reverse(),switchX.outer)
+  if(a&&b){points=[...a.before,...b.after];if(!outward)points.reverse()}
+ }
  if(leg.terminalArrivalTrack&&leg.terminalArrivalTrack!==leg.trackId){
   const switchX=terminalSwitchPositions(edge,leg.from,point)
   if(switchX){const arrival=railLegPoints(edge,{...leg,trackId:leg.terminalArrivalTrack,terminalArrivalTrack:null},point,loopStation,profiles,stationOverrides,platform),a=splitTrackAtX(arrival,switchX.inner),b=splitTrackAtX(points,switchX.outer);if(a&&b)points=[...a.before,...b.after]}

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {buildRailNetwork,sectionKey,resizeTrackConfig,defaultTrackConfig} from '../src/lib/rail-network.mjs'
-import {railStationProfiles,railStationDecorations,railTurnbackPosition} from '../src/lib/rail-preview-geometry.mjs'
+import {railStationProfiles,railStationDecorations,railTurnbackPosition,transitionThroatKey} from '../src/lib/rail-preview-geometry.mjs'
 import {upsertRailRoute} from '../src/lib/rail-routes.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
 import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes} from '../src/lib/rail-timetable.mjs'
@@ -190,4 +190,13 @@ test('single-track conversion remaps stale timetable track IDs while distinguish
  assert.ok(resolveRailTimetable(service,buildRailNetwork(routes,{[id]:oneWay},nodes),[model]).error.includes('양방향'))
  const blocked={...single,tracks:[{...single.tracks[0],types:['화물열차']}]}
  assert.ok(resolveRailTimetable(service,buildRailNetwork(routes,{[id]:blocked},nodes),[model]).error.includes('전철 통행 허용'))
+})
+
+test('a six-track station between single and double sections shares the wider throat reservation',()=>{
+ const routes=[{name:'문산 접근',stations:['운천','문산','파주']}],ab=sectionKey('운천','문산'),bc=sectionKey('문산','파주'),nodes={'운천':{type:'station',platform:'high'},'문산':{type:'station',stationLayout:{trackCount:6,tracks:Array.from({length:6},(_,i)=>({id:i+1,role:'main',direction:'both',left:'high'}))}},'파주':{type:'station',platform:'high'}}
+ const net=buildRailNetwork(routes,{[ab]:defaultTrackConfig(1)},nodes),service={...row,path:['운천','문산','파주','문산','운천'],legs:[{trackId:1,minutes:3},{trackId:1,minutes:3},{trackId:2,minutes:3},{trackId:1,minutes:3}],dwell:[0,2,0,2,0],turnIndex:2}
+ const plan=resolveRailTimetable(service,net,[model]);assert.equal(plan.error,undefined)
+ assert.equal(plan.flexVisits.find(v=>v.id==='s:1').candidates.length,6)
+ const key=transitionThroatKey(net.stations.find(n=>n.name==='문산'),net.sections,{sectionId:bc,trackId:1});assert.ok(key);assert.equal(plan.resources.filter(r=>r.key===key).length,2)
+ assert.equal(transitionThroatKey(net.stations.find(n=>n.name==='문산'),net.sections,{sectionId:ab,trackId:1}),null)
 })

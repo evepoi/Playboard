@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack} from '../src/lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions} from '../src/lib/rail-preview-geometry.mjs'
 const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
 const point=name=>positions[name]
 const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
@@ -157,4 +157,17 @@ test('single-track approaches at an operating station keep the main line straigh
  assert.equal(railStationDecorations(network,profiles,point).tracks.filter(t=>t.name==='B').length,2)
  stations[1].stationLayout.tracks=[{id:1,role:'main',left:'high'}]
  const single=railStationProfiles(network);assert.equal(single.get('B').tracks[0].offset,0);assert.equal(railStationDecorations(network,single,point).tracks.filter(t=>t.name==='B').length,1)
+})
+
+test('single track to six-track station to double track draws a fan and a real X on the wider throat',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:1,tracks:[{id:1,direction:'both',types:['전철']}]},bc={id:'BC',a:'B',b:'C',trackCount:2,tracks:[{id:1,direction:'forward',types:['전철']},{id:2,direction:'reverse',types:['전철']}]}
+ const station={name:'B',type:'station',stationLayout:{tracks:Array.from({length:6},(_,i)=>({id:i+1,role:'main',direction:'both',left:'high'}))}},network={sections:[ab,bc],stations:[{name:'A',type:'station'},station,{name:'C',type:'station'}]}
+ const profiles=railStationProfiles(network,{includeLegacyAttached:true}),geo=railStationDecorations(network,profiles,point),x=geo.crossovers.filter(x=>x.transition)
+ assert.equal(x.length,2);assert.ok(x.every(v=>v.name==='B'&&v.points.every(p=>p.x>point('B').x)))
+ const incoming={sectionId:'AB',trackId:1,trackCount:1,from:'A',to:'B',direction:'forward'},outgoing={sectionId:'BC',trackId:1,trackCount:2,from:'B',to:'C',direction:'forward'}
+ assert.equal(railStationTrackOptions(station,incoming,network.sections).length,6);assert.equal(railStationTrackOptions(station,outgoing,network.sections).length,6)
+ const path=railLegPoints(bc,{...outgoing,originStationTrack:6},point,null,profiles),diagonal=x.find(v=>v.id.endsWith(':2:1'))
+ assert.equal(path[0].y,point('B').y+profiles.get('B').tracks[5].offset)
+ assert.ok(path.some((p,i)=>p.x===diagonal.points[0].x&&p.y===diagonal.points[0].y&&path[i+1]?.x===diagonal.points[1].x&&path[i+1]?.y===diagonal.points[1].y))
+ assert.equal(stationTransitionPairs(station,[{...ab,trackCount:2,tracks:bc.tracks},bc]).length,0)
 })

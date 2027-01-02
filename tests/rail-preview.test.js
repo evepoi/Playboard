@@ -181,3 +181,9 @@ test('equivalent station lanes can admit another train while primary arrival lan
  assert.equal(train.leg?.arrivalStationTrack,2)
  assert.equal(preview.stationSlots.get(JSON.stringify(['B','station:2'])),train.id)
 })
+
+test('preview reserves the wider transition throat and retains its reservation on snapshot restore',()=>{
+ const routes=[{name:'문산',stations:['A','B','C']}],net=buildRailNetwork(routes,{[sectionKey('A','B')]:defaultTrackConfig(1)},{B:{type:'station',stationLayout:{trackCount:6,tracks:Array.from({length:6},(_,i)=>({id:i+1,role:'main',left:'high'}))}}}),preview=createRailPreview(routes,net,100);let seen=false
+ simulate(preview,80,p=>{for(const t of p.trains.filter(t=>t.leg?.sectionId===sectionKey('B','C')&&t.progress<.4)){const key=JSON.stringify(['throat',JSON.stringify(['B',sectionKey('B','C')])]);assert.equal(p.blocks.get(key),t.id);if(!seen){seen=true;const restored=restoreRailPreview(routes,net,captureRailPreview(p));assert.equal(restored.blocks.get(key),t.id)}}})
+ assert.ok(seen)
+})
