@@ -3,7 +3,7 @@ import {computed,ref,watch,onUnmounted} from 'vue'
 import {normalizeNodeConfig,NODE_TYPES,isSidingType,sidingAccessRows,normalizeStationLayout,isTrackLayoutType,STATION_TRACK_MAX,directionalStationApproaches,initialRailStationLayout} from '../lib/rail-network.mjs'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import RailStationLayoutEditor from './RailStationLayoutEditor.vue'
-const props=defineProps({nodes:{type:Array,required:true},network:{type:Object,required:true},models:{type:Array,default:()=>[]},initialName:String,busy:Boolean,saveNode:{type:Function,required:true}})
+const props=defineProps({nodes:{type:Array,required:true},network:{type:Object,required:true},models:{type:Array,default:()=>[]},initialName:String,fixedPosition:Boolean,busy:Boolean,saveNode:{type:Function,required:true}})
 const emit=defineEmits(['select-position'])
 const selected=ref(''),type=ref('station'),transfer=ref('auto'),transferGroup=ref(''),stopMinutes=ref(1),turnMinutes=ref(2),formationAllowed=ref(false),platform=ref('unspecified'),platformCount=ref(null),platformTracks=ref([]),stationLayout=ref(normalizeStationLayout({trackCount:2})),sidingCount=ref(1),sidingConnections=ref([]),notice=ref(''),error=ref('')
 const isPassing=computed(()=>type.value==='passing')
@@ -39,8 +39,8 @@ defineExpose({hasUnsavedChanges:()=>dirtyForm.value})
 </script>
 <template>
  <section v-if="nodes.length" class="node-editor" aria-label="역·차고지·유치선·웨이포인트 설정">
-  <div class="node-header"><strong>역·폐역·차고지·유치선·웨이포인트 설정</strong><span>{{nodes.length}}개 위치</span></div>
-  <label>위치<select :value="selected" aria-label="역·차고지·유치선·웨이포인트 선택" @change="changeSelected($event.target.value);$event.target.value=selected"><option v-for="n in nodes" :key="n.name" :value="n.name">{{n.name}}{{n.routes.length>1?' · 공용':''}}</option></select></label>
+  <div v-if="!fixedPosition" class="node-header"><strong>역·폐역·차고지·유치선·웨이포인트 설정</strong><span>{{nodes.length}}개 위치</span></div>
+  <label v-if="!fixedPosition">위치<select :value="selected" aria-label="역·차고지·유치선·웨이포인트 선택" @change="changeSelected($event.target.value);$event.target.value=selected"><option v-for="n in nodes" :key="n.name" :value="n.name">{{n.name}}{{n.routes.length>1?' · 공용':''}}</option></select></label>
   <template v-if="node">
    <div class="node-fields">
     <label>유형<select :value="type" aria-label="위치 유형" @change="changeType($event.target.value)"><option v-for="(label,key) in nodeTypes" :key="key" :value="key" :disabled="key==='turnback'">{{key==='turnback'?'기존 회차유치선':label}}</option></select></label>

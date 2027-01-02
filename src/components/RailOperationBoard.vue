@@ -7,6 +7,7 @@ import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocat
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
 const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true},trainModels:{type:Array,default:()=>[]},previewSettings:{type:Object,default:()=>({enabled:true,density:'normal'})},timetables:{type:Array,default:()=>[]},standardClock:{type:Function,default:()=>Date.now()},gridMode:Boolean})
+const emit=defineEmits(['select-station'])
 const layout=computed(()=>layoutRailNetwork(props.routes,props.network))
 const worldColors=['#54c99a','#63a8eb','#ed9f57','#c18be8','#e1c75b','#ea8296','#67d1d8','#a6cf73','#a9a3f4','#eaacbd','#93bfd7','#d9a873']
 function routeColor(name){const index=props.routes.findIndex(r=>r.name===name);return worldColors[(index<0?0:index)%worldColors.length]}
@@ -36,7 +37,7 @@ const currentLayout=computed(()=>station.value?.stationLayout??null)
 const approaches=computed(()=>station.value?stationApproaches(props.network,station.value.name):[])
 function approachLabel(id){return approaches.value.find(a=>a.id===id)?.name??'접근 구간 미설정'}
 function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return '좌측 '+TRACK_PLATFORM_TYPES[s.left]+' · 우측 '+TRACK_PLATFORM_TYPES[s.right]}
-function selectStation(name){if(props.network.stations.some(n=>n.name===name&&n.type==='station')){selected.value=name;saveView()}}
+function selectStation(name){if(props.network.stations.some(n=>n.name===name&&n.type==='station')){selected.value=name;saveView();emit('select-station',name)}}
 const profiles=computed(()=>railStationProfiles(props.network,{includeLegacyAttached:true}))
 const maxExtent=computed(()=>Math.max(0,...[...profiles.value.values()].map(p=>p.extent+Math.max(0,...Object.values(p.turnbacks).map(t=>t.count?10+(Math.min(t.count,8)-1)*3.5:0)))))
 const stepX=props.gridMode?160:142,padX=props.gridMode?80:78

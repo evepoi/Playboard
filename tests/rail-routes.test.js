@@ -49,3 +49,18 @@ test('new appended or reverse-entered sections inherit the existing physical run
   assert.deepEqual(next.railSegmentSettings[key],base.railSegmentSettings[key])
  }
 })
+
+test('station clicks open the existing station settings dialog for the owner without replacing the operation board',async()=>{
+ const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8'),board=await readFile(new URL('../src/components/RailOperationBoard.vue',import.meta.url),'utf8'),editor=await readFile(new URL('../src/components/RailNodeEditor.vue',import.meta.url),'utf8')
+ assert.equal((world.match(/@select-station="openStationSettings"/g)||[]).length,2)
+ assert.match(board,/selected\.value=name;saveView\(\);emit\('select-station',name\)/)
+ assert.match(board,/@click="selectStation\(n.name\)"/)
+ assert.match(world,/if\(!props\.railPublisher\|\|stationDialog\.value\?\.open/)
+ assert.match(world,/stationDialog\.value\.showModal\(\)/)
+ assert.match(world,/stationEditor\.value\?\.hasUnsavedChanges\(\)/)
+ assert.match(world,/<RailNodeEditor ref="stationEditor" :key="stationEditName" :initial-name="stationEditName" fixed-position/)
+ assert.match(editor,/nodes\.find\(n=>n.name===props.initialName\)/)
+ assert.match(editor,/<label v-if="!fixedPosition">위치<select/)
+ assert.match(world,/:save-node="saveNode" \/>/)
+ assert.match(world,/stageRailNetwork\(updateNodeConfig\(railSource.value,name,config,options\)\)/)
+})
