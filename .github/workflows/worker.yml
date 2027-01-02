@@ -6,6 +6,8 @@ on:
       - 'worker/**'
       - 'src/lib/rail-network.mjs'
       - 'src/lib/rail-trains.mjs'
+      - 'src/lib/rail-timetable.mjs'
+      - 'src/lib/rail-preview-geometry.mjs'
       - '.github/workflows/worker.yml'
   workflow_dispatch:
 permissions:
