@@ -1,5 +1,5 @@
 <script setup>
-import {ref,computed,onMounted,onUnmounted,nextTick} from 'vue'
+import {ref,computed,onMounted,onUnmounted,nextTick,watch} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import projectEntries from '../data/project-entries.json'
 import LunaProjectCard from './LunaProjectCard.vue'
@@ -47,22 +47,21 @@ const railNetwork=computed(()=>buildRailNetwork(railRoutes.value,railSource.valu
 const canImportLegacy=computed(()=>props.railPublisher&&legacyRail.value.railRoutes.length>0&&!props.railDraft&&!hasPublished)
 const railStatus=computed(()=>props.railPublisher&&props.railDraft?(props.railDraft.publishedAt||hasPublished&&publishedRailNetwork.savedAt>=props.railDraft.savedAt?'공용 고정자료 · 발행 완료':'소유자 임시자료 · 자정 발행 대기'):hasPublished?'GitHub 공용 고정자료':'미발행 · 기존 기기 자료 미리보기')
 const railImportError=ref('')
-const stationDialog=ref(null),stationEditor=ref(null),stationEditName=ref('')
-let releaseStationDialog=null
-async function openStationSettings(name){
- if(!props.railPublisher||stationDialog.value?.open||!railNetwork.value.stations.some(n=>n.name===name&&n.type==='station'))return
- stationEditName.value=name
- await nextTick()
- if(!stationDialog.value||stationDialog.value.open||!props.railPublisher)return
- stationDialog.value.showModal()
- releaseStationDialog=beginProtectedRequest()
-}
+const stationEditor=ref(null),stationEditName=ref('')
+let releaseStationPanel=null
+function resetStationSettings(){stationEditName.value='';releaseStationPanel?.();releaseStationPanel=null}
 function closeStationSettings(){
- if(!stationDialog.value?.open||props.railBusy||props.syncBusy)return
- if(stationEditor.value?.hasUnsavedChanges()&&!window.confirm('저장하지 않은 역 설정을 취소할까요?'))return
- stationDialog.value.close()
+ if(!stationEditName.value)return true
+ if(props.railBusy||props.syncBusy)return false
+ if(stationEditor.value?.hasUnsavedChanges()&&!window.confirm('저장하지 않은 역 설정을 취소할까요?'))return false
+ resetStationSettings();return true
 }
-function onStationSettingsClosed(){stationEditName.value='';releaseStationDialog?.();releaseStationDialog=null}
+function openStationSettings(name){
+ if(!props.railPublisher||stationEditName.value===name||!railNetwork.value.stations.some(n=>n.name===name&&n.type==='station'))return
+ if(!closeStationSettings())return
+ stationEditName.value=name;releaseStationPanel=beginProtectedRequest()
+}
+watch(()=>props.railPublisher,allowed=>{if(!allowed)resetStationSettings()})
 function ensureRailEdit(){if(!props.railPublisher)throw Error('공용 철도망 편집은 소유자 로그인 후 가능합니다.');if(props.syncBusy||props.railBusy)throw Error('저장이 완료된 뒤 다시 시도해 주세요.')}
 async function saveNode(name,config,options){ensureRailEdit();if(!railNetwork.value.stations.some(n=>n.name===name))throw Error('등록된 위치를 선택해 주세요.');await props.stageRailNetwork(updateNodeConfig(railSource.value,name,config,options))}
 async function saveSection(id,config){ensureRailEdit();if(!railNetwork.value.sections.some(s=>s.id===id))throw Error('등록된 구간을 선택해 주세요.');await props.stageRailNetwork(updateTrackConfig(railSource.value,id,config))}
@@ -99,8 +98,9 @@ const desktopMode=ref(desktopMedia.matches),mobileRailOpen=ref(false)
 const updateDesktop=e=>{desktopMode.value=e.matches;mobileRailOpen.value=false}
 const visibleMenus=computed(()=>menus.filter(menu=>!menu.desktopOnly||desktopMode.value))
 const currentMenu=computed(()=>menus.some(menu=>menu.id===activeMenu.value&&(!menu.pcOnly||desktopMode.value))?activeMenu.value:'rail')
+const stationPanelVisible=computed(()=>props.railPublisher&&!!stationEditName.value&&['rail','rail-world'].includes(currentMenu.value))
 const activeLabel=computed(()=>{const menu=menus.find(m=>m.id===currentMenu.value);return menu?.title||menu?.label||'철도'})
-function selectMenu(id){mobileRailOpen.value=!desktopMode.value&&id==='rail'?(currentMenu.value==='rail'?!mobileRailOpen.value:true):false;activeMenu.value=id;try{sessionStorage.setItem(MENU_KEY,id)}catch{}}
+function selectMenu(id){if(stationEditName.value&&!['rail','rail-world'].includes(id)&&!closeStationSettings())return;mobileRailOpen.value=!desktopMode.value&&id==='rail'?(currentMenu.value==='rail'?!mobileRailOpen.value:true):false;activeMenu.value=id;try{sessionStorage.setItem(MENU_KEY,id)}catch{}}
 
 function exportSave(){return exportBoardSave(world.value,props.standardClock())}
 function importSave(save){
@@ -120,7 +120,7 @@ onMounted(()=>{
  desktopMedia.addEventListener('change',updateDesktop)
  updateClock();timer=setInterval(updateClock,1000);document.addEventListener('visibilitychange',onVisible);window.addEventListener('pageshow',onVisible);window.addEventListener('focus',onVisible)
 })
-onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('pageshow',onVisible);window.removeEventListener('focus',onVisible);desktopMedia.removeEventListener('change',updateDesktop);releaseImagePreview?.();releaseStationDialog?.()})
+onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('pageshow',onVisible);window.removeEventListener('focus',onVisible);desktopMedia.removeEventListener('change',updateDesktop);releaseImagePreview?.();releaseStationPanel?.()})
 </script>
 <template>
  <div class="board">
@@ -135,7 +135,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
      </button>
      <div v-if="!desktopMode&&mobileRailOpen" class="rail-dropup" aria-label="철도 하위 메뉴"><button v-for="menu in menus.filter(m=>m.desktopOnly&&!m.pcOnly)" :key="menu.id" type="button" :aria-pressed="currentMenu===menu.id" @click="selectMenu(menu.id)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="menu.icon"/></svg>{{menu.label}}</button></div>
     </nav>
-    <div class="content-view" data-pb-scroll @click="mobileRailOpen=false">
+    <div class="content-view" data-pb-scroll @click="mobileRailOpen=false" :class="{'rail-editing':stationPanelVisible}">
     <div class="project-heading"><h1>{{activeLabel}}</h1></div>
     <template v-if="currentMenu==='luna'">
      <section v-if="currentDialogue" class="luna-dialogue" aria-label="게임 속 NPC 대화">
@@ -173,15 +173,15 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
     <template v-else-if="currentMenu==='rail-timetable'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTimetableEditor :routes="railRoutes" :network="railNetwork" :models="railTrains" :timetables="railTimetables" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-timetable="saveRailTimetable" :remove-timetable="deleteRailTimetable" :rebalance-timetables="rebalanceRailTimetables" :save-group="saveRailOperationGroup" :standard-clock="standardClock" /></template>
     <template v-else-if="currentMenu==='rail'"><div class="rail-data-status"><strong>{{railStatus}}</strong></div><RailOperationBoard key="rail-normal" :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" :timetables="railTimetables" :standard-clock="standardClock" @select-station="openStationSettings" /></template>
     <div v-else class="project-empty"><p>준비 중</p></div>
+    <aside v-if="stationPanelVisible" class="station-settings-panel" aria-labelledby="station-settings-title" data-pb-scroll>
+     <div class="station-settings-content">
+      <div class="station-settings-bar"><strong id="station-settings-title">{{stationEditName}} · 역 설정</strong><button type="button" aria-label="역 설정 닫기" :disabled="railBusy||syncBusy" @click="closeStationSettings">닫기</button></div>
+      <RailNodeEditor ref="stationEditor" :key="stationEditName" :initial-name="stationEditName" fixed-position :nodes="railNetwork.stations" :network="railNetwork" :models="railTrains" :busy="syncBusy||railBusy" :save-node="saveNode" />
+     </div>
+    </aside>
     </div>
    </section>
   </main>
-  <dialog ref="stationDialog" class="station-settings-dialog" aria-labelledby="station-settings-title" @cancel.prevent="closeStationSettings" @close="onStationSettingsClosed">
-   <div v-if="stationEditName&&railPublisher" class="station-settings-content">
-    <div class="station-settings-bar"><strong id="station-settings-title">{{stationEditName}} · 역 설정</strong><button type="button" aria-label="역 설정 닫기" :disabled="railBusy||syncBusy" @click="closeStationSettings" autofocus>닫기</button></div>
-    <RailNodeEditor ref="stationEditor" :key="stationEditName" :initial-name="stationEditName" fixed-position :nodes="railNetwork.stations" :network="railNetwork" :models="railTrains" :busy="syncBusy||railBusy" :save-node="saveNode" />
-   </div>
-  </dialog>
   <dialog ref="imageDialog" class="npc-lightbox" aria-labelledby="npc-preview-title" @click.self="closeNpcImage" @close="onNpcImageClosed">
    <div v-if="selectedNpc" class="npc-lightbox-inner">
     <div class="npc-lightbox-bar"><div><strong id="npc-preview-title">{{selectedNpc.name}}</strong></div><button type="button" aria-label="이미지 닫기" @click="closeNpcImage" autofocus>✕</button></div>
@@ -191,8 +191,8 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
  </div>
 </template>
 <style scoped>
-.station-settings-dialog{box-sizing:border-box;width:min(920px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:0;margin:auto;overflow:auto;overscroll-behavior:contain;background:#172131;color:#e8edf5;border:1px solid #536177;border-radius:12px;box-shadow:0 18px 60px #0008}.station-settings-dialog::backdrop{background:#10172288}.station-settings-content{min-width:0;display:grid;padding:12px;gap:10px}.station-settings-bar{position:sticky;top:0;z-index:2;background:#172131;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}.station-settings-bar strong{font-size:17px;color:#f2e3c2}.station-settings-bar button{appearance:none;width:auto;min-width:0;padding:7px 12px;min-height:36px;border:1px solid #536177;border-radius:6px;background:#253347;color:#e8edf5;font:600 13px system-ui;cursor:pointer}.station-settings-bar button:disabled{opacity:.5}.station-settings-content :deep(.node-editor){border:0;padding:0;background:transparent}
-
+.station-settings-panel{box-sizing:border-box;min-width:0;width:100%;overflow:auto;overscroll-behavior:contain;background:#172131;color:#e8edf5;border:1px solid #536177;border-radius:9px;scrollbar-width:thin}.station-settings-content{min-width:0;display:grid;padding:12px;gap:10px}.station-settings-bar{position:sticky;top:0;z-index:2;background:#172131;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0}.station-settings-bar strong{font-size:18px;color:#f2e3c2}.station-settings-bar button{appearance:none;width:auto;min-width:0;padding:7px 12px;min-height:36px;border:1px solid #536177;border-radius:6px;background:#253347;color:#e8edf5;font:600 13px system-ui;cursor:pointer}.station-settings-bar button:disabled{opacity:.5}.station-settings-content :deep(.node-editor){border:0;padding:0;background:transparent}
+@media(min-width:1024px) and (hover:hover) and (pointer:fine){.content-view.rail-editing{grid-template-columns:minmax(0,42fr) minmax(0,58fr);align-items:start;gap:14px;padding-left:18px;padding-right:18px}.content-view.rail-editing>.project-heading,.content-view.rail-editing>.rail-data-status{grid-column:1/-1}.content-view.rail-editing>.rail-board{grid-column:1;grid-row:3}.content-view.rail-editing>.station-settings-panel{grid-column:2;grid-row:3;position:sticky;top:0;max-height:calc(100dvh - 145px)}}
 .board{position:fixed;inset:0;background:#101722;color:#e8edf5;display:flex;flex-direction:column;font:14px/1.45 system-ui,sans-serif}
 .board header,.board main{border:0!important;box-shadow:none!important;border-radius:0!important;width:100%;box-sizing:border-box}
 .board header.game-head{display:flex;align-items:center;justify-content:space-between;flex-shrink:0;background:#202c3d!important;border-bottom:1px solid #39485c!important}

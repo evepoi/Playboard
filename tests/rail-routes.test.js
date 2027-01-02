@@ -50,13 +50,15 @@ test('new appended or reverse-entered sections inherit the existing physical run
  }
 })
 
-test('station clicks open the existing station settings dialog for the owner without replacing the operation board',async()=>{
+test('station clicks open a side-by-side station settings panel without replacing the operation board',async()=>{
  const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8'),board=await readFile(new URL('../src/components/RailOperationBoard.vue',import.meta.url),'utf8'),editor=await readFile(new URL('../src/components/RailNodeEditor.vue',import.meta.url),'utf8')
  assert.equal((world.match(/@select-station="openStationSettings"/g)||[]).length,2)
  assert.match(board,/selected\.value=name;saveView\(\);emit\('select-station',name\)/)
  assert.match(board,/@click="selectStation\(n.name\)"/)
- assert.match(world,/if\(!props\.railPublisher\|\|stationDialog\.value\?\.open/)
- assert.match(world,/stationDialog\.value\.showModal\(\)/)
+ assert.match(world,/if\(!props\.railPublisher\|\|stationEditName\.value===name/)
+ assert.match(world,/<aside v-if="stationPanelVisible" class="station-settings-panel"/)
+ assert.match(world,/grid-template-columns:minmax\(0,42fr\) minmax\(0,58fr\)/)
+ assert.doesNotMatch(world,/<dialog ref="stationDialog"/)
  assert.match(world,/stationEditor\.value\?\.hasUnsavedChanges\(\)/)
  assert.match(world,/<RailNodeEditor ref="stationEditor" :key="stationEditName" :initial-name="stationEditName" fixed-position/)
  assert.match(editor,/nodes\.find\(n=>n.name===props.initialName\)/)
@@ -76,4 +78,13 @@ test('station settings show adjacent lines and clickable connection nodes, keepi
  assert.match(diagram,/function connect\(line\)/)
  assert.match(diagram,/emit\('update:modelValue',normalizeStationLayout\(\{...props.modelValue,approachLinks\}/)
  assert.match(layout,/props.compact\?layout.value.tracks.filter\(t=>t.id===props.focusedTrack\)/)
+})
+
+test('station wiring traces a guide from the existing node without creating a station',async()=>{
+ const diagram=await readFile(new URL('../src/components/RailStationDiagram.vue',import.meta.url),'utf8')
+ assert.match(diagram,/@pointermove="moveWire"/)
+ assert.match(diagram,/@pointerdown.stop="startWire\(\$event,t.id,sign\)"/)
+ assert.match(diagram,/@pointerup.stop="endWire\(\$event,line\)"/)
+ assert.match(diagram,/guide.value.setAttribute\('d'/)
+ assert.doesNotMatch(diagram,/newDrawingNode|upsertRailRoute/)
 })
