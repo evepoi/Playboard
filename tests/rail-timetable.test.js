@@ -444,3 +444,14 @@ test('operation groups organize the display without changing any schedule or fle
  assert.deepEqual(normalizeRailNetworkDraft(changed).railTimetables.map(t=>t.group),['경의선','경의선','공항철도'])
  assert.equal(updateRailOperationGroup(changed,'local2','').railTimetables[1].group,undefined)
 })
+
+test('transfer group survives publication and cannot create a railway path',()=>{
+ const routes=[{id:'g',name:'경의선',stations:['곡산','대곡','능곡']},{id:'s',name:'교외선',stations:['대곡(교외선)','원릉']}]
+ const data=normalizeRailNetworkDraft({railRoutes:routes,railNodeSettings:{대곡:{type:'station',transferGroup:'대곡'},'대곡(교외선)':{type:'station',transferGroup:'대곡'}},railTrains:[model],railTimetables:[]})
+ assert.equal(data.railNodeSettings.대곡.transferGroup,'대곡')
+ assert.equal(data.railNodeSettings['대곡(교외선)'].transferGroup,'대곡')
+ const net=buildRailNetwork(data.railRoutes,data.railSegmentSettings,data.railNodeSettings)
+ assert.deepEqual(findRailTimetablePath(net,'곡산','능곡',model),['곡산','대곡','능곡'])
+ assert.deepEqual(findRailTimetablePath(net,'곡산','원릉',model),[])
+ assert.deepEqual(findRailTimetablePath(net,'대곡(교외선)','원릉',model),['대곡(교외선)','원릉'])
+})

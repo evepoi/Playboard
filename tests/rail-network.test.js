@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railStationDirectionLabel,STATION_DIRECTIONS,buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows,sidingAccessRows,normalizeStationLayout,stationTrackPlatforms,stationApproaches,turnbackLayoutForSection,resolveTurnbackApproach,defaultApproachTracks} from '../src/lib/rail-network.mjs'
+import {normalizeNodeConfig,railTransferGroups,railStationDirectionLabel,STATION_DIRECTIONS,buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows,sidingAccessRows,normalizeStationLayout,stationTrackPlatforms,stationApproaches,turnbackLayoutForSection,resolveTurnbackApproach,defaultApproachTracks} from '../src/lib/rail-network.mjs'
 import {exportBoardSave} from '../src/lib/board-save.mjs'
 const routes=[{id:'a',name:'경부선',stations:['서울','용산','구로','수원']},{id:'b',name:'경인선',stations:['용산','서울','구로','인천']},{id:'c',name:'지선',stations:['구로','용산','서울','인천']}]
 test('shared station and reverse segment are deduplicated, unrelated edges remain distinct',()=>{
@@ -187,4 +187,36 @@ test('station direction choices display unspecified separately from the single d
  const labels=Object.keys(STATION_DIRECTIONS).map(direction=>railStationDirectionLabel(net,'월롱',direction))
  assert.deepEqual(labels,['미설정','↑ 파주 방면','↓ 금촌 방면','양방향'])
  assert.equal(new Set(labels).size,labels.length)
+})
+
+test('transfer grouping puts independent railways next to each other without connecting their tracks',()=>{
+ const routes=[{name:'경의선',stations:['곡산','대곡','능곡']},{name:'교외선',stations:['대곡(교외선)','대정','원릉']},{name:'GTX-A',stations:['운정중앙','대곡(GTX-A)','연신내']},{name:'3호선',stations:['백석','대곡(3호선)','화정']},{name:'기타',stations:['X','Y']}]
+ const names=['대곡','대곡(교외선)','대곡(GTX-A)','대곡(3호선)'],settings=Object.fromEntries(names.map(name=>[name,{transferGroup:' 대곡 '}]))
+ const before=buildRailNetwork(routes),net=buildRailNetwork(routes,{},settings),layout=layoutRailNetwork(routes,net)
+ assert.deepEqual(net.sections,before.sections)
+ assert.deepEqual(railTransferGroups(net).get('대곡'),names)
+ const points=names.map(name=>layout.positions.get(name))
+ assert.equal(new Set(points.map(p=>p.x)).size,1)
+ assert.deepEqual(points.map(p=>p.y).sort((a,b)=>a-b),[0,1,2,3])
+ assert.equal(new Set([...layout.positions.values()].map(p=>JSON.stringify(p))).size,net.stations.length)
+ assert.equal(layout.transferLinks.length,3)
+ assert.ok(layout.transferLinks.every(l=>l.group==='대곡'&&names.includes(l.from)&&names.includes(l.to)))
+ assert.ok(layout.positions.get('X').y>Math.max(...points.map(p=>p.y)))
+ assert.equal(net.stations.find(n=>n.name==='대곡').transfer,true)
+ assert.equal(net.stations.find(n=>n.name==='곡산').transferGroup,undefined)
+})
+test('transfer-only editing preserves omitted and existing physical station settings',()=>{
+ const data={railNodeSettings:{A:{type:'station',stationLayout:{trackCount:4,tracks:[{id:1,direction:'down',left:'high'}]},stopMinutes:7}}}
+ const previous=normalizeNodeConfig(data.railNodeSettings.A)
+ const next=updateNodeConfig(data,'A',{transferGroup:'환승',stationLayout:{trackCount:2}},{transferOnly:true})
+ const {transfer,transferGroup,...physical}=next.railNodeSettings.A
+ assert.deepEqual(physical,previous)
+ assert.equal(transfer,true);assert.equal(transferGroup,'환승')
+ const added=updateNodeConfig(next,'B',{transferGroup:'환승',stationLayout:{trackCount:2}},{transferOnly:true})
+ assert.equal(added.railNodeSettings.B.stationLayout,undefined)
+ const removed=updateNodeConfig(added,'A',{transfer:false,transferGroup:'환승'},{transferOnly:true})
+ assert.equal(removed.railNodeSettings.A.transferGroup,undefined)
+ assert.equal(removed.railNodeSettings.A.transfer,false)
+ assert.equal(removed.railNodeSettings.A.stationLayout.trackCount,4)
+ assert.equal(normalizeNodeConfig({type:'depot',transferGroup:'환승'}).transferGroup,undefined)
 })

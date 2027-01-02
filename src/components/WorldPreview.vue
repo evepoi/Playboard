@@ -47,7 +47,7 @@ const canImportLegacy=computed(()=>props.railPublisher&&legacyRail.value.railRou
 const railStatus=computed(()=>props.railPublisher&&props.railDraft?(props.railDraft.publishedAt||hasPublished&&publishedRailNetwork.savedAt>=props.railDraft.savedAt?'공용 고정자료 · 발행 완료':'소유자 임시자료 · 자정 발행 대기'):hasPublished?'GitHub 공용 고정자료':'미발행 · 기존 기기 자료 미리보기')
 const railImportError=ref('')
 function ensureRailEdit(){if(!props.railPublisher)throw Error('공용 철도망 편집은 소유자 로그인 후 가능합니다.');if(props.syncBusy||props.railBusy)throw Error('저장이 완료된 뒤 다시 시도해 주세요.')}
-async function saveNode(name,config){ensureRailEdit();if(!railNetwork.value.stations.some(n=>n.name===name))throw Error('등록된 위치를 선택해 주세요.');await props.stageRailNetwork(updateNodeConfig(railSource.value,name,config))}
+async function saveNode(name,config,options){ensureRailEdit();if(!railNetwork.value.stations.some(n=>n.name===name))throw Error('등록된 위치를 선택해 주세요.');await props.stageRailNetwork(updateNodeConfig(railSource.value,name,config,options))}
 async function saveSection(id,config){ensureRailEdit();if(!railNetwork.value.sections.some(s=>s.id===id))throw Error('등록된 구간을 선택해 주세요.');await props.stageRailNetwork(updateTrackConfig(railSource.value,id,config))}
 async function saveRoute(draft){ensureRailEdit();await props.stageRailNetwork(upsertRailRoute(railSource.value,draft))}
 async function removeRoute(id){ensureRailEdit();await props.stageRailNetwork(removeRailRoute(railSource.value,id))}

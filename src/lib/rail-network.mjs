@@ -166,6 +166,10 @@ export function resizeTrackConfig(previous,count){
  if(base.trackCount===1&&old.trackCount>1){const speeds=old.tracks.map(t=>t.speed).filter(v=>Number.isFinite(v)&&v>0);return normalizeTrackConfig({...base,distanceKm:old.distanceKm,turnbackLayouts:old.turnbackLayouts,tracks:[{id:1,direction:'both',speed:speeds.length?Math.min(...speeds):null,types:TRAIN_TYPES.filter(type=>old.tracks.some(t=>t.types.includes(type)))}]})}
  return normalizeTrackConfig({...base,distanceKm:old.distanceKm,turnbackLayouts:old.turnbackLayouts,tracks:base.tracks.map(t=>{const found=old.tracks.find(x=>x.id===t.id);return found?{...t,direction:base.trackCount===1&&old.trackCount>1?'both':found.direction,speed:found.speed,...(old.trackCount===4||base.trackCount!==4?{types:found.types}:{})}:t})})
 }
+export function normalizeRailTransferGroup(value){
+ const name=typeof value==='string'?value.trim():''
+ return name&&name.length<=60&&!/[\x00-\x1f\x7f]/.test(name)?name:''
+}
 export function normalizeNodeConfig(input){
  const type=Object.hasOwn(NODE_TYPES,input?.type)?input.type:'station'
  const count=input?.platformCount===null||input?.platformCount===undefined||input?.platformCount===''?null:Number(input.platformCount)
@@ -193,7 +197,8 @@ export function normalizeNodeConfig(input){
    if(!sidingConnections.some(x=>x.sectionId===c.sectionId&&x.trackId===c.trackId&&x.direction===c.direction))sidingConnections.push({sectionId:c.sectionId,trackId:c.trackId,direction:c.direction})
   }
  }
- return {type,...(['station','construction'].includes(type)&&typeof input?.transfer==='boolean'?{transfer:input.transfer}:{}),...(['station','construction','depot'].includes(type)&&typeof input?.formationAllowed==='boolean'?{formationAllowed:input.formationAllowed}:{}),...(['station','construction'].includes(type)&&Number.isInteger(input?.stopMinutes)&&input.stopMinutes>=1&&input.stopMinutes<=120?{stopMinutes:input.stopMinutes}:{}),...(['station','construction'].includes(type)&&Number.isInteger(input?.turnMinutes)&&input.turnMinutes>=1&&input.turnMinutes<=120?{turnMinutes:input.turnMinutes}:{}),platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{}),...(stationLayout?{stationLayout}:{}),...(isSidingType(type)?{sidingCount:type==='turnback'?stationLayout.trackCount:Number.isSafeInteger(sidingCount)&&sidingCount>=1?sidingCount:1,sidingConnections}:{})}
+ const transferGroup=['station','construction'].includes(type)&&input?.transfer!==false?normalizeRailTransferGroup(input?.transferGroup):''
+ return {type,...(transferGroup?{transfer:true,transferGroup}:['station','construction'].includes(type)&&typeof input?.transfer==='boolean'?{transfer:input.transfer}:{}),...(['station','construction','depot'].includes(type)&&typeof input?.formationAllowed==='boolean'?{formationAllowed:input.formationAllowed}:{}),...(['station','construction'].includes(type)&&Number.isInteger(input?.stopMinutes)&&input.stopMinutes>=1&&input.stopMinutes<=120?{stopMinutes:input.stopMinutes}:{}),...(['station','construction'].includes(type)&&Number.isInteger(input?.turnMinutes)&&input.turnMinutes>=1&&input.turnMinutes<=120?{turnMinutes:input.turnMinutes}:{}),platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{}),...(stationLayout?{stationLayout}:{}),...(isSidingType(type)?{sidingCount:type==='turnback'?stationLayout.trackCount:Number.isSafeInteger(sidingCount)&&sidingCount>=1?sidingCount:1,sidingConnections}:{})}
 }
 export function buildRailNetwork(routes,settings={},nodeSettings={}){
  const stations=new Map(),sections=new Map()
@@ -264,32 +269,51 @@ export function updateTrackConfig(save,id,config){
  let normalized=normalizeTrackConfig(config);if(current&&physical&&current[0]===physical[1]&&current[1]===physical[0])normalized={...normalized,tracks:normalized.tracks.map(t=>({...t,direction:t.direction==='forward'?'reverse':t.direction==='reverse'?'forward':'both'}))}
  return {...save,railSegmentSettings:{...(existing&&typeof existing==='object'&&!Array.isArray(existing)?existing:{}),[id]:{...normalized,...endpoints}}}
 }
-export function updateNodeConfig(save,name,config){
+export function updateNodeConfig(save,name,config,{transferOnly=false}={}){
  if(typeof name!=='string'||!name.trim())throw Error('역이나 웨이포인트를 선택해 주세요.')
  const old=save?.railNodeSettings
+ const previous=Object.hasOwn(old??{},name)?old[name]:null
+ if(transferOnly){const {transfer,transferGroup,...rest}=previous??{};config={...rest,transfer:config?.transfer,transferGroup:config?.transferGroup}}
  return {...save,railNodeSettings:{...(old&&typeof old==='object'&&!Array.isArray(old)?old:{}),[name]:normalizeNodeConfig(config)}}
 }
+// Transfer groups are visual-only relationships; never insert them in network.sections.
+export function railTransferGroups(network){
+ const groups=new Map()
+ for(const n of network.stations){const group=n.transfer!==false&&['station','construction'].includes(n.type)?normalizeRailTransferGroup(n.transferGroup):'';if(!group)continue;const members=groups.get(group)??[];members.push(n.name);groups.set(group,members)}
+ return groups
+}
 // First registered route is the horizontal trunk. Each remaining connected branch
-// claims unused cells, while a station and an undirected section are drawn only once.
+// claims unused cells. Transfer-only connections create adjacent parallel rows.
 export function layoutRailNetwork(routes,network){
  const adjacency=new Map(network.stations.map(s=>[s.name,[]]))
  for(const s of network.sections){
   const a=s.topologyFrom??s.a,b=s.topologyTo??s.b;adjacency.get(a).push({name:b,dx:1});adjacency.get(b).push({name:a,dx:-1})
  }
+ const groups=railTransferGroups(network),groupOf=new Map([...groups].flatMap(([group,names])=>names.map(name=>[name,group])))
  const positions=new Map(),visited=new Set()
  let rowOffset=0,maxCol=0
  for(const start of network.stations){
   if(visited.has(start.name))continue
-  const component=new Set([start.name]),todo=[start.name]
-  for(let i=0;i<todo.length;i++)for(const n of adjacency.get(todo[i])??[])if(!component.has(n.name)){component.add(n.name);todo.push(n.name)}
+  const component=new Set([start.name]),todo=[start.name],discoveredGroups=new Set()
+  for(let i=0;i<todo.length;i++){
+   const name=todo[i],group=groupOf.get(name)
+   const discover=n=>{if(!component.has(n)){component.add(n);todo.push(n)}}
+   if(group&&!discoveredGroups.has(group)){discoveredGroups.add(group);for(const member of groups.get(group))discover(member)}
+   for(const n of adjacency.get(name)??[])discover(n.name)
+  }
   for(const key of component)visited.add(key)
   const trunk=routes.find(r=>r.stations.some(n=>component.has(n)))?.stations??[start.name]
-  const placed=new Map(),used=new Set(),queue=[]
+  const placed=new Map(),used=new Set(),queue=[],placedGroups=new Set()
   const place=(name,x,y)=>{placed.set(name,{x,y});used.add(x+','+y);queue.push(name)}
   for(const name of [...new Set(trunk.filter(n=>component.has(n)))])place(name,placed.size,0)
   if(!placed.size)place(start.name,0,0)
   for(let i=0;i<queue.length;i++){
-   const name=queue[i],at=placed.get(name)
+   const name=queue[i],at=placed.get(name),group=groupOf.get(name)
+   if(group&&!placedGroups.has(group)){
+    placedGroups.add(group)
+    let y=at.y+1
+    for(const member of groups.get(group)){if(placed.has(member))continue;while(used.has(at.x+','+y))y++;place(member,at.x,y++)}
+   }
    for(const n of adjacency.get(name)??[]){
     if(placed.has(n.name))continue
     const x=at.x+n.dx;let y=at.y
@@ -301,7 +325,9 @@ export function layoutRailNetwork(routes,network){
   for(const [name,p] of placed)positions.set(name,{x:p.x-minX,y:p.y+rowOffset})
   maxCol=Math.max(maxCol,maxX-minX);rowOffset+=maxY+2
  }
- return {positions,width:maxCol+1,height:Math.max(1,rowOffset-1)}
+ const transferLinks=[]
+ for(const [group,names] of groups){const ordered=[...names].sort((a,b)=>positions.get(a).x-positions.get(b).x||positions.get(a).y-positions.get(b).y);for(let i=1;i<ordered.length;i++)transferLinks.push({group,from:ordered[i-1],to:ordered[i]})}
+ return {positions,width:maxCol+1,height:Math.max(1,rowOffset-1),transferLinks}
 }
 
 // Fixed one-kilometre logical blocks. Unknown length, single track, and a
