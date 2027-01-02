@@ -2,8 +2,9 @@
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import {findRailTimetablePath,railTimetableCommonSections,automaticRailTurnback,automaticRailStationOptions,buildAutomaticRailLegs,resolveRailTimetable,formatRailTime,railOperationFormationList} from '../lib/rail-timetable.mjs'
-const props=defineProps({routes:Array,network:Object,models:Array,timetables:Array,canEdit:Boolean,busy:Boolean,saveTimetable:Function,removeTimetable:Function,standardClock:{type:Function,default:()=>Date.now()}})
+const props=defineProps({routes:Array,network:Object,models:Array,timetables:Array,canEdit:Boolean,busy:Boolean,saveTimetable:Function,removeTimetable:Function,rebalanceTimetables:Function,standardClock:{type:Function,default:()=>Date.now()}})
 const blank=()=>({id:'',from:'',to:'',modelId:'',enabled:true,stops:{},formationCars:[6]})
+const recalculating=ref(false)
 const draft=ref(blank()),original=ref(JSON.stringify(draft.value)),notice=ref(''),error=ref('')
 const stations=computed(()=>props.network.stations.filter(n=>n.type==='station'))
 const model=computed(()=>props.models.find(m=>m.id===draft.value.modelId))
@@ -44,6 +45,7 @@ async function submit(){
  if(!props.canEdit||props.busy||plan.value.error)return
  try{const saved=await props.saveTimetable({...operation.value,id:draft.value.id||crypto.randomUUID()});const p=saved?resolveRailTimetable(saved,props.network,props.models):null;reset();notice.value=p&&!p.error?'운행 등록 · 자동 배차 '+p.headway+'분 · '+Math.ceil(p.cycle/p.headway)+'편성':'운행 임시저장 완료 · 자정 발행 대기'}catch(e){error.value=e.message||'운행 등록 실패';notice.value=''}
 }
+async function recalculate(){if(props.busy||recalculating.value||!props.canEdit)return;recalculating.value=true;notice.value='';error.value='';try{await props.rebalanceTimetables();notice.value='자동 배차 재계산 완료 · 기존 운행은 마친 뒤 새 배차 적용'}catch(e){error.value=e.message||'자동 배차 재계산 실패'}finally{recalculating.value=false}}
 async function remove(t){if(!props.canEdit||props.busy||!confirm(t.name+' 운행을 삭제할까요?'))return;try{await props.removeTimetable(t.id);if(draft.value.id===t.id)reset();notice.value='운행 삭제 발행 예약 완료'}catch(e){error.value=e.message}}
 const groups=computed(()=>base.value?[{title:draft.value.to+'행',indices:Array.from({length:base.value.turnIndex+1},(_,i)=>i)},{title:draft.value.from+'행',indices:Array.from({length:base.value.turnIndex},(_,i)=>base.value.turnIndex+1+i)}]:[])
 </script>
@@ -76,7 +78,7 @@ const groups=computed(()=>base.value?[{title:draft.value.to+'행',indices:Array.
    </template>
    <button type="submit" class="save" :disabled="busy||!!plan.error">운행 등록</button><p v-if="notice" class="notice">{{notice}}</p><p v-if="error" class="error">{{error}}</p>
   </form>
-  <section class="operation-panel"><div class="heading"><strong>등록 운행</strong><span>{{timetables.length}}개</span></div><p v-if="!timetables.length">등록 운행이 없으면 시범 운행을 표시합니다.</p>
+  <section class="operation-panel"><div class="heading"><strong>등록 운행</strong><span>{{timetables.length}}개</span><button v-if="canEdit&&timetables.some(t=>t.autoFleet&&t.enabled)" type="button" :disabled="busy||recalculating" @click="recalculate">{{recalculating?'배차 계산 중…':'자동 배차 재계산'}}</button></div><p v-if="notice" class="notice">{{notice}}</p><p v-if="error" class="error">{{error}}</p><p v-if="!timetables.length">등록 운행이 없으면 시범 운행을 표시합니다.</p>
    <article v-for="(t,i) in timetables" :key="t.id" class="saved"><div class="heading"><strong>{{t.path[0]}} ↔ {{t.path[t.turnMode==='yard'?t.turnIndex-1:t.turnIndex]}}</strong><span>{{t.enabled?'운행 허용':'중지'}}</span></div><p>{{models.find(m=>m.id===t.modelId)?.name??'열차 없음'}} · {{railOperationFormationList(t,models.find(m=>m.id===t.modelId)).join('·')}}량<template v-if="!plans[i].error"> · {{plans[i].headway===null?'하루 1회':'배차 '+plans[i].headway+'분'}} · {{plans[i].headway===null?1:Math.ceil(plans[i].cycle/plans[i].headway)}}편성</template></p>
     <p v-if="plans[i].error" class="error">{{plans[i].error}}</p><details v-else><summary>정차·통과 목록</summary><div v-for="(c,j) in plans[i].calls" :key="j" class="call-row"><span>{{c.station}}</span><span>{{j===0?'출발':j===plans[i].calls.length-1?'복귀':c.turn?'회차':c.stop?'정차':'통과'}}</span></div></details>
     <div v-if="canEdit" class="heading"><button type="button" @click="edit(t)">수정</button><button type="button" :disabled="busy" @click="remove(t)">삭제</button></div>

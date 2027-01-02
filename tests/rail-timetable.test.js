@@ -4,7 +4,7 @@ import {buildRailNetwork,sectionKey,resizeTrackConfig,defaultTrackConfig} from '
 import {railStationProfiles,railStationDecorations,railTurnbackPosition,transitionThroatKey} from '../src/lib/rail-preview-geometry.mjs'
 import {upsertRailRoute} from '../src/lib/rail-routes.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
-import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes,railTimetableStationChoices,railTimetablePlatformChoices,automaticRailStationOptions,buildAutomaticRailLegs,automaticRailTurnback,registerAutomaticRailOperation} from '../src/lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes,railTimetableStationChoices,railTimetablePlatformChoices,automaticRailStationOptions,buildAutomaticRailLegs,automaticRailTurnback,registerAutomaticRailOperation,rebalanceRailOperations} from '../src/lib/rail-timetable.mjs'
 const model={id:'train',name:'완행',kind:'metro-local',cars:6,maxSpeed:100,platform:'high',weight:3,enabled:true}
 const route={id:'route',name:'노선',stations:['A','W','B','Y']}
 const nodes={A:{type:'station',platform:'high'},W:{type:'junction'},B:{type:'station',platform:'high'},Y:{type:'turnback',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'turnback',approach:sectionKey('B','Y'),end:'terminal'}]}}}
@@ -278,4 +278,14 @@ test('an operation owns multiple car-count candidates and keeps the selected cou
  assert.equal(normalizeRailTimetable({...service,formationCars:[0]}),null)
  const staged=normalizeRailNetworkDraft({railRoutes:[route],railTrains:[model],railTimetables:[service]})
  assert.deepEqual(staged.railTimetables[0].formationCars,[4,6,5])
+})
+
+test('automatic reallocation fits multiple services to subdivided blocks instead of full-roundtrip spacing',()=>{
+ const id=sectionKey('A','B'),net=buildRailNetwork([{id:'long',name:'장거리',stations:['A','B']}],{[id]:{...defaultTrackConfig(2),distanceKm:10}})
+ const service={...row,departure:'',path:['A','B','A'],legs:[{trackId:1,minutes:10,autoMinutes:true},{trackId:2,minutes:10,autoMinutes:true}],dwell:[0,0,0],turnIndex:1,turnMinutes:1,autoRoute:true,autoFleet:true,headway:90,formationCars:[4,6]}
+ const rows=[0,1,2,3,4].map(i=>({...service,id:'s'+i,name:'운행'+i}))
+ const result=rebalanceRailOperations({railTimetables:rows},net,[model],at(9,0)),plans=result.source.railTimetables.map(r=>resolveRailTimetable(r,net,[model]))
+ assert.equal(plans.length,5);assert.ok(plans.every(p=>!p.error&&p.headway<90))
+ assert.ok(plans.every(p=>!railTimetableConflicts(p,plans.filter(q=>q!==p))))
+ assert.deepEqual(result.source.railTimetables.map(r=>r.formationCars),rows.map(r=>r.formationCars))
 })

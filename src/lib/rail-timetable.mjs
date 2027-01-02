@@ -446,41 +446,62 @@ export function upsertRailTimetable(source,draft,network,models){
 // Register automatically allocated fleets without interrupting vehicles that
 // already began a round trip. On a congested network, re-space the automatic
 // services at a shared cutover; excess vehicles retire after their old run.
-export function registerAutomaticRailOperation(source,draft,network,models,now){
- const rows=readRailTimetables(source),manual=rows.filter(r=>r.id!==draft.id&&(!r.autoRoute||!r.autoFleet)),automatic=rows.filter(r=>r.id!==draft.id&&r.autoRoute&&r.autoFleet),previous=rows.find(r=>r.id===draft.id),base={...draft,autoRoute:true,autoFleet:true,autoDispatch:true,headway:null,fleetSize:null,anchorAt:undefined,retiring:undefined}
- function retirement(row){
-  if(!row||!row.enabled)return null
-  const prior=row.retiring&&now<row.retiring.until?row.retiring.row:row,cutoffAt=row.retiring&&now<row.retiring.until?row.retiring.cutoffAt:now,plan=resolveRailTimetable(prior,network,models)
-  if(plan.error)return null
-  const active=activeRailTimetables([plan],now).filter(t=>t.departureAt-prior.dwell[0]*60000<=cutoffAt)
-  const until=Math.max(now,...active.map(t=>Math.ceil(t.departureAt+(plan.end-plan.origin)*60000)))
-  return until>now?{row:{...prior,retiring:undefined},cutoffAt:Math.trunc(cutoffAt),until}:null
+// Keep in-flight round trips until their safe completion, then allocate a
+// shared departure spacing from actual block capacity instead of the sum of
+// every route's full roundtrip time.
+function railRetirement(row,network,models,now){
+ if(!row||!row.enabled)return null
+ const prior=row.retiring&&now<row.retiring.until?row.retiring.row:row,cutoffAt=row.retiring&&now<row.retiring.until?row.retiring.cutoffAt:now,plan=resolveRailTimetable(prior,network,models)
+ if(plan.error)return null
+ const active=activeRailTimetables([plan],now).filter(t=>t.departureAt-prior.dwell[0]*60000<=cutoffAt)
+ const until=Math.max(now,...active.map(t=>Math.ceil(t.departureAt+(plan.end-plan.origin)*60000)))
+ return until>now?{row:{...prior,retiring:undefined},cutoffAt:Math.trunc(cutoffAt),until}:null
+}
+function cleanAutomaticOperation(row){return {...row,autoRoute:true,autoFleet:true,autoDispatch:false,headway:null,fleetSize:null,autoHeadway:null,anchorAt:undefined,retiring:undefined}}
+export function rebalanceRailOperations(source,network,models,now,draft=null){
+ const rows=readRailTimetables(source),all=draft?[...rows.filter(r=>r.id!==draft.id),{...draft,autoRoute:true,autoFleet:true}]:rows
+ const automatic=all.filter(r=>r.autoRoute&&r.autoFleet&&r.enabled),manual=all.filter(r=>!automatic.includes(r))
+ if(!automatic.length)return {source:{...source,railTimetables:all},schedule:draft?all.find(r=>r.id===draft.id):null}
+ const old=new Map(rows.filter(r=>automatic.some(a=>a.id===r.id)).map(r=>[r.id,railRetirement(r,network,models,now)])),cutover=Math.max(now,...[...old.values()].filter(Boolean).map(r=>r.until))
+ const clean=automatic.map(row=>{const r=cleanAutomaticOperation(row),plan=resolveRailTimetable({...r,headway:DAY},network,models);if(plan.error)throw Error(plan.error);return {r,plan}})
+ const total=new Map()
+ for(const {plan} of clean){
+  const own=new Map()
+  for(const w of planOccupancies(plan)){if(w.flex)continue;const list=own.get(w.key)??[];list.push({start:w.start,end:w.end});own.set(w.key,list)}
+  for(const [key,list] of own){list.sort((a,b)=>a.start-b.start);const time=mergedWindows(list).reduce((n,w)=>n+w.end-w.start,0);total.set(key,(total.get(key)??0)+time)}
  }
- const prior=retirement(previous),start=prior?.until??now,others=rows.filter(r=>r.id!==draft.id).map(r=>resolveRailTimetable(r,network,models))
- function choose(row,plans,at){
-  const recommended=recommendRailFleet(row,network,models,plans,at)
-  if(recommended)try{return placeUntimedRailTimetable({...row,fleetSize:recommended.fleet,autoDispatch:false},network,models,plans,at)}catch{}
-  return placeUntimedRailTimetable(row,network,models,plans,at)
- }
- try{
-  const placed=choose(base,others,start),schedule={...placed,...(prior?{retiring:prior}:{})}
-  return {source:upsertRailTimetable(source,schedule,network,models),schedule}
- }catch(firstError){
-  if(!automatic.length)throw firstError
-  const old=new Map(rows.map(r=>[r.id,retirement(r)])),cutover=Math.max(now,...[...old.values()].filter(Boolean).map(r=>r.until)),plans=manual.map(r=>resolveRailTimetable(r,network,models)),newRows=[...manual],toPlace=[...automatic,base]
-  for(const r of toPlace){
-   const clean={...r,autoRoute:true,autoFleet:true,autoDispatch:false,headway:null,fleetSize:null,anchorAt:undefined,retiring:undefined},p=resolveRailTimetable(clean,network,models)
-   if(p.error)throw Error(p.error)
-   let result=null
-   const min=Math.min(DAY,p.cycle*Math.max(1,toPlace.length)),periods=[]
-   for(let time=min;time<DAY;time*=2)periods.push(Math.ceil(time));periods.push(DAY)
-   for(const headway of periods){try{result=placeUntimedRailTimetable({...clean,headway},network,models,plans,cutover);break}catch{}}
-   if(!result)throw firstError
-   const retiring=old.get(r.id);if(retiring)result={...result,retiring}
-   newRows.push(result);plans.push(resolveRailTimetable(result,network,models))
+ const first=Math.max(1,Math.min(DAY,Math.ceil(Math.max(1,...total.values())))),periods=new Set()
+ for(let i=0;i<5&&first+i<DAY;i++)periods.add(first+i)
+ for(let p=Math.ceil(first*1.25);p<DAY;p=Math.max(p+1,Math.ceil(p*1.35)))periods.add(p)
+ periods.add(DAY)
+ const order=[...clean].sort((a,b)=>b.plan.cycle-a.plan.cycle||a.r.id.localeCompare(b.r.id)),fixed=manual.map(r=>resolveRailTimetable(r,network,models))
+ let reason='자동 배차 가능한 시간대를 찾지 못했습니다.'
+ for(const headway of [...periods].sort((a,b)=>a-b)){
+  const accepted=[...fixed],result=new Map()
+  let failed=false
+  for(const {r} of order){
+   try{
+    let placed=placeUntimedRailTimetable({...r,headway},network,models,accepted,cutover)
+    const retiring=old.get(r.id);if(retiring)placed={...placed,retiring}
+    result.set(r.id,placed);accepted.push(resolveRailTimetable(placed,network,models))
+   }catch(e){reason=e.message;failed=true;break}
   }
-  return {source:{...source,railTimetables:newRows},schedule:newRows.find(r=>r.id===draft.id)}
+  if(!failed){const newRows=all.map(r=>result.get(r.id)??r);return {source:{...source,railTimetables:newRows},schedule:draft?result.get(draft.id)??newRows.find(r=>r.id===draft.id):null}}
  }
+ throw Error(reason)
+}
+export function registerAutomaticRailOperation(source,draft,network,models,now){
+ const rows=readRailTimetables(source),previous=rows.find(r=>r.id===draft.id),base={...cleanAutomaticOperation(draft),autoDispatch:true}
+ // Allocate all enabled automatic routes together, so a single long route
+ // cannot monopolize the block capacity or leave other services dormant.
+ if(rows.some(r=>r.id!==draft.id&&r.autoRoute&&r.autoFleet&&r.enabled))return rebalanceRailOperations(source,network,models,now,base)
+ const prior=railRetirement(previous,network,models,now),start=prior?.until??now,others=rows.filter(r=>r.id!==draft.id).map(r=>resolveRailTimetable(r,network,models))
+ const recommended=recommendRailFleet(base,network,models,others,start)
+ let placed
+ if(recommended)try{placed=placeUntimedRailTimetable({...base,fleetSize:recommended.fleet,autoDispatch:false},network,models,others,start)}catch{}
+ placed??=placeUntimedRailTimetable(base,network,models,others,start)
+ const schedule={...placed,...(prior?{retiring:prior}:{})}
+ return {source:upsertRailTimetable(source,schedule,network,models),schedule}
 }
 export function removeRailTimetable(source,id){return {...source,railTimetables:readRailTimetables(source).filter(t=>t.id!==id)}}
 function lowerBound(starts,value){let lo=0,hi=starts.length;while(lo<hi){const mid=(lo+hi)>>1;if(starts[mid]<value)lo=mid+1;else hi=mid}return lo}
