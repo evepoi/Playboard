@@ -2,7 +2,7 @@
 import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 'vue'
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES} from '../lib/rail-network.mjs'
 import {createRailPreview,reconcileRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
-import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPath,railTurnbackPath,railConsistMarkers,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPath,railTurnbackPath,railConsistMarkers,railConsistLabelPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
 import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall} from '../lib/rail-timetable.mjs'
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
@@ -82,6 +82,7 @@ const edgeIndex=computed(()=>new Map(props.network.sections.map(e=>[e.id,e])))
 function legPath(leg,platform){const edge=leg&&edgeIndex.value.get(leg.sectionId);return edge?railLegPoints(edge,leg,point,null,profiles.value,leg.yard?new Map([[leg.yard,leg.yardTrack]]):null,platform):[]}
 function previewAdjacentPath(train,leg){return leg?railPreviewPath({...train,leg},edgeIndex.value,point,profiles.value):[]}
 function carMarkers(points,progress,cars,before=[],after=[]){return railConsistMarkers(points,progress,cars,before,after).map(p=>({...verticalRailMarker(p),index:p.index,pitch:p.pitch}))}
+function labelPosition(markers){return railConsistLabelPosition(markers)}
 const previewTrains=computed(()=>{
  frame.value
  if(timetableMode.value)return scheduled.value.map(t=>{
@@ -162,7 +163,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
      <svg class="train-overlay" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="mapSize" aria-label="시범 열차">
       <g v-for="t in previewTrains" :key="t.id" class="preview-train" :class="{waiting:t.wait!=='운행 중'}" :aria-label="(t.destination??t.route)+' · '+t.modelName+' · '+t.wait">
        <title>{{t.destination??t.route}} · {{t.modelName}} · {{t.kindLabel}}{{t.cars?' · '+t.cars+'량':''}}{{t.maxSpeed?' · '+t.maxSpeed+'km/h':''}} · {{t.wait}}</title>
-       <template v-if="t.markers?.length"><g v-for="car in t.markers" :key="car.index" class="consist-car" :transform="'translate('+car.x+' '+car.y+') rotate('+car.angle+') scale('+car.pitch/5+' 1)'" :style="{fill:previewTrainKind(t.kind).color,stroke:t.wait==='운행 중'?'#172131':'#ffd086'}"><path v-if="car.index===0" :d="['high-speed','super-high-speed','express'].includes(t.kind)?'M -2,-2.8 H .5 L 2.2,0 L .5,2.8 H -2 Z':'M -2,-2.8 H 1.4 Q 2.2,-2.8 2.2,0 Q 2.2,2.8 1.4,2.8 H -2 Z'"/><rect v-else x="-2" y="-2.8" width="4" height="5.6" rx=".55"/></g><text class="consist-label" :x="t.markers[0].x+6" :y="t.markers[0].y-4">{{t.modelName}} · {{t.destination}}</text></template>
+       <template v-if="t.markers?.length"><g v-for="car in t.markers" :key="car.index" class="consist-car" :transform="'translate('+car.x+' '+car.y+') rotate('+car.angle+') scale('+car.pitch/5+' 1)'" :style="{fill:previewTrainKind(t.kind).color,stroke:t.wait==='운행 중'?'#172131':'#ffd086'}"><path v-if="car.index===0" :d="['high-speed','super-high-speed','express'].includes(t.kind)?'M -2,-2.8 H .5 L 2.2,0 L .5,2.8 H -2 Z':'M -2,-2.8 H 1.4 Q 2.2,-2.8 2.2,0 Q 2.2,2.8 1.4,2.8 H -2 Z'"/><rect v-else x="-2" y="-2.8" width="4" height="5.6" rx=".55"/></g><text class="consist-label" :x="labelPosition(t.markers).x" :y="labelPosition(t.markers).y" :text-anchor="labelPosition(t.markers).anchor" dominant-baseline="central">{{t.modelName}} · {{t.destination}}</text></template>
        <g v-else :transform="'translate('+t.x+' '+t.y+') rotate('+t.angle+') scale(.8)'"><RailPreviewGlyph :kind="t.kind" :waiting="t.wait!=='운행 중'" /></g>
       </g>
      </svg>

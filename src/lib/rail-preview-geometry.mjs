@@ -441,3 +441,14 @@ export function railConsistMarkers(points,progress,cars,before=[],after=[]){
 // same geometry for the vertical board, including every marker's heading.
 export function verticalRailPoint(point){return {x:point.y,y:point.x}}
 export function verticalRailMarker(marker){return {...verticalRailPoint(marker),angle:90-marker.angle}}
+
+ // Labels remain beside the physical middle of the formation in screen space,
+ // independent of which end of the train is currently leading.
+export function railConsistLabelPosition(markers){
+ if(!markers?.length)return null
+ const a=markers[Math.floor((markers.length-1)/2)],b=markers[Math.ceil((markers.length-1)/2)]
+ const x=(a.x+b.x)/2,y=(a.y+b.y)/2,angle=a.angle*Math.PI/180
+ const dx=b.x-a.x,dy=b.y-a.y
+ const horizontal=Math.hypot(dx,dy)>1e-6?Math.abs(dx)>Math.abs(dy):Math.abs(Math.cos(angle))>Math.abs(Math.sin(angle))
+ return horizontal?{x,y:y-9,anchor:'middle'}:{x:x+7,y,anchor:'start'}
+}

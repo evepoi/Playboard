@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railConsistMarkers,railTurnbackPath,railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions,railStationLaneKey} from '../src/lib/rail-preview-geometry.mjs'
+import {railConsistLabelPosition,railConsistMarkers,railTurnbackPath,railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions,railStationLaneKey} from '../src/lib/rail-preview-geometry.mjs'
 const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
 const point=name=>positions[name]
 const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
@@ -222,4 +222,13 @@ test('turnback formation follows side lead and reversing keeps the same occupied
  const atEnd=railConsistMarkers(entry,1,6),atStart=railConsistMarkers(exit,0,6)
  assert.deepEqual(atEnd.map(c=>[c.x,c.y]).reverse(),atStart.map(c=>[c.x,c.y]))
  assert.ok(atStart.every(c=>c.y===10))
+})
+
+test('formation label is centered beside the entire train and does not switch ends on reversal',()=>{
+ const vertical=[{x:10,y:2,angle:90},{x:10,y:12,angle:90},{x:10,y:22,angle:90},{x:10,y:32,angle:90}]
+ const reverse=[...vertical].reverse().map(p=>({...p,angle:-90}))
+ assert.deepEqual(railConsistLabelPosition(vertical),{x:17,y:17,anchor:'start'})
+ assert.deepEqual(railConsistLabelPosition(reverse),railConsistLabelPosition(vertical))
+ const horizontal=[{x:8,y:20,angle:0},{x:18,y:20,angle:0},{x:28,y:20,angle:0}]
+ assert.deepEqual(railConsistLabelPosition(horizontal),{x:18,y:11,anchor:'middle'})
 })
