@@ -144,3 +144,10 @@ test('passing-track platform direction applies to both train directions',()=>{
  assert.equal(previewPassengerStop(n,{...t,direction:'forward'}),false)
  assert.equal(previewPassengerStop(n,{...t,direction:'reverse'}),true)
 })
+
+test('shared station lane reservations keep waiting and moving train markers mutually exclusive',()=>{
+ const routes=[{name:'공용1',stations:['A','B','C']},{name:'공용2',stations:['A','B','D']}],net=buildRailNetwork(routes,{}, {B:{type:'station',stationLayout:{trackCount:2,tracks:[{id:1,role:'main',left:'high'},{id:2,role:'main',left:'high'}]}}}),p=createRailPreview(routes,net,42)
+ let moved=false
+ simulate(p,120,x=>{const reserved=[];for(const t of x.trains){if(t.leg)moved=true;for(const slot of new Set([t.stationSlot,t.arrivalSlot,...t.departureSlots].filter(Boolean))){assert.equal(x.stationSlots.get(slot),t.id);reserved.push(slot)}}assert.equal(reserved.length,new Set(reserved).size)})
+ assert.ok(moved)
+})

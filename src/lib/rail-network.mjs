@@ -18,12 +18,12 @@ export function normalizeStationLayout(input,type='station'){
   const t=Array.isArray(input.tracks)?input.tracks.find(x=>x?.id===i+1):null
   const role=type==='turnback'?(['main','secondary','turnback'].includes(t?.role)?t.role:'turnback'):(Object.hasOwn(STATION_TRACK_ROLES,t?.role)&&t.role!=='turnback'?t.role:'unspecified')
   const left=Object.hasOwn(TRACK_PLATFORM_TYPES,t?.left)?t.left:'unspecified',right=Object.hasOwn(TRACK_PLATFORM_TYPES,t?.right)?t.right:'unspecified'
-  const track={id:i+1,role,direction:Object.hasOwn(STATION_DIRECTIONS,t?.direction)?t.direction:'unspecified',left,right}
+  const track={id:i+1,role,direction:Object.hasOwn(STATION_DIRECTIONS,t?.direction)?t.direction:'unspecified',left,right,...(left==='mixed'?{leftOrder:t?.leftOrder==='low-high'?'low-high':'high-low'}:{}),...(right==='mixed'?{rightOrder:t?.rightOrder==='low-high'?'low-high':'high-low'}:{})}
   if(type==='turnback')return {...track,left:'none',right:'none',end:role==='turnback'&&t?.end!=='through'?'terminal':'through',approach:role==='turnback'&&t?.end!=='through'&&typeof t?.approach==='string'?t.approach:''}
   // A passing track only needs a yes/no platform choice. Preserve previous
   // platform heights for old data, but never let an explicit "none" stop trains.
   if(role==='passing'){track.hasPlatform=typeof t?.hasPlatform==='boolean'?t.hasPlatform:[left,right].some(x=>['high','low','mixed'].includes(x));track.platformDirection=['up','down','both'].includes(t?.platformDirection)?t.platformDirection:'both'}
-  if(role==='passing'&&!track.hasPlatform||type==='passing'||role==='siding'){track.left='none';track.right='none';if(role==='passing')track.hasPlatform=false}
+  if(role==='passing'&&!track.hasPlatform||type==='passing'||role==='siding'){track.left='none';track.right='none';delete track.leftOrder;delete track.rightOrder;if(role==='passing')track.hasPlatform=false}
   return track
  })
  const turnbacks={}

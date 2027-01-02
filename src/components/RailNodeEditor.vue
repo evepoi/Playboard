@@ -8,6 +8,7 @@ const selected=ref(''),type=ref('station'),platform=ref('unspecified'),platformC
 const rows=computed(()=>nodePlatformRows(props.network,selected.value,platformTracks.value))
 const stationType=computed(()=>isStationType(type.value))
 const isPassing=computed(()=>type.value==='passing')
+const nodeTypes=computed(()=>Object.fromEntries(Object.entries(NODE_TYPES).filter(([key])=>key!=='turnback'||type.value==='turnback')))
 const layoutType=computed(()=>isTrackLayoutType(type.value))
 const turnbackType=computed(()=>type.value==='turnback')
 function resizeLayout(value){const count=Math.max(1,Math.min(STATION_TRACK_MAX,Math.trunc(Number(value)||1)));stationLayout.value=normalizeStationLayout({...stationLayout.value,trackCount:count},type.value)}
@@ -42,7 +43,7 @@ async function save(){if(!node.value||props.busy)return;try{if(sidingType.value&
   <label>위치<select v-model="selected" aria-label="역·차고지·유치선·웨이포인트 선택"><option v-for="n in nodes" :key="n.name" :value="n.name">{{n.name}}{{n.routes.length>1?' · 공용':''}}</option></select></label>
   <template v-if="node">
    <div class="node-fields">
-    <label>유형<select :value="type" aria-label="위치 유형" @change="changeType($event.target.value)"><option v-for="(label,key) in NODE_TYPES" :key="key" :value="key">{{label}}</option></select></label>
+    <label>유형<select :value="type" aria-label="위치 유형" @change="changeType($event.target.value)"><option v-for="(label,key) in nodeTypes" :key="key" :value="key" :disabled="key==='turnback'">{{key==='turnback'?'기존 회차유치선':label}}</option></select></label>
     <label v-if="layoutType">선로 수<input type="number" :value="stationLayout.trackCount" min="1" :max="STATION_TRACK_MAX" step="1" aria-label="위치 선로 수" @change="resizeLayout($event.target.value)" /></label>
     <label v-if="stationType">승강장<select v-model="platform" aria-label="승강장 유형"><option v-for="(label,key) in PLATFORM_TYPES" :key="key" :value="key">{{label}}</option></select></label>
    </div>

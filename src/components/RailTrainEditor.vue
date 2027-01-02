@@ -3,14 +3,15 @@ import {ref,computed,watch,onUnmounted} from 'vue'
 import {PREVIEW_TRAIN_KINDS,TRAIN_PLATFORM_LABELS,PREVIEW_DENSITY_LABELS,previewTrainKind} from '../lib/rail-trains.mjs'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
-const props=defineProps({models:{type:Array,required:true},settings:{type:Object,required:true},canEdit:Boolean,busy:Boolean,saveTrain:{type:Function,required:true},removeTrain:{type:Function,required:true},saveSettings:{type:Function,required:true}})
+const props=defineProps({models:{type:Array,required:true},settings:{type:Object,required:true},canEdit:Boolean,busy:Boolean,hasTimetables:Boolean,saveTrain:{type:Function,required:true},removeTrain:{type:Function,required:true},saveSettings:{type:Function,required:true}})
 const defaults=()=>({id:'',name:'',kind:'metro-local',maxSpeed:110,platform:'high',weight:3,enabled:true})
 const draft=ref(defaults()),original=ref(JSON.stringify(draft.value)),settingsDraft=ref({...props.settings}),notice=ref(''),error=ref('')
-const dirty=computed(()=>props.canEdit&&(JSON.stringify(draft.value)!==original.value||JSON.stringify(settingsDraft.value)!==JSON.stringify(props.settings)))
+const dirty=computed(()=>props.canEdit&&(JSON.stringify(draft.value)!==original.value||!props.hasTimetables&&JSON.stringify(settingsDraft.value)!==JSON.stringify(props.settings)))
 let release
 watch(dirty,v=>{if(v&&!release)release=beginProtectedRequest();else if(!v&&release){release();release=null}})
 onUnmounted(()=>release?.())
 watch(()=>props.settings,value=>{settingsDraft.value={...value}},{deep:true})
+watch(()=>props.hasTimetables,active=>{if(active)settingsDraft.value={...props.settings}})
 function reset(){draft.value=defaults();original.value=JSON.stringify(draft.value);error.value=''}
 function cancelEdits(){reset();settingsDraft.value={...props.settings};notice.value=''}
 function edit(model){if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return;draft.value={...model};original.value=JSON.stringify(draft.value);notice.value='';error.value=''}
@@ -20,7 +21,7 @@ async function submit(){
  try{await props.saveTrain({...draft.value,id:draft.value.id||crypto.randomUUID()});reset();notice.value='열차 임시저장 완료 · 자정 발행 대기'}catch(e){error.value=e.message||'저장하지 못했습니다.';notice.value=''}
 }
 async function remove(model){if(!props.canEdit||props.busy||!confirm(model.name+' 열차를 삭제할까요?'))return;try{await props.removeTrain(model.id);if(draft.value.id===model.id)reset();notice.value='열차 삭제 발행 예약 완료'}catch(e){error.value=e.message||'삭제하지 못했습니다.'}}
-async function applySettings(){if(!props.canEdit||props.busy)return;try{await props.saveSettings(settingsDraft.value);notice.value='관람 설정 임시저장 완료 · 자정 발행 대기';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
+async function applySettings(){if(!props.canEdit||props.busy||props.hasTimetables)return;try{await props.saveSettings(settingsDraft.value);notice.value='관람 설정 임시저장 완료 · 자정 발행 대기';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
 </script>
 <template>
  <div class="train-editor">
@@ -29,9 +30,9 @@ async function applySettings(){if(!props.canEdit||props.busy)return;try{await pr
    <label>열차명<input v-model="draft.name" aria-label="열차명" placeholder="예: KTX-이음" required /></label>
    <label>열차 종류<select :value="draft.kind" aria-label="열차 종류" @change="changeKind($event.target.value)"><option v-for="kind in PREVIEW_TRAIN_KINDS" :key="kind.id" :value="kind.id">{{kind.label}}</option></select></label>
    <div class="fields"><label>최고속도 (km/h)<input v-model.number="draft.maxSpeed" type="number" min="10" max="600" required aria-label="열차 최고속도" /></label></div>
-   <div class="fields"><label>승강장 호환<select v-model="draft.platform" :disabled="draft.kind==='freight'" aria-label="열차 승강장 호환"><option v-for="(label,key) in TRAIN_PLATFORM_LABELS" :key="key" :value="key">{{label}}</option></select></label><label>등장 빈도<select v-model.number="draft.weight" aria-label="열차 등장 빈도"><option v-for="weight in 5" :key="weight" :value="weight">{{weight}}단계</option></select></label></div>
+   <div class="fields"><label>승강장 호환<select v-model="draft.platform" :disabled="draft.kind==='freight'" aria-label="열차 승강장 호환"><option v-for="(label,key) in TRAIN_PLATFORM_LABELS" :key="key" :value="key">{{label}}</option></select></label></div>
    <div class="preview-line"><svg viewBox="-18 -8 36 16" width="60" height="28" :style="{width:'60px',height:'28px'}" aria-hidden="true"><RailPreviewGlyph :kind="draft.kind" /></svg><span>{{previewTrainKind(draft.kind).label}}</span></div>
-   <label class="check"><input v-model="draft.enabled" type="checkbox" />시범 관람 등장 허용</label>
+   <label v-if="!hasTimetables" class="check"><input v-model="draft.enabled" type="checkbox" />시범 관람 등장 허용</label>
    <div class="heading"><span class="hint">정차·통과역은 시간표에서 설정</span><button type="submit" class="save" :disabled="busy||!draft.name.trim()">열차 저장</button></div>
   </form>
   <section class="train-panel train-list" aria-label="등록된 열차">
@@ -40,16 +41,16 @@ async function applySettings(){if(!props.canEdit||props.busy)return;try{await pr
    <div v-if="!models.length" class="default-kinds"><div v-for="kind in PREVIEW_TRAIN_KINDS" :key="kind.id"><svg width="36" height="16" viewBox="-18 -8 36 16" :style="{width:'36px',height:'16px'}" aria-hidden="true"><RailPreviewGlyph :kind="kind.id" /></svg>{{kind.label}}</div></div>
    <div v-for="t in models" :key="t.id" class="saved-train">
     <svg width="38" height="18" viewBox="-18 -8 36 16" :style="{width:'38px',height:'18px'}" aria-hidden="true"><RailPreviewGlyph :kind="t.kind" /></svg>
-    <div class="train-meta"><strong>{{t.name}}</strong><small>{{previewTrainKind(t.kind).label}} · {{t.maxSpeed}}km/h · {{t.enabled?'등장 허용':'등장 제외'}}</small></div>
+    <div class="train-meta"><strong>{{t.name}}</strong><small>{{previewTrainKind(t.kind).label}} · {{t.maxSpeed}}km/h<template v-if="!hasTimetables"> · {{t.enabled?'등장 허용':'등장 제외'}}</template></small></div>
     <button v-if="canEdit" type="button" :disabled="busy" @click="edit(t)">수정</button><button v-if="canEdit" type="button" :disabled="busy" @click="remove(t)">삭제</button>
    </div>
   </section>
   <section class="train-panel watch-settings" aria-label="시범 관람 설정">
    <div class="heading"><strong>시범 관람 설정</strong><span>시간표 적용 전</span></div>
-   <label class="check"><input type="checkbox" v-model="settingsDraft.enabled" :disabled="!canEdit||busy" />시간표 없이 랜덤 시범 운행</label>
-   <label>열차 등장 밀도<select v-model="settingsDraft.density" :disabled="!canEdit||busy" aria-label="열차 등장 밀도"><option v-for="(label,key) in PREVIEW_DENSITY_LABELS" :key="key" :value="key">{{label}}</option></select></label>
-   <p class="hint">단선은 교행 가능 여부, 복선은 폐색구간 수에 따라 등장 편성이 제한됩니다.</p>
-   <div v-if="canEdit" class="heading"><span class="hint">자정 공용자료 발행</span><button v-if="dirty" type="button" :disabled="busy" @click="cancelEdits">편집 취소</button><button class="save" type="button" :disabled="busy" @click="applySettings">관람 설정 저장</button></div>
+   <label class="check"><input type="checkbox"  :checked="!hasTimetables&&settingsDraft.enabled" :disabled="!canEdit||busy||hasTimetables" @change="settingsDraft.enabled=$event.target.checked" />시간표 없이 랜덤 시범 운행</label>
+   <label>열차 등장 밀도<select v-model="settingsDraft.density" :disabled="!canEdit||busy||hasTimetables" aria-label="열차 등장 밀도"><option v-for="(label,key) in PREVIEW_DENSITY_LABELS" :key="key" :value="key">{{label}}</option></select></label>
+   <p class="hint">{{hasTimetables?'등록 시간표가 있어 시범 관람이 비활성화되었습니다.':'단선은 교행 가능 여부, 복선은 폐색구간 수에 따라 등장 편성이 제한됩니다.'}}</p>
+   <div v-if="canEdit" class="heading"><span class="hint">자정 공용자료 발행</span><button v-if="dirty" type="button" :disabled="busy" @click="cancelEdits">편집 취소</button><button class="save" type="button" :disabled="busy||hasTimetables" @click="applySettings">관람 설정 저장</button></div>
    <p v-if="notice" role="status" class="notice">{{notice}}</p><p v-if="error" role="alert" class="error">{{error}}</p>
   </section>
  </div>

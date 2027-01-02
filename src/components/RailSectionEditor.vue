@@ -1,18 +1,24 @@
 <script setup>
 import {computed,ref,watch,onUnmounted} from 'vue'
-import {defaultTrackConfig,normalizeTrackConfig,resizeTrackConfig,trackGroup,TRAIN_TYPES,TRACK_LABELS} from '../lib/rail-network.mjs'
+import {defaultTrackConfig,normalizeTrackConfig,resizeTrackConfig,trackGroup,TRAIN_TYPES,TRACK_LABELS,turnbackLayoutForSection} from '../lib/rail-network.mjs'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 const props=defineProps({network:{type:Object,required:true},busy:Boolean,saveSection:{type:Function,required:true}})
 const selected=ref(''),draft=ref(defaultTrackConfig()),notice=ref(''),error=ref('')
 const section=computed(()=>props.network.sections.find(s=>s.id===selected.value))
 const original=ref(JSON.stringify(draft.value))
+function withTurnbacks(value){const config=normalizeTrackConfig(value);const edge={...value,...config};const layouts=props.network.stations.filter(n=>n.name===edge.a||n.name===edge.b).map(n=>turnbackLayoutForSection(edge,n)).filter(Boolean);const {turnbackLayouts,...rest}=config;return {...rest,...(layouts.length?{turnbackLayouts:layouts}:{})}}
+function turnbackDirs(layout){const node=props.network.stations.find(n=>n.name===layout.name);return ['up','down'].filter(d=>node?.stationLayout?.turnbacks?.[d]?.count&&node.stationLayout.turnbacks[d].approach===section.value?.id)}
+function turnbackCount(layout,d){return layout.tracks.filter(t=>t.role==='turnback'&&t.direction===d).length}
+function setTurnbackCount(layout,d,value){const count=Math.max(1,Math.min(8,Math.trunc(Number(value)||1)));const tracks=layout.tracks.filter(t=>t.role!=='turnback'||t.direction!==d||t.id<=count);while(tracks.filter(t=>t.role==='turnback'&&t.direction===d).length<count){const id=tracks.filter(t=>t.role==='turnback'&&t.direction===d).length+1;const last=tracks.findLastIndex(t=>t.role==='turnback'&&t.direction===d);tracks.splice(last<0?tracks.length:last+1,0,{role:'turnback',direction:d,id,end:'terminal'})}layout.tracks=tracks}
+function moveSlot(layout,i,delta){const j=i+delta;if(j<0||j>=layout.tracks.length)return;const a=layout.tracks[i],b=layout.tracks[j];if(a.role==='main'&&b.role==='main')return;[layout.tracks[i],layout.tracks[j]]=[b,a]}
+function slotName(t){return t.role==='main'?'본선 '+t.id+'번':(t.direction==='up'?'상행':'하행')+' 회차선 '+t.id+'번'}
 let release
 const dirtyForm=computed(()=>JSON.stringify(draft.value)!==original.value)
 watch(dirtyForm,dirty=>{if(dirty&&!release)release=beginProtectedRequest();else if(!dirty&&release){release();release=null}})
 onUnmounted(()=>release?.())
 watch(()=>props.network.sections,sections=>{if(!sections.some(s=>s.id===selected.value))selected.value=sections[0]?.id??''},{immediate:true})
-watch(section,(value,previous)=>{draft.value=normalizeTrackConfig(value);original.value=JSON.stringify(draft.value);if(value?.id!==previous?.id){notice.value='';error.value=''}},{immediate:true})
-function cancelEdit(){draft.value=normalizeTrackConfig(section.value);original.value=JSON.stringify(draft.value);error.value='';notice.value=''}
+watch(section,(value,previous)=>{draft.value=withTurnbacks(value??{});original.value=JSON.stringify(draft.value);if(value?.id!==previous?.id){notice.value='';error.value=''}},{immediate:true})
+function cancelEdit(){draft.value=withTurnbacks(section.value??{});original.value=JSON.stringify(draft.value);error.value='';notice.value=''}
 function setCount(value){draft.value=resizeTrackConfig(draft.value,Number(value));notice.value=''}
 async function save(){
  if(!section.value||props.busy)return
@@ -40,6 +46,15 @@ function groupName(i){const group=trackGroup(draft.value.trackCount,i);return gr
     </div>
     <div class="train-types"><label v-for="type in TRAIN_TYPES" :key="type"><input v-model="track.types" type="checkbox" :value="type" />{{type}}</label></div>
    </div>
+   <section v-for="layout in draft.turnbackLayouts??[]" :key="layout.name" class="turnback-layout">
+    <div class="seg-title"><strong>{{layout.name}} 접근부 회차선 배치</strong><span>본선 포함 {{layout.tracks.length}}선</span></div>
+    <p class="route-names">역 설정에서 회차선 사용을 지정한 구간입니다. 본선과 회차선을 좌측부터 순서대로 배치하세요.</p>
+    <div class="track-fields"><label v-for="d in turnbackDirs(layout)" :key="d">{{d==='up'?'상행':'하행'}} 회차선 수<input type="number" min="1" max="8" :value="turnbackCount(layout,d)" @change="setTurnbackCount(layout,d,$event.target.value)" /></label></div>
+    <div v-for="(t,i) in layout.tracks" :key="i" class="track-group">
+     <div class="seg-title"><strong>{{i+1}}번째 · {{slotName(t)}}</strong><div class="slot-buttons"><button type="button" :disabled="i===0" @click="moveSlot(layout,i,-1)">↑</button><button type="button" :disabled="i===layout.tracks.length-1" @click="moveSlot(layout,i,1)">↓</button></div></div>
+     <label v-if="t.role==='turnback'">회차선 끝<select v-model="t.end"><option value="terminal">종단선</option><option value="through">본선에 다시 연결</option></select></label>
+    </div>
+   </section>
    <div class="seg-footer"><span v-if="notice" role="status">{{notice}}</span><span v-if="error" class="error" role="alert">{{error}}</span><button v-if="dirtyForm" type="button" :disabled="busy" @click="cancelEdit">편집 취소</button><button type="button" :disabled="busy" @click="save">구간 저장</button></div>
   </template>
  </section>

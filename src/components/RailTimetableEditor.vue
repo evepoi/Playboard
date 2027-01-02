@@ -1,7 +1,7 @@
 <script setup>
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
-import {allowedTimetableTracks,resolveRailTimetable,railTimetableConflicts,formatRailTime,findRailTimetablePath,railTimetableCommonSections} from '../lib/rail-timetable.mjs'
+import {allowedTimetableTracks,resolveRailTimetable,railTimetableConflicts,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell} from '../lib/rail-timetable.mjs'
 import {railStationCanStop} from '../lib/rail-preview-geometry.mjs'
 import {NODE_TYPES,stationApproaches,sectionKey} from '../lib/rail-network.mjs'
 const props=defineProps({routes:Array,network:Object,models:Array,timetables:Array,canEdit:Boolean,busy:Boolean,saveTimetable:Function,removeTimetable:Function})
@@ -16,6 +16,7 @@ const terminal=computed(()=>props.network.stations.find(n=>n.name===basePath.val
 const turnOptions=computed(()=>{
  const n=terminal.value;if(!n)return []
  const choices=n.type==='station'?[{id:'station',label:'종착역에서 회차'}]:[]
+ for(const dir of ['up','down'])if(n.stationLayout?.turnbacks?.[dir]?.count&&n.stationLayout.turnbacks[dir].approach)choices.push({id:dir,label:(dir==='up'?'상행':'하행')+' 접근구간 회차선'})
  for(const a of stationApproaches(props.network,n.name))if(props.network.stations.find(x=>x.name===a.name)?.type==='turnback'&&!basePath.value.includes(a.name))choices.push({id:'yard:'+a.name,label:a.name+'에서 회차'})
  if(n.type==='turnback')choices.push({id:'yard:'+n.name,label:n.name+'에서 회차'})
  return choices
@@ -24,12 +25,14 @@ const yardTracks=computed(()=>{const n=props.network.stations.find(n=>n.name===o
 const turnSelection=computed(()=>draft.value.turnMode==='yard'?'yard:'+outbound.value.at(-1):draft.value.turnMode)
 const commonSections=computed(()=>railTimetableCommonSections(props.network,basePath.value))
 const trackChoices=(i)=>allowedTimetableTracks(props.network,draft.value.path[i],draft.value.path[i+1],model.value)
-function resetLegs(path,previous=null){const oldLegs=new Map(),oldStops=new Map();if(previous)for(let i=0;i<previous.path.length-1;i++){oldLegs.set(JSON.stringify([previous.path[i],previous.path[i+1]]),previous.legs[i]);oldStops.set(JSON.stringify([previous.path[i],previous.path[i+1]]),previous.dwell[i+1])}draft.value.path=path;draft.value.legs=path.slice(1).map((n,i)=>{const old=oldLegs.get(JSON.stringify([path[i],n])),choices=allowedTimetableTracks(props.network,path[i],n,model.value);return {trackId:choices.find(t=>t.id===old?.trackId)?.id??choices[0]?.id??0,minutes:old?.minutes??3}});draft.value.dwell=path.map((n,i)=>i>0&&i<path.length-1&&i!==draft.value.turnIndex?oldStops.get(JSON.stringify([path[i-1],n]))??0:0)}
+function resetLegs(path,previous=null){const oldLegs=new Map(),oldStops=new Map();if(previous)for(let i=0;i<previous.path.length-1;i++){oldLegs.set(JSON.stringify([previous.path[i],previous.path[i+1]]),previous.legs[i]);oldStops.set(JSON.stringify([previous.path[i],previous.path[i+1]]),previous.dwell[i+1])}draft.value.path=path;draft.value.legs=path.slice(1).map((n,i)=>{const old=oldLegs.get(JSON.stringify([path[i],n])),choices=allowedTimetableTracks(props.network,path[i],n,model.value);return {trackId:choices.find(t=>t.id===old?.trackId)?.id??choices[0]?.id??0,minutes:old?.minutes??3}});draft.value.dwell=path.map((n,i)=>i>0&&i<path.length-1&&i!==draft.value.turnIndex?(oldStops.get(JSON.stringify([path[i-1],n]))??(defaultDwell(i))):0)}
 function setOutbound(path,mode='station',yard='',preserve=false){const previous=preserve?JSON.parse(JSON.stringify(draft.value)):null;const out=mode==='yard'&&yard&&path.at(-1)!==yard?[...path,yard]:path;draft.value.turnIndex=out.length-1;draft.value.turnMode=mode;draft.value.turnTrack=1;resetLegs([...out,...out.slice(0,-1).reverse()],previous);if(mode==='yard')draft.value.turnTrack=yardTracks.value[0]?.id??1}
 function selectEndpoint(key,value){if(key==='from')from.value=value;else to.value=value;const path=findRailTimetablePath(props.network,from.value,to.value);if(path.length>=2)setOutbound(path);else{draft.value.path=[];draft.value.legs=[];draft.value.dwell=[];draft.value.turnIndex=0}}
 function chooseTurn(value){const path=basePath.value;if(value.startsWith('yard:'))setOutbound(path,'yard',value.slice(5),true);else setOutbound(path,value,'',true)}
-function chooseModel(id){draft.value.modelId=id;draft.value.legs=draft.value.legs.map((l,i)=>({...l,trackId:trackChoices(i).find(t=>t.id===l.trackId)?.id??trackChoices(i)[0]?.id??0}));draft.value.dwell=draft.value.dwell.map((n,i)=>canStop(i)?n:0)}
-function canStop(i){if(!model.value||i<=0||i>=draft.value.path.length-1||i===draft.value.turnIndex)return false;const id=sectionKey(draft.value.path[i-1],draft.value.path[i]),edge=props.network.sections.find(e=>e.id===id),node=props.network.stations.find(n=>n.name===draft.value.path[i]);return !!edge&&railStationCanStop(node,model.value,{sectionId:id,trackId:draft.value.legs[i-1]?.trackId,trackCount:edge.trackCount,direction:i<=draft.value.turnIndex?'forward':'reverse'})}
+function chooseModel(id){draft.value.modelId=id;draft.value.legs=draft.value.legs.map((l,i)=>({...l,trackId:trackChoices(i).find(t=>t.id===l.trackId)?.id??trackChoices(i)[0]?.id??0}));draft.value.dwell=draft.value.dwell.map((n,i)=>canStop(i)?Math.max(defaultDwell(i),n):0)}
+function stopInfo(i){if(!model.value||i<=0||i>=draft.value.path.length-1||i===draft.value.turnIndex)return null;const id=sectionKey(draft.value.path[i-1],draft.value.path[i]),edge=props.network.sections.find(e=>e.id===id),node=props.network.stations.find(n=>n.name===draft.value.path[i]);return edge?{node,leg:{sectionId:id,trackId:draft.value.legs[i-1]?.trackId,trackCount:edge.trackCount,direction:i<=draft.value.turnIndex?'forward':'reverse'}}:null}
+function canStop(i){const info=stopInfo(i);return !!info&&railStationCanStop(info.node,model.value,info.leg)}
+function defaultDwell(i){const info=stopInfo(i);return info?defaultRailDwell(info.node,model.value,info.leg):0}
 function changeTrack(i,value){draft.value.legs[i].trackId=Number(value);if(!canStop(i+1))draft.value.dwell[i+1]=0}
 const plan=computed(()=>resolveRailTimetable({...draft.value,id:draft.value.id||'draft'},props.network,props.models))
 const plans=computed(()=>props.timetables.map(t=>resolveRailTimetable(t,props.network,props.models)))
@@ -57,6 +60,7 @@ const displayTime=(value,t)=>t.departure===''?value+'분':formatRailTime(value)
     <p v-if="model">시각 미입력: 왕복 반복 운행 · 시각 입력: 매일 지정 시각에 왕복 출발</p>
     <template v-if="model">
     <div class="fields"><label>종착 회차<select :value="turnSelection" @change="chooseTurn($event.target.value)"><option v-for="o in turnOptions" :key="o.id" :value="o.id">{{o.label}}</option></select></label><label>회차 시간 (분)<input v-model.number="draft.turnMinutes" type="number" min="1" max="120" /></label>
+    <label v-if="['up','down'].includes(draft.turnMode)">회차선 번호<select v-model.number="draft.turnTrack"><option v-for="n in terminal.stationLayout.turnbacks[draft.turnMode].count" :key="n" :value="n">{{n}}번</option></select></label>
     <label v-if="draft.turnMode==='yard'">회차유치선 번호<select v-model.number="draft.turnTrack"><option v-for="t in yardTracks" :key="t.id" :value="t.id">{{t.id}}번</option></select></label>
     </div>
     <section v-for="(group,index) in [{name:'순방향 운행',start:0,end:draft.turnIndex},{name:'역방향 운행',start:draft.turnIndex,end:draft.path.length-1}]" :key="index" class="direction-plan">

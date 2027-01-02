@@ -1,6 +1,6 @@
 import {previewTrainKind} from './rail-trains.mjs'
 import {sectionKey} from './rail-network.mjs'
-import {railStationCanStop} from './rail-preview-geometry.mjs'
+import {railStationCanStop,railStationLaneKey} from './rail-preview-geometry.mjs'
 const DAY=1440
 const clean=(v,max=120)=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=max&&!/[\x00-\x1f\x7f]/.test(v)?v.trim():null
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max
@@ -11,8 +11,8 @@ export function normalizeRailTimetable(raw){
  if(!id||!name||!modelId||(raw.departure!==''&&parseRailTime(raw.departure)===null)||typeof raw.enabled!=='boolean'||!Array.isArray(raw.path)||raw.path.length<2||raw.path.length>500||!Array.isArray(raw.legs)||raw.legs.length!==raw.path.length-1||!Array.isArray(raw.dwell)||raw.dwell.length!==raw.path.length)return null
  const path=raw.path.map(n=>clean(n));if(path.some((n,i)=>!n||i>0&&n===path[i-1]))return null
  const legs=raw.legs.map(l=>({trackId:l?.trackId,minutes:l?.minutes}));if(legs.some(l=>!integer(l.trackId,1,4)||!integer(l.minutes,1,720))||raw.dwell.some((n,i)=>!integer(n,0,120)||((i===0||i===path.length-1)&&n!==0)))return null
- const turnIndex=raw.turnIndex,turnMinutes=raw.turnMinutes,turnMode=['up','down'].includes(raw.turnMode)?'station':raw.turnMode,turnTrack=turnMode==='station'?1:raw.turnTrack??1
- if(!integer(turnIndex,1,path.length-2)||path.length!==2*turnIndex+1||path.some((n,i)=>n!==path[path.length-1-i])||!integer(turnMinutes,1,120)||!['station','yard'].includes(turnMode)||!integer(turnTrack,1,64)||raw.dwell[turnIndex]!==0)return null
+ const turnIndex=raw.turnIndex,turnMinutes=raw.turnMinutes,turnMode=raw.turnMode,turnTrack=turnMode==='station'?1:raw.turnTrack??1
+ if(!integer(turnIndex,1,path.length-2)||path.length!==2*turnIndex+1||path.some((n,i)=>n!==path[path.length-1-i])||!integer(turnMinutes,1,120)||!['station','up','down','yard'].includes(turnMode)||!integer(turnTrack,1,64)||raw.dwell[turnIndex]!==0)return null
  if(legs.reduce((s,l)=>s+l.minutes,0)+raw.dwell.reduce((s,n)=>s+n,0)+turnMinutes>=DAY)return null
  return {id,name,modelId,departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],turnIndex,turnMinutes,turnMode,turnTrack}
 }
@@ -44,6 +44,7 @@ export function allowedTimetableTracks(network,from,to,model){
  const direction=edge.a===from?'forward':'reverse',kind=previewTrainKind(model.kind)
  return edge.tracks.filter(t=>(t.direction==='both'||t.direction===direction)&&t.types.includes(kind.trackType))
 }
+export function defaultRailDwell(node,model,leg){return model?.kind==='metro-local'&&railStationCanStop(node,model,leg)?1:0}
 export function resolveRailTimetable(raw,network,models){
  const row=normalizeRailTimetable(raw);if(!row)return {error:'시간표 형식을 확인해 주세요.'}
  const model=models.find(t=>t.id===row.modelId);if(!model)return {error:'등록 열차가 삭제되었거나 없습니다.'}
@@ -51,7 +52,8 @@ export function resolveRailTimetable(raw,network,models){
  const turnNode=nodes.get(row.path[row.turnIndex])
  if(row.turnMode==='yard'&&(turnNode?.type!=='turnback'||!turnNode.stationLayout?.tracks?.some(t=>t.id===row.turnTrack&&t.role==='turnback'&&(!t.approach||t.approach===sectionKey(row.path[row.turnIndex-1],turnNode.name)))))return {error:'회차유치선을 확인해 주세요.'}
  if(row.turnMode==='station'&&turnNode?.type!=='station')return {error:'회차할 운영역을 선택해 주세요.'}
- let at=parseRailTime(row.departure)??0;const origin=at;const intervals=[],calls=[{station:row.path[0],arrival:at,departure:at,stop:false}]
+ if(['up','down'].includes(row.turnMode)&&(!(turnNode?.stationLayout?.turnbacks?.[row.turnMode]?.count>=row.turnTrack)))return {error:'역 접근 회차선 설정을 확인해 주세요.'}
+ let at=parseRailTime(row.departure)??0;const origin=at;const intervals=[],resources=[],calls=[{station:row.path[0],arrival:at,departure:at,stop:false}]
  for(let i=0;i<row.legs.length;i++){
   const from=row.path[i],to=row.path[i+1],edge=edges.get(sectionKey(from,to)),leg=row.legs[i],node=nodes.get(to),fromNode=nodes.get(from)
   if(!edge||!node||!fromNode||!allowedTimetableTracks(network,from,to,model).some(t=>t.id===leg.trackId))return {error:from+' → '+to+' : 통행 가능한 선로를 확인해 주세요.'}
@@ -59,17 +61,20 @@ export function resolveRailTimetable(raw,network,models){
   const move={sectionId:edge.id,trackId:leg.trackId,trackCount:edge.trackCount,from,to,start:at,end:at+leg.minutes,direction:i<row.turnIndex?'forward':'reverse'}
   if(row.turnMode==='yard'&&(i+1===row.turnIndex||i===row.turnIndex)){move.yard=row.path[row.turnIndex];move.yardTrack=row.turnTrack}
   intervals.push(move);at=move.end
+  const originSlot=railStationLaneKey(fromNode,move,{override:move.yard===from?move.yardTrack:null}),arrivalSlot=railStationLaneKey(node,move,{override:move.yard===to?move.yardTrack:null})
+  if(originSlot)resources.push({key:JSON.stringify(['station',originSlot]),start:move.start,end:move.start+leg.minutes*.25})
+  if(arrivalSlot)resources.push({key:JSON.stringify(['station',arrivalSlot]),start:move.end-leg.minutes*.25,end:move.end})
   const turn=i+1===row.turnIndex,duration=turn?row.turnMinutes:row.dwell[i+1]
   if(!turn&&duration>0&&!railStationCanStop(node,model,move))return {error:to+' : 여객 정차를 설정할 수 없는 위치입니다.'}
   calls.push({station:to,arrival:at,departure:at+duration,stop:!turn&&duration>0,turn})
-  if(duration)intervals.push({...move,start:at,end:at+duration,station:to,dwell:true,turn:turn?row.turnMode:null,turnTrack:row.turnTrack})
+  if(duration){intervals.push({...move,start:at,end:at+duration,station:to,dwell:true,turn:turn?row.turnMode:null,turnTrack:row.turnTrack});if(arrivalSlot)resources.push({key:JSON.stringify(['station',arrivalSlot]),start:at,end:at+duration})}
   at+=duration
  }
- return {row,model,calls,intervals,end:at,origin,cycle:at-origin}
+ return {row,model,calls,intervals,resources,end:at,origin,cycle:at-origin}
 }
 function blockWindows(plan){
  const map=new Map(),repeat=plan.row.departure===''
- for(const i of plan.intervals){const key=JSON.stringify([i.sectionId,i.trackId]),rows=map.get(key)??[]
+ for(const i of [...plan.intervals,...(plan.resources??[])]){const key=i.key??JSON.stringify([i.sectionId,i.trackId]),rows=map.get(key)??[]
   for(let shift=repeat?0:-DAY;shift<(repeat?Math.floor(DAY/plan.cycle)*plan.cycle:DAY);shift+=repeat?plan.cycle:DAY){const start=i.start+shift,end=i.end+shift;if(start>=DAY)break;if(end>0)rows.push([Math.max(0,start),Math.min(DAY,end)])}
   map.set(key,rows)
  }
@@ -82,7 +87,7 @@ export function railTimetableConflicts(plan,others){
  for(const other of others){if(other.error||!other.row.enabled||other.row.id===plan.row.id)continue
   const compare=blockWindows(other)
   for(const [key,a] of windows){const b=compare.get(key);if(!b)continue
-   let i=0,j=0;while(i<a.length&&j<b.length){if(a[i][0]<b[j][1]&&b[j][0]<a[i][1]){const [id,track]=JSON.parse(key);return other.row.name+' · '+JSON.parse(id).join(' ↔ ')+' '+track+'번 선로 운행 시간 중복'}if(a[i][1]<=b[j][0])i++;else j++}
+   let i=0,j=0;while(i<a.length&&j<b.length){if(a[i][0]<b[j][1]&&b[j][0]<a[i][1]){const [id,track]=JSON.parse(key);return other.row.name+' · '+(id==='station'?JSON.parse(track)[0]+' 역내 선로 시간 중복':JSON.parse(id).join(' ↔ ')+' '+track+'번 선로 운행 시간 중복')}if(a[i][1]<=b[j][0])i++;else j++}
   }
  }
  return null
@@ -104,7 +109,7 @@ export function activeRailTimetables(plans,now){
   const block=JSON.stringify([i.sectionId,i.trackId])
   if(blocks.has(block))continue
   blocks.add(block)
-  result.push({id:plan.row.id,route:plan.row.name,kind:plan.model.kind,modelName:plan.model.name,cars:plan.model.cars,maxSpeed:plan.model.maxSpeed,wait:i.turn?'회차 대기':i.dwell?'정차':'운행 중',leg:i,progress:i.dwell?1:(t-i.start)/(i.end-i.start),direction:i.direction,turn:i.turn,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
+  result.push({id:plan.row.id,route:plan.row.name,kind:plan.model.kind,modelName:plan.model.name,platform:plan.model.platform,cars:plan.model.cars,maxSpeed:plan.model.maxSpeed,wait:i.turn?'회차 대기':i.dwell?'정차':'운행 중',leg:i,progress:i.dwell?1:(t-i.start)/(i.end-i.start),direction:i.direction,turn:i.turn,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
  }
  return result
 }

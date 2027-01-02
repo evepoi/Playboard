@@ -9,8 +9,8 @@ test('stopped marker shares actual track endpoint; arrival does not jump off the
  const moving=railPreviewPosition(train,new Map([['AB',edge]]),point)
  const waiting=railPreviewPosition({...train,leg:null,lastLeg:leg,lastDirection:'forward',direction:'reverse'},new Map([['AB',edge]]),point)
  assert.deepEqual(waiting,moving)
- assert.deepEqual(waiting,{x:218,y:46,angle:0})
- assert.deepEqual(railTrackPoints(edge,2,point).at(-1),{x:218,y:46})
+ assert.deepEqual(waiting,{x:218,y:49,angle:0})
+ assert.deepEqual(railTrackPoints(edge,5,point).at(-1),{x:218,y:49})
 })
 test('arrival and departure both connect continuously to drawn passing loop',()=>{
  const ab={id:'AB',a:'A',b:'B',trackCount:1},bc={id:'BC',a:'B',b:'C',trackCount:1}
@@ -30,16 +30,16 @@ test('reverse mainline and bending section wait at their exact drawn offsets',()
  const edges=new Map([['BD',bent]])
  const t={leg:l,direction:'reverse',progress:1,paths:{reverse:[l]}}
  const end=railPreviewPosition(t,edges,point)
- assert.deepEqual(end,{x:218,y:50,angle:180})
+ assert.deepEqual(end,{x:218,y:59,angle:180})
  assert.deepEqual(railPreviewPosition({...t,leg:null,lastLeg:l,lastDirection:'reverse'},edges,point),end)
 })
 
 test('vertical board transposes train heading and track geometry including a stopped marker',()=>{
  const p=railPreviewPosition({leg,progress:1,direction:'forward',paths:{forward:[leg]}},new Map([['AB',edge]]),point)
  const marker=verticalRailMarker(p)
- assert.deepEqual(marker,{x:46,y:218,angle:90})
- assert.deepEqual(railTrackPoints(edge,2,point).map(verticalRailPoint).at(-1),{x:46,y:218})
- assert.deepEqual(verticalRailMarker({x:218,y:46,angle:180}),{x:46,y:218,angle:-90})
+ assert.deepEqual(marker,{x:49,y:218,angle:90})
+ assert.deepEqual(railTrackPoints(edge,5,point).map(verticalRailPoint).at(-1),{x:49,y:218})
+ assert.deepEqual(verticalRailMarker({x:218,y:49,angle:180}),{x:49,y:218,angle:-90})
 })
 
 test('station main and loop tracks are drawn in order and share train arrival/departure geometry',()=>{
@@ -73,8 +73,8 @@ test('central turnbacks widen the main tracks locally and only terminal tracks g
  const profiles=railStationProfiles(network,{includeLegacyAttached:true}),layout=centralTurnbackLayout(profiles.get('B'),ab),g=railStationDecorations(network,profiles,point)
  assert.equal(g.turnbacks.length,2);assert.equal(g.endStops.length,1)
  assert.ok(layout.offsets[0]<layout.turnbacks.get('up:0')&&layout.turnbacks.get('up:1')<layout.offsets[1]);assert.equal(g.turnbacks[1].through,true)
- assert.ok(railTrackPoints(ab,-2,point,profiles).some(p=>p.y===point('B').y+layout.offsets[0]));assert.ok(railTrackPoints(ab,2,point,profiles).some(p=>p.y===point('B').y+layout.offsets[1]))
- assert.equal(g.turnbacks[1].points.at(-1).y,point('B').y-2)
+ assert.ok(railTrackPoints(ab,-5,point,profiles).some(p=>p.y===point('B').y+layout.offsets[0]));assert.ok(railTrackPoints(ab,5,point,profiles).some(p=>p.y===point('B').y+layout.offsets[1]))
+ assert.equal(g.turnbacks[1].points.at(-1).y,point('B').y-5)
 })
 
 test('ordinary stations no longer show attached turnbacks while separate yard tracks remain visible',()=>{
@@ -82,4 +82,12 @@ test('ordinary stations no longer show attached turnbacks while separate yard tr
  const network={sections:[ab,bc],stations:[{name:'A'},{name:'B',type:'station',stationLayout:{tracks:[{id:1,role:'main'},{id:2,role:'main'}],turnbacks:{up:{count:1,approach:'AB',trackIds:[1]}}}},{name:'C',type:'turnback',stationLayout:{tracks:[{id:1,role:'main',end:'through'},{id:2,role:'turnback',end:'terminal',approach:'BC'}]}}]}
  const g=railStationDecorations(network,railStationProfiles(network),point)
  assert.equal(g.turnbacks.length,0);assert.ok(g.tracks.some(t=>t.name==='C'&&t.role==='turnback'));assert.equal(g.endStops.length,1)
+})
+
+test('mixed station platform is drawn as consecutive high and low sections with matching stop position',()=>{
+ const edge={id:'AB',a:'A',b:'B',trackCount:1},network={sections:[edge],stations:[{name:'A'},{name:'B',type:'station',stationLayout:{tracks:[{id:1,role:'main',left:'mixed',leftOrder:'high-low',right:'none'}]}}]}
+ const profiles=railStationProfiles(network),g=railStationDecorations(network,profiles,point),leg={sectionId:'AB',trackId:1,trackCount:1,from:'A',to:'B'}
+ assert.deepEqual(g.platforms.map(p=>p.kind),['high','low']);assert.ok(g.platforms[0].points.at(-1).x<g.platforms[1].points[0].x)
+ const a=railLegPoints(edge,leg,point,null,profiles,null,'high').at(-1),b=railLegPoints(edge,leg,point,null,profiles,null,'low').at(-1)
+ assert.ok(a.x<b.x);assert.equal(a.y,b.y)
 })
