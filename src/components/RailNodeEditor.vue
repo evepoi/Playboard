@@ -23,10 +23,13 @@ const node=computed(()=>props.nodes.find(n=>n.name===selected.value))
 const original=ref('')
 const currentData=()=>JSON.stringify({type:type.value,platform:platform.value,platformCount:platformCount.value,platformTracks:platformTracks.value,stationLayout:stationLayout.value,sidingCount:sidingCount.value,sidingConnections:sidingConnections.value})
 let release
-watch(()=>original.value!==''&&currentData()!==original.value,dirty=>{if(dirty&&!release)release=beginProtectedRequest();else if(!dirty&&release){release();release=null}})
+const dirtyForm=computed(()=>original.value!==''&&currentData()!==original.value)
+watch(dirtyForm,dirty=>{if(dirty&&!release)release=beginProtectedRequest();else if(!dirty&&release){release();release=null}})
 onUnmounted(()=>release?.())
 watch(()=>props.nodes,nodes=>{if(!nodes.some(n=>n.name===selected.value))selected.value=nodes[0]?.name??''},{immediate:true})
-watch(node,(value,previous)=>{const data=normalizeNodeConfig(value);type.value=data.type;platform.value=data.platform;platformCount.value=data.platformCount;platformTracks.value=data.platformTracks??[];stationLayout.value=data.stationLayout??normalizeStationLayout({trackCount:Math.max(1,...props.network.sections.filter(s=>s.a===value?.name||s.b===value?.name).map(s=>s.trackCount))});sidingCount.value=data.sidingCount??1;sidingConnections.value=data.sidingConnections??[];original.value=currentData();if(value?.name!==previous?.name){notice.value='';error.value=''}},{immediate:true})
+function loadNode(value){const data=normalizeNodeConfig(value);type.value=data.type;platform.value=data.platform;platformCount.value=data.platformCount;platformTracks.value=data.platformTracks??[];stationLayout.value=data.stationLayout??normalizeStationLayout({trackCount:Math.max(1,...props.network.sections.filter(s=>s.a===value?.name||s.b===value?.name).map(s=>s.trackCount))});sidingCount.value=data.sidingCount??1;sidingConnections.value=data.sidingConnections??[];original.value=currentData();}
+watch(node,(value,previous)=>{loadNode(value);if(value?.name!==previous?.name){notice.value='';error.value=''}},{immediate:true})
+function cancelEdit(){loadNode(node.value);error.value='';notice.value=''}
 async function save(){if(!node.value||props.busy)return;try{if(stationType.value&&platformCount.value!==null&&platformCount.value!==''&&(!Number.isSafeInteger(Number(platformCount.value))||Number(platformCount.value)<(type.value==='closed'?0:1)))throw Error('승강장 수는 올바른 정수로 입력해 주세요.');if(sidingType.value&&(!Number.isSafeInteger(Number(sidingCount.value))||Number(sidingCount.value)<1))throw Error('유치선 수를 1 이상의 정수로 입력해 주세요.');await props.saveNode(node.value.name,{type:type.value,platform:platform.value,platformCount:platformCount.value,platformTracks:platformTracks.value,stationLayout:stationLayout.value,sidingCount:sidingCount.value,sidingConnections:sidingConnections.value});notice.value='위치 설정 임시저장 완료 · 자정 발행 대기';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
 </script>
 <template>
@@ -61,7 +64,7 @@ async function save(){if(!node.value||props.busy)return;try{if(stationType.value
      </select></label>
     </div>
    </details>
-   <div class="node-footer"><span v-if="notice" role="status">{{notice}}</span><span v-if="error" class="error" role="alert">{{error}}</span><button type="button" :disabled="busy" @click="save">위치 저장</button></div>
+   <div class="node-footer"><span v-if="notice" role="status">{{notice}}</span><span v-if="error" class="error" role="alert">{{error}}</span><button v-if="dirtyForm" type="button" :disabled="busy" @click="cancelEdit">편집 취소</button><button type="button" :disabled="busy" @click="save">위치 저장</button></div>
   </template>
  </section>
 </template>

@@ -12,6 +12,7 @@ watch(dirty,v=>{if(v&&!release)release=beginProtectedRequest();else if(!v&&relea
 onUnmounted(()=>release?.())
 watch(()=>props.settings,value=>{settingsDraft.value={...value}},{deep:true})
 function reset(){draft.value=defaults();original.value=JSON.stringify(draft.value);error.value=''}
+function cancelEdits(){reset();settingsDraft.value={...props.settings};notice.value=''}
 function edit(model){if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return;draft.value={...model};original.value=JSON.stringify(draft.value);notice.value='';error.value=''}
 function changeKind(value){draft.value.kind=value;if(value==='freight')draft.value.platform='none';else if(draft.value.platform==='none')draft.value.platform='unspecified'}
 async function submit(){
@@ -24,7 +25,7 @@ async function applySettings(){if(!props.canEdit||props.busy)return;try{await pr
 <template>
  <div class="train-editor">
   <form v-if="canEdit" class="train-panel" aria-label="열차 등록" @submit.prevent="submit">
-   <div class="heading"><strong>{{draft.id?'열차 수정':'새 열차 등록'}}</strong><button v-if="draft.id" type="button" @click="reset">새 열차</button></div>
+   <div class="heading"><strong>{{draft.id?'열차 수정':'새 열차 등록'}}</strong><button v-if="dirty" type="button" :disabled="busy" @click="cancelEdits">편집 취소</button><button v-else-if="draft.id" type="button" @click="reset">새 열차</button></div>
    <label>열차명<input v-model="draft.name" aria-label="열차명" placeholder="예: KTX-이음" required /></label>
    <label>열차 종류<select :value="draft.kind" aria-label="열차 종류" @change="changeKind($event.target.value)"><option v-for="kind in PREVIEW_TRAIN_KINDS" :key="kind.id" :value="kind.id">{{kind.label}}</option></select></label>
    <div class="fields"><label>편성량 (량)<input v-model.number="draft.cars" type="number" min="1" max="200" required aria-label="편성량" /></label><label>최고속도 (km/h)<input v-model.number="draft.maxSpeed" type="number" min="10" max="600" required aria-label="열차 최고속도" /></label></div>
@@ -48,7 +49,7 @@ async function applySettings(){if(!props.canEdit||props.busy)return;try{await pr
    <label class="check"><input type="checkbox" v-model="settingsDraft.enabled" :disabled="!canEdit||busy" />시간표 없이 랜덤 시범 운행</label>
    <label>열차 등장 밀도<select v-model="settingsDraft.density" :disabled="!canEdit||busy" aria-label="열차 등장 밀도"><option v-for="(label,key) in PREVIEW_DENSITY_LABELS" :key="key" :value="key">{{label}}</option></select></label>
    <p class="hint">단선은 교행 가능 여부, 복선은 폐색구간 수에 따라 등장 편성이 제한됩니다.</p>
-   <div v-if="canEdit" class="heading"><span class="hint">자정 공용자료 발행</span><button class="save" type="button" :disabled="busy" @click="applySettings">관람 설정 저장</button></div>
+   <div v-if="canEdit" class="heading"><span class="hint">자정 공용자료 발행</span><button v-if="dirty" type="button" :disabled="busy" @click="cancelEdits">편집 취소</button><button class="save" type="button" :disabled="busy" @click="applySettings">관람 설정 저장</button></div>
    <p v-if="notice" role="status" class="notice">{{notice}}</p><p v-if="error" role="alert" class="error">{{error}}</p>
   </section>
  </div>

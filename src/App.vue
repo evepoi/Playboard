@@ -66,7 +66,7 @@ async function stageRailNetwork(network){
   rememberRail(data.network);railNotice.value='임시저장 완료 · 한국시간 자정 발행 대기';windowLink?.announceRailDraft()
   return data.network
  }catch(e){
-  if(e.status===409){await refreshRailPublisher();throw Error('다른 기기에서 철도망을 수정했어요. 최신 내용을 확인 후 다시 저장해 주세요.')}
+  if(e.status===409){sharedDraftPending=true;railNotice.value='다른 창에서 공용 철도망 수정 · 현재 편집 내용 유지 중';processSharedDraft();throw Error('다른 창에서 먼저 저장했어요. 현재 입력은 유지했어요. 편집 취소 후 최신 자료를 확인하고 다시 저장하세요.')}
   if(e.status===401||e.status===403){await refreshRailPublisher();throw Error('소유자 인증을 확인해 주세요.')}
   throw Error('공용 철도망 임시저장 실패 · 다시 시도해 주세요.')
  }finally{railBusy.value=false;done()}
@@ -155,7 +155,10 @@ async function continueLocal(){
 function updateClockMode(mode){if(alive)clockMode.value=mode}
 function recoverClock(){if(!document.hidden&&navigator.onLine!==false)clock.resume().then(updateClockMode)}
 function processSharedDraft(){
- if(!sharedDraftPending||!readySession.value||!railPublisher.value||busy.value||railBusy.value||!canApplyUpdate())return
+ clearTimeout(windowTimer);windowTimer=null
+ if(!sharedDraftPending)return
+ if(!readySession.value||!railPublisher.value){sharedDraftPending=false;return}
+ if(busy.value||railBusy.value||!canApplyUpdate()){windowTimer=setTimeout(processSharedDraft,1500);return}
  sharedDraftPending=false;refreshRailPublisher()
 }
 onMounted(()=>{
@@ -175,7 +178,6 @@ onMounted(()=>{
   onRailDraft:()=>{if(readySession.value&&railPublisher.value){sharedDraftPending=true;if(!canApplyUpdate())railNotice.value='다른 창에서 공용 철도망 수정 · 현재 편집 완료 후 갱신';processSharedDraft()}}
  })
  if(!token)windowLink.requestSession()
- windowTimer=setInterval(processSharedDraft,1500)
  clock.sync().then(updateClockMode);if(!token)loadGoogle();else refreshRailPublisher()
  document.addEventListener('visibilitychange',recoverClock)
  window.addEventListener('pageshow',recoverClock)
@@ -183,7 +185,7 @@ onMounted(()=>{
  window.addEventListener('online',recoverClock)
 })
 onUnmounted(()=>{
- windowLink?.close();windowLink=null;clearInterval(windowTimer)
+ windowLink?.close();windowLink=null;clearTimeout(windowTimer)
  alive=false;document.removeEventListener('visibilitychange',recoverClock)
  window.removeEventListener('pageshow',recoverClock);window.removeEventListener('focus',recoverClock);window.removeEventListener('online',recoverClock)
 })

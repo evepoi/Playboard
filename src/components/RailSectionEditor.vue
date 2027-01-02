@@ -7,10 +7,12 @@ const selected=ref(''),draft=ref(defaultTrackConfig()),notice=ref(''),error=ref(
 const section=computed(()=>props.network.sections.find(s=>s.id===selected.value))
 const original=ref(JSON.stringify(draft.value))
 let release
-watch(()=>JSON.stringify(draft.value)!==original.value,dirty=>{if(dirty&&!release)release=beginProtectedRequest();else if(!dirty&&release){release();release=null}})
+const dirtyForm=computed(()=>JSON.stringify(draft.value)!==original.value)
+watch(dirtyForm,dirty=>{if(dirty&&!release)release=beginProtectedRequest();else if(!dirty&&release){release();release=null}})
 onUnmounted(()=>release?.())
 watch(()=>props.network.sections,sections=>{if(!sections.some(s=>s.id===selected.value))selected.value=sections[0]?.id??''},{immediate:true})
 watch(section,(value,previous)=>{draft.value=normalizeTrackConfig(value);original.value=JSON.stringify(draft.value);if(value?.id!==previous?.id){notice.value='';error.value=''}},{immediate:true})
+function cancelEdit(){draft.value=normalizeTrackConfig(section.value);original.value=JSON.stringify(draft.value);error.value='';notice.value=''}
 function setCount(value){draft.value=resizeTrackConfig(draft.value,Number(value));notice.value=''}
 async function save(){
  if(!section.value||props.busy)return
@@ -38,7 +40,7 @@ function groupName(i){const group=trackGroup(draft.value.trackCount,i);return gr
     </div>
     <div class="train-types"><label v-for="type in TRAIN_TYPES" :key="type"><input v-model="track.types" type="checkbox" :value="type" />{{type}}</label></div>
    </div>
-   <div class="seg-footer"><span v-if="notice" role="status">{{notice}}</span><span v-if="error" class="error" role="alert">{{error}}</span><button type="button" :disabled="busy" @click="save">구간 저장</button></div>
+   <div class="seg-footer"><span v-if="notice" role="status">{{notice}}</span><span v-if="error" class="error" role="alert">{{error}}</span><button v-if="dirtyForm" type="button" :disabled="busy" @click="cancelEdit">편집 취소</button><button type="button" :disabled="busy" @click="save">구간 저장</button></div>
   </template>
  </section>
 </template>
