@@ -80,14 +80,16 @@ function resetDrawing(){drawNodes.value=[];drawStations.value=[];drawPaths.value
 function setDrawMode(mode){if(mode===drawMode.value||mode==='draw'&&drawMode.value==='shape')return;if(shapeEdge.value&&['shape','erase'].includes(drawMode.value)&&['draw','erase'].includes(mode)){drawMode.value=mode==='draw'?'shape':'erase';shapeInsert.value=mode==='draw';return}if(!canLeaveWiringEditor()||!canLeaveDrawing())return;worldPanel.value='';resetDrawing();drawMode.value=mode;drawNotice.value='';persistWiringView()}
 const cadCommand=ref(''),cadMessage=ref('명령어 입력 후 Enter')
 function railKeyboard(e){
- if(currentMenu.value!=='rail-connections'||!props.railPublisher||!desktopMode.value||props.railBusy||props.syncBusy||e.target?.closest?.('input,textarea,select,[contenteditable]'))return
+ if(currentMenu.value!=='rail-connections'||!props.railPublisher||!desktopMode.value)return
+ const field=e.target?.closest?.('input,textarea,select,[contenteditable]');if(field&&field.type!=='range'&&field.type!=='checkbox'&&field.type!=='radio'&&e.code!=='Escape')return
+ if(props.railBusy||props.syncBusy){cadMessage.value='동기화 중 · 편집 대기';return}
  if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();undoDrawing();return}
  if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
  const commands={KeyL:'L',KeyP:'PL',KeyM:'M',KeyE:'E',KeyB:'BR',KeyS:'S',KeyU:'U',Escape:'ESC',Enter:'END',Space:'END'}
- const cmd=commands[e.code];if(cmd){e.preventDefault();cadCommand.value=cmd;executeCadCommand()}
+ const cmd=commands[e.code]??commands['Key'+String(e.key).toUpperCase()];if(cmd){e.preventDefault();e.stopPropagation();if(field)field.blur();cadCommand.value=cmd;executeCadCommand()}
 }
-onMounted(()=>window.addEventListener('keydown',railKeyboard))
-onUnmounted(()=>window.removeEventListener('keydown',railKeyboard))
+onMounted(()=>window.addEventListener('keydown',railKeyboard,true))
+onUnmounted(()=>window.removeEventListener('keydown',railKeyboard,true))
 function executeCadCommand(){
  const cmd=cadCommand.value.trim().toUpperCase();cadCommand.value=''
  const modes={L:'draw',LINE:'draw',PL:'draw',PLINE:'draw',M:'move',MOVE:'move',E:'erase',ERASE:'erase',BR:'split',BREAK:'split',S:'select',SELECT:'select'}
