@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {parseStationLines,readRailRoutes,upsertRailRoute,removeRailRoute} from '../src/lib/rail-routes.mjs'
 import {buildRailNetwork,sectionKey,defaultTrackConfig,initialRailStationLayout,railStationDirectionLabel,normalizeStationLayout} from '../src/lib/rail-network.mjs'
+import {createRailStationTiles,editRailStationTile,railTileConnections,applyRailStationTiles} from '../src/lib/rail-station-tiles.mjs'
 import {railStationProfiles,railStationDecorations} from '../src/lib/rail-preview-geometry.mjs'
 import {exportBoardSave,isPristineBoardSave} from '../src/lib/board-save.mjs'
 import {readFile} from 'node:fs/promises'
@@ -70,7 +71,7 @@ test('station clicks open a side-by-side station settings panel without replacin
 
 test('station settings show adjacent lines and clickable connection nodes, keeping detailed fields contextual',async()=>{
  const node=await readFile(new URL('../src/components/RailNodeEditor.vue',import.meta.url),'utf8'),diagram=await readFile(new URL('../src/components/RailStationDiagram.vue',import.meta.url),'utf8'),layout=await readFile(new URL('../src/components/RailStationLayoutEditor.vue',import.meta.url),'utf8')
- assert.match(node,/<RailStationDiagram v-if="fixedPosition&&layoutType"/)
+ assert.match(node,/<RailStationTileBoard ref="tileBoard" v-if="fixedPosition&&layoutType"/)
  assert.match(node,/v-show="!fixedPosition\|\|showBasics\|\|!layoutType"/)
  assert.match(node,/:focused-track="focusedTrack"/)
  assert.match(diagram,/network.sections.filter\(e=>e.a===props.node.name\|\|e.b===props.node.name\)/)
@@ -104,4 +105,35 @@ test('the station layout preview draws paired rails, a grid, and selectable stat
  assert.match(diagram,/class="station-tile"/)
  assert.match(diagram,/if\(t.role==='siding'\)\{connectSiding\(t,line\);return\}/)
  assert.match(diagram,/text-rendering="geometricPrecision"/)
+})
+
+test('station grid imports existing approaches and saves only edited tile sides',()=>{
+ const network=buildRailNetwork([{id:'r',name:'경의선',stations:['파주','월롱','금촌']}],{},{}),node=network.stations.find(n=>n.name==='월롱'),layout=normalizeStationLayout({trackCount:2,tracks:[{id:1,role:'main',direction:'up'},{id:2,role:'main',direction:'down'}]})
+ const {frame,draft}=createRailStationTiles(node,network,layout)
+ assert.equal(railTileConnections(frame,draft).filter(c=>c.to.kind==='external').length,4)
+ assert.equal(layout.tileLayout,undefined)
+ const changed=editRailStationTile(frame,draft,frame.minX,2,'EW')
+ assert.deepEqual(changed.editedSides,[1]);assert.notEqual(changed,draft)
+ const applied=applyRailStationTiles(node,network,layout,changed)
+ assert.equal(applied.approachLinks.length,1);assert.equal(applied.tileLayout.cells.length,changed.cells.length)
+ assert.deepEqual(normalizeStationLayout(applied).tileLayout,applied.tileLayout)
+ const erased={...draft,editedSides:[1],cells:draft.cells.filter(t=>t.y<0)}
+ assert.throws(()=>applyRailStationTiles(node,network,layout,erased),/기존 본선 연결이 끊겼습니다/)
+})
+test('rail tile crossings do not connect unless the pieces share a port',()=>{
+ const frame={sockets:[{id:1,x:0,y:1,port:'S',side:1},{id:2,x:-1,y:2,port:'E',side:1}],external:[{kind:'external',trackId:1,x:0,y:3,port:'N',side:1},{kind:'external',trackId:2,x:1,y:2,port:'W',side:1}],turnbacks:[]}
+ const draft={cells:[{x:0,y:2,pieces:['NS','EW']}]}
+ assert.deepEqual(railTileConnections(frame,draft).map(c=>[c.from.id,c.to.trackId]),[[1,1],[2,2]])
+ draft.cells[0].pieces.push('NE')
+ assert.deepEqual(railTileConnections(frame,draft).map(c=>[c.from.id,c.to.trackId]),[[1,1],[1,2],[2,1],[2,2]])
+})
+test('station tile editor is used by the station side panel with an explicit save-time connectivity check',async()=>{
+ const node=await readFile(new URL('../src/components/RailNodeEditor.vue',import.meta.url),'utf8'),board=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
+ assert.match(node,/<RailStationTileBoard ref="tileBoard" v-if="fixedPosition&&layoutType"/)
+ assert.match(node,/stationLayout.value=tileBoard.value.prepareLayout\(\)/)
+ assert.match(board,/editRailStationTile\(frame.value/)
+ assert.match(board,/applyRailStationTiles\(current.value/)
+ assert.match(board,/@pointerdown="down"/)
+ assert.match(board,/지우개/)
+ assert.match(board,/되돌리기/)
 })

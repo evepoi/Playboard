@@ -1,3 +1,4 @@
+import {normalizeRailTileDraft} from './rail-tile-data.mjs'
 export const TRAIN_TYPES=['전철','일반열차','고속열차','초고속열차','화물열차']
 export const TRACK_LABELS={1:'단선',2:'복선',3:'3선',4:'복복선'}
 export const TRACK_DIRECTIONS=['forward','reverse','both']
@@ -63,8 +64,8 @@ export function normalizeRailApproachLinks(input,tracks){
  if(!Array.isArray(input))return []
  const valid=new Set(tracks.filter(t=>!['siding','turnback'].includes(t.role)&&t.end!=='terminal').map(t=>t.id)),groups=new Map()
  for(const row of input){const id=row?.sectionId;if(typeof id!=='string'||!id||id.length>600||!Array.isArray(row.lanes))continue
-  const lanes=new Map();for(const l of row.lanes){if(valid.has(l?.stationTrackId)&&Number.isInteger(l.trackId)&&l.trackId>=1&&l.trackId<=4)lanes.set(l.stationTrackId,{stationTrackId:l.stationTrackId,trackId:l.trackId})}
-  groups.set(id,{sectionId:id,lanes:[...lanes.values()].sort((a,b)=>a.stationTrackId-b.stationTrackId)})
+  const lanes=new Map();for(const l of row.lanes){if(valid.has(l?.stationTrackId)&&Number.isInteger(l.trackId)&&l.trackId>=1&&l.trackId<=4)lanes.set(l.stationTrackId+':'+l.trackId,{stationTrackId:l.stationTrackId,trackId:l.trackId})}
+  groups.set(id,{sectionId:id,lanes:[...lanes.values()].sort((a,b)=>a.stationTrackId-b.stationTrackId||a.trackId-b.trackId)})
  }
  return [...groups.values()].sort((a,b)=>a.sectionId.localeCompare(b.sectionId))
 }
@@ -103,8 +104,8 @@ export function normalizeStationLayout(input,type='station'){
   const count=enabled?Math.max(1,approachTracks.filter(t=>t.role==='turnback').length||Math.min(STATION_TRACK_MAX,n)):0
   turnbacks[direction]={count,approach:count&&typeof raw?.approach==='string'?raw.approach:'',trackIds:count&&Array.isArray(raw?.trackIds)?[...new Set(raw.trackIds.filter(id=>Number.isInteger(id)&&id>=1&&id<=trackCount))].sort((a,b)=>a-b):[],...(count&&/^(left|right|between:[1-3])$/.test(raw?.position??'')?{position:raw.position}:{}),...(approachTracks.some(t=>t.role==='turnback')?{approachTracks}:{}),...(count&&['branch','crossover'].includes(raw?.connection)?{connection:raw.connection}:{})}
  }
- const approachLinks=type==='turnback'?[]:normalizeRailApproachLinks(input.approachLinks,tracks)
- return {trackCount,tracks,turnbacks,...(approachLinks.length?{approachLinks}:{}),...(isStationType(type)&&Object.hasOwn(STATION_PLATFORM_SEQUENCES,input.platformSequence)?{platformSequence:input.platformSequence}:{})}
+ const approachLinks=type==='turnback'?[]:normalizeRailApproachLinks(input.approachLinks,tracks),tileLayout=normalizeRailTileDraft(input.tileLayout)
+ return {trackCount,tracks,turnbacks,...(tileLayout?{tileLayout}:{}),...(approachLinks.length?{approachLinks}:{}),...(isStationType(type)&&Object.hasOwn(STATION_PLATFORM_SEQUENCES,input.platformSequence)?{platformSequence:input.platformSequence}:{})}
 }
 // Side orientation is fixed from the up-direction view; reverse the sides for down trains.
 export function stationTrackPlatforms(track,direction){
