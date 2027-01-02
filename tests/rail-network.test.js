@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows,sidingAccessRows,normalizeStationLayout,stationTrackPlatforms,stationApproaches,turnbackLayoutForSection} from '../src/lib/rail-network.mjs'
+import {buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows,sidingAccessRows,normalizeStationLayout,stationTrackPlatforms,stationApproaches,turnbackLayoutForSection,resolveTurnbackApproach,defaultApproachTracks} from '../src/lib/rail-network.mjs'
 import {exportBoardSave} from '../src/lib/board-save.mjs'
 const routes=[{id:'a',name:'경부선',stations:['서울','용산','구로','수원']},{id:'b',name:'경인선',stations:['용산','서울','구로','인천']},{id:'c',name:'지선',stations:['구로','용산','서울','인천']}]
 test('shared station and reverse segment are deduplicated, unrelated edges remain distinct',()=>{
@@ -162,4 +162,16 @@ test('station platform order is stored independently from per-track platform sid
  const routes=[{name:'혼용역',stations:['A','B']}],layout={trackCount:2,platformSequence:'low-high',tracks:[{id:1,role:'main',left:'high'},{id:2,role:'secondary',right:'low'}]}
  const save=updateNodeConfig({},'B',{type:'station',stationLayout:layout}),n=buildRailNetwork(routes,{},save.railNodeSettings).stations[1]
  assert.equal(n.stationLayout.platformSequence,'low-high');assert.equal(n.stationLayout.tracks[0].left,'high');assert.equal(n.stationLayout.tracks[1].right,'low');assert.equal(normalizeStationLayout({...layout,platformSequence:'invalid'}).platformSequence,undefined)
+})
+
+test('directional turnback approaches default to the correct neighbor and retain inline lanes',()=>{
+ const routes=[{name:'본선',stations:['A','B','C']}],network=buildRailNetwork(routes)
+ assert.equal(resolveTurnbackApproach(network,'B','up'),sectionKey('A','B'))
+ assert.equal(resolveTurnbackApproach(network,'B','down'),sectionKey('B','C'))
+ assert.equal(resolveTurnbackApproach(network,'A','up'),'@terminal:up')
+ const slots=defaultApproachTracks(2,1);assert.deepEqual(slots.map(t=>t.role),['main','turnback','main'])
+ const settings={B:{type:'station',stationLayout:{trackCount:2,turnbacks:{up:{count:1,approach:sectionKey('B','C'),approachTracks:[{role:'main'},{role:'turnback',end:'through'},{role:'main'}]},down:{count:1,approachTracks:slots}}}},C:{type:'station',stationLayout:{trackCount:2,turnbacks:{down:{count:1,approachTracks:[{role:'turnback',end:'terminal'}]}}}}}
+ const n=buildRailNetwork(routes,{},settings),b=n.stations[1].stationLayout.turnbacks,c=n.stations[2].stationLayout.turnbacks.down
+ assert.equal(b.up.approach,sectionKey('A','B'));assert.equal(b.down.approach,sectionKey('B','C'));assert.equal(b.up.positions[0].position,'between:1');assert.equal(b.up.positions[0].end,'through')
+ assert.equal(c.approach,'@terminal:down');assert.equal(c.mainCount,0);assert.equal(c.positions[0].end,'terminal')
 })

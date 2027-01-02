@@ -37,7 +37,7 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
 function selectStation(name){if(props.network.stations.some(n=>n.name===name&&n.type==='station')){selected.value=name;saveView()}}
 const profiles=computed(()=>railStationProfiles(props.network,{includeLegacyAttached:true}))
 const maxExtent=computed(()=>Math.max(0,...[...profiles.value.values()].map(p=>p.extent+Math.max(0,...Object.values(p.turnbacks).map(t=>t.count?10+(Math.min(t.count,8)-1)*3.5:0)))))
-const stepX=142,padX=58
+const stepX=142,padX=78
 const stepY=computed(()=>Math.max(180,2*maxExtent.value+155))
 const padY=computed(()=>Math.max(42,maxExtent.value+14))
 const width=computed(()=>Math.max(320,(layout.value.height-1)*stepY.value+padY.value+maxExtent.value+166))

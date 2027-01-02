@@ -117,20 +117,22 @@ export function railStationDecorations(network,profiles,point){
   for(const direction of ['up','down']){
    const config=profile.turnbacks[direction]
    if(!config?.count)continue
-   const approach=edges.find(e=>e.id===config.approach)
+   const virtual=config.approach==='@terminal:'+direction
+   const approach=edges.find(e=>e.id===config.approach)??(virtual?{id:config.approach,a:name,b:name,trackCount:config.mainCount??0}:null)
    if(!approach)continue
-   const other=approach.a===name?approach.b:approach.a,side=Math.sign(point(other).x-p.x)
+   const other=approach.a===name?approach.b:approach.a,side=virtual?(direction==='up'?-1:1):Math.sign(point(other).x-p.x)
    if(!side)continue
    const from=profile.tracks.find(t=>config.trackIds?.includes(t.id))??profile.tracks.find(t=>t.role==='main')??profile.tracks[0]
    const central=centralTurnbackLayout(profile,approach)
+   if(virtual){for(let i=0;i<approach.trackCount;i++){const offset=trackOffset(approach,i),track=mappedStationTrack(profile,approach,offset)??from;const y=p.y+offset,x=p.x+side*63;const mainPoints=[...stationEndpoint(p,p.x+side*66,offset,track.offset,widenedOffset(profile,approach,offset)),{x,y}];fans.push({id:name+':'+direction+':extension:'+i,name,role:'main',points:mainPoints});endStops.push({id:name+':'+direction+':extension:'+i+':end',points:[{x,y:y-2.5},{x,y:y+2.5}]})}}
    const count=Math.min(config.count,8)
    for(let i=0;i<count;i++){
     const placement=config.positions?.[i],position=placement?.position??config.position??(direction==='up'?'left':'right'),order=position==='left'?-1:position==='right'?1:direction==='up'?-1:1
     const center=central?.turnbacks.get(direction+':'+i)
     const others=['up','down'].flatMap(dir=>{const c=profile.turnbacks[dir];return c?.approach===config.approach?(c.positions??[]).filter(t=>t.position===position):[]}).sort((a,b)=>a.order-b.order)
     const ordinal=placement&&others.length?(order<0?others.length-1-others.indexOf(placement):others.indexOf(placement)):i
-    const outer=p.y+(center??order*(profile.extent+10+Math.max(0,ordinal)*4))
-    const distance=Math.abs(point(other).x-p.x)/2,enter=center===undefined?32:Math.min(32,distance*.7),end=center===undefined?48:Math.min(48,distance*.85)
+    const outer=p.y+(virtual&&approach.trackCount===0?(i-(count-1)/2)*RAIL_TRACK_SPACING:center??order*(profile.extent+10+Math.max(0,ordinal)*4))
+    const distance=virtual?66:Math.abs(point(other).x-p.x)/2,enter=center===undefined?32:Math.min(32,distance*.7),end=center===undefined?48:Math.min(48,distance*.85)
     const points=[{x:p.x+side*STATION_HALF_LENGTH,y:p.y+from.offset},{x:p.x+side*enter,y:outer},{x:p.x+side*end,y:outer}]
     const through=placement?.end==='through'
     if(through){const index=position==='left'?0:position==='right'?approach.trackCount-1:Math.max(0,Math.min(approach.trackCount-1,Number(position.split(':')[1])-1));points.push({x:p.x+side*Math.min(54,distance),y:p.y+trackOffset(approach,index)})}

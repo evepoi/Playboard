@@ -11,6 +11,29 @@ export const STATION_TRACK_ROLES={unspecified:'미설정',main:'본선',secondar
 export const STATION_DIRECTIONS={unspecified:'미설정',up:'상행',down:'하행',both:'양방향'}
 export const STATION_TRACK_MAX=64
 export const STATION_PLATFORM_SEQUENCES={parallel:'나란히 / 선로별 배치','high-low':'고상홈 → 저상홈','low-high':'저상홈 → 고상홈'}
+export const terminalTurnbackApproach=direction=>'@terminal:'+direction
+export function normalizeApproachTracks(raw){
+ if(!Array.isArray(raw))return []
+ const out=[],counts={main:0,turnback:0}
+ for(const t of raw){if(!['main','turnback'].includes(t?.role)||out.length>=20)continue;out.push({role:t.role,id:++counts[t.role],...(t.role==='turnback'?{end:t.end==='through'?'through':'terminal'}:{})})}
+ return out
+}
+export function defaultApproachTracks(mainCount,turnCount=1){
+ const mains=Array.from({length:Math.max(0,Math.min(4,mainCount))},()=>({role:'main'})),turns=Array.from({length:Math.max(1,Math.min(8,turnCount))},()=>({role:'turnback',end:'terminal'}))
+ mains.splice(Math.ceil(mains.length/2),0,...turns);return normalizeApproachTracks(mains)
+}
+export function directionalStationApproaches(network,name,direction){
+ return network.sections.filter(s=>direction==='up'?s.b===name:s.a===name).map(s=>({id:s.id,name:direction==='up'?s.a:s.b,trackCount:s.trackCount}))
+}
+export function resolveTurnbackApproach(network,name,direction,saved=''){
+ const choices=directionalStationApproaches(network,name,direction)
+ return choices.find(a=>a.id===saved)?.id??choices[0]?.id??terminalTurnbackApproach(direction)
+}
+export function turnbackPositionRows(tracks,mainCount){
+ let mains=0;const rows=[]
+ for(const [index,t] of tracks.entries()){if(t.role==='main'){mains++;continue}rows.push({position:mains===0?'left':mains===mainCount?'right':'between:'+mains,order:index,end:t.end==='through'&&mainCount>0?'through':'terminal'})}
+ return rows
+}
 export function normalizeStationLayout(input,type='station'){
  if(!input||typeof input!=='object'||Array.isArray(input))return null
  const count=Number(input.trackCount)
@@ -30,8 +53,9 @@ export function normalizeStationLayout(input,type='station'){
  const turnbacks={}
  for(const direction of ['up','down']){
   const raw=input.turnbacks?.[direction],n=Number(raw?.count)
-  const count=Number.isSafeInteger(n)&&n>0?Math.min(STATION_TRACK_MAX,n):0
-  turnbacks[direction]={count,approach:count&&typeof raw?.approach==='string'?raw.approach:'',trackIds:count&&Array.isArray(raw?.trackIds)?[...new Set(raw.trackIds.filter(id=>Number.isInteger(id)&&id>=1&&id<=trackCount))].sort((a,b)=>a-b):[],...(count&&/^(left|right|between:[1-3])$/.test(raw?.position??'')?{position:raw.position}:{})}
+  const enabled=Number.isSafeInteger(n)&&n>0,approachTracks=enabled?normalizeApproachTracks(raw?.approachTracks):[]
+  const count=enabled?Math.max(1,approachTracks.filter(t=>t.role==='turnback').length||Math.min(STATION_TRACK_MAX,n)):0
+  turnbacks[direction]={count,approach:count&&typeof raw?.approach==='string'?raw.approach:'',trackIds:count&&Array.isArray(raw?.trackIds)?[...new Set(raw.trackIds.filter(id=>Number.isInteger(id)&&id>=1&&id<=trackCount))].sort((a,b)=>a-b):[],...(count&&/^(left|right|between:[1-3])$/.test(raw?.position??'')?{position:raw.position}:{}),...(approachTracks.some(t=>t.role==='turnback')?{approachTracks}:{})}
  }
  return {trackCount,tracks,turnbacks,...(isStationType(type)&&Object.hasOwn(STATION_PLATFORM_SEQUENCES,input.platformSequence)?{platformSequence:input.platformSequence}:{})}
 }
@@ -75,6 +99,11 @@ export function normalizeTurnbackLayouts(input,mainCount){
 export function turnbackLayoutForSection(section,node){
  const active=['up','down'].filter(d=>node.stationLayout?.turnbacks?.[d]?.count&&node.stationLayout.turnbacks[d].approach===section.id)
  if(!active.length)return null
+ // The inline directional approach layout takes precedence over legacy
+ // section editor data. Mainline IDs still come from the real section.
+ if(active.length===1){const direction=active[0],inline=node.stationLayout.turnbacks[direction].approachTracks
+  if(inline?.length)return normalizeTurnbackLayouts([{name:node.name,tracks:inline.map(t=>t.role==='turnback'?{...t,direction}:t)}],section.trackCount)[0]
+ }
  const existing=normalizeTurnbackLayouts(section.turnbackLayouts,section.trackCount).find(r=>r.name===node.name)
  let tracks=existing?existing.tracks.filter(t=>t.role==='main'||active.includes(t.direction)):[]
  if(!existing)tracks=Array.from({length:section.trackCount},(_,i)=>({role:'main',id:i+1}))
@@ -156,9 +185,12 @@ export function buildRailNetwork(routes,settings={},nodeSettings={}){
    if(!edge.routes.includes(route.name))edge.routes.push(route.name)
   }
  }
+ const network={stations:[...stations.values()],sections:[...sections.values()]}
+ for(const node of stations.values())if(isStationType(node.type)&&node.stationLayout){for(const direction of ['up','down']){const c=node.stationLayout.turnbacks[direction];if(!c.count)continue;c.approach=resolveTurnbackApproach(network,node.name,direction,c.approach);if(c.approach===terminalTurnbackApproach(direction)){const tracks=c.approachTracks??defaultApproachTracks(0,c.count);c.mainCount=tracks.filter(t=>t.role==='main').length;c.positions=turnbackPositionRows(tracks,c.mainCount);c.count=c.positions.length}}}
  for(const edge of sections.values())for(const name of [edge.a,edge.b]){
-  if(!edge.turnbackLayouts?.some(l=>l.name===name))continue
-  const node=stations.get(name),layout=turnbackLayoutForSection(edge,node);if(!layout)continue
+  const node=stations.get(name),configured=['up','down'].some(d=>node.stationLayout?.turnbacks?.[d]?.approach===edge.id&&node.stationLayout.turnbacks[d].approachTracks?.length)
+  if(!configured&&!edge.turnbackLayouts?.some(l=>l.name===name))continue
+  const layout=turnbackLayoutForSection(edge,node);if(!layout)continue
   let mains=0;const rows={up:[],down:[]}
   for(const [index,t] of layout.tracks.entries()){
    if(t.role==='main'){mains++;continue}
@@ -166,7 +198,7 @@ export function buildRailNetwork(routes,settings={},nodeSettings={}){
   }
   for(const dir of ['up','down'])if(rows[dir].length){const c=node.stationLayout.turnbacks[dir];c.count=rows[dir].length;c.positions=rows[dir]}
  }
- return {stations:[...stations.values()],sections:[...sections.values()]}
+ return network
 }
 // Each platform assignment follows a physical connection, track number and travel
 // direction relative to the station, independent of route registration order.

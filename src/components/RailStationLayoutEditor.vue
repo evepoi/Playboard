@@ -1,6 +1,6 @@
 <script setup>
 import {computed} from 'vue'
-import {normalizeStationLayout,stationTrackPlatforms,STATION_TRACK_MAX,STATION_PLATFORM_SEQUENCES,STATION_TRACK_ROLES,STATION_DIRECTIONS,TRACK_PLATFORM_TYPES,stationApproaches} from '../lib/rail-network.mjs'
+import {normalizeStationLayout,stationTrackPlatforms,STATION_TRACK_MAX,STATION_PLATFORM_SEQUENCES,STATION_TRACK_ROLES,STATION_DIRECTIONS,TRACK_PLATFORM_TYPES,stationApproaches,directionalStationApproaches,resolveTurnbackApproach,terminalTurnbackApproach,normalizeApproachTracks,defaultApproachTracks,turnbackLayoutForSection} from '../lib/rail-network.mjs'
 const props=defineProps({modelValue:{type:Object,required:true},network:{type:Object,required:true},name:{type:String,required:true},passOnly:Boolean,turnbackOnly:Boolean,nodeType:{type:String,default:'station'}})
 const emit=defineEmits(['update:modelValue'])
 const layout=computed(()=>props.modelValue)
@@ -8,8 +8,33 @@ const roles=computed(()=>Object.fromEntries(Object.entries(STATION_TRACK_ROLES).
 const approaches=computed(()=>stationApproaches(props.network,props.name))
 function change(config){emit('update:modelValue',normalizeStationLayout(config,props.nodeType))}
 function trackChange(id,key,value){change({...layout.value,tracks:layout.value.tracks.map(t=>t.id===id?{...t,[key]:value,...(key==='role'&&value==='turnback'?{end:'terminal',approach:''}:{}),...(key==='role'&&value==='passing'?{hasPlatform:false,left:'none',right:'none'}:{})}:t)})}
-function turnbackChange(direction,key,value){const next={...layout.value.turnbacks[direction],[key]:value};change({...layout.value,turnbacks:{...layout.value.turnbacks,[direction]:next}})}
-function toggleTrack(direction,id,enabled){const ids=layout.value.turnbacks[direction].trackIds;turnbackChange(direction,'trackIds',enabled?[...ids,id]:ids.filter(x=>x!==id))}
+const directionChoices=d=>directionalStationApproaches(props.network,props.name,d)
+const approachId=d=>resolveTurnbackApproach(props.network,props.name,d,layout.value.turnbacks[d].approach)
+const approachEdge=d=>props.network.sections.find(e=>e.id===approachId(d))
+function mainCount(d){const edge=approachEdge(d);return edge?edge.trackCount:layout.value.turnbacks[d].approachTracks?.filter(t=>t.role==='main').length??0}
+function approachRows(d){
+ const cfg=layout.value.turnbacks[d],edge=approachEdge(d),base=mainCount(d)
+ let tracks=normalizeApproachTracks(cfg.approachTracks)
+ if(!tracks.length&&edge){const legacy=turnbackLayoutForSection(edge,{name:props.name,stationLayout:{...layout.value,turnbacks:{...layout.value.turnbacks,[d]:{...cfg,approach:edge.id}}}});tracks=normalizeApproachTracks(legacy?.tracks.filter(t=>t.role==='main'||t.direction===d))}
+ if(!tracks.length)tracks=defaultApproachTracks(base,Math.max(1,cfg.count))
+ let mains=0;tracks=tracks.filter(t=>t.role!=='main'||++mains<=base)
+ while(tracks.filter(t=>t.role==='main').length<base)tracks.push({role:'main'})
+ if(!tracks.some(t=>t.role==='turnback'))tracks.push({role:'turnback',end:'terminal'})
+ return normalizeApproachTracks(tracks)
+}
+function saveApproach(d,tracks,overrides={}){
+ const rows=normalizeApproachTracks(tracks),count=rows.filter(t=>t.role==='turnback').length,prior=layout.value.turnbacks[d]
+ const ids=prior.trackIds.length?prior.trackIds:layout.value.tracks.filter(t=>['main','secondary','unspecified'].includes(t.role)).map(t=>t.id).slice(0,1)
+ const next={...prior,...overrides,count,approach:overrides.approach??approachId(d),approachTracks:rows,trackIds:overrides.trackIds??ids}
+ change({...layout.value,turnbacks:{...layout.value.turnbacks,[d]:next}})
+}
+function setTurnbackEnabled(d,enabled){if(!enabled){change({...layout.value,turnbacks:{...layout.value.turnbacks,[d]:{count:0,approach:'',trackIds:[]}}});return}saveApproach(d,defaultApproachTracks(mainCount(d),1))}
+function setApproach(d,id){const edge=props.network.sections.find(e=>e.id===id);saveApproach(d,defaultApproachTracks(edge?.trackCount??0,Math.max(1,layout.value.turnbacks[d].count)),{approach:id})}
+function setTotal(d,value){const base=mainCount(d),n=Math.max(1,Math.min(8,Math.trunc(Number(value)||base+1)-base));let rows=approachRows(d);let i=0;rows=rows.filter(t=>t.role!=='turnback'||++i<=n);while(rows.filter(t=>t.role==='turnback').length<n){const at=rows.findLastIndex(t=>t.role==='turnback');rows.splice(at<0?Math.ceil(base/2):at+1,0,{role:'turnback',end:'terminal'})}saveApproach(d,rows)}
+function setTerminalMain(d,value){const count=Math.max(0,Math.min(4,Math.trunc(Number(value)||0)));saveApproach(d,defaultApproachTracks(count,Math.max(1,layout.value.turnbacks[d].count)))}
+function setRole(d,index,role){const rows=approachRows(d);if(rows[index].role===role)return;let j=rows.map((t,i)=>({t,i})).filter(x=>x.t.role===role).sort((a,b)=>Math.abs(a.i-index)-Math.abs(b.i-index))[0]?.i;if(j===undefined)return;[rows[index],rows[j]]=[rows[j],rows[index]];saveApproach(d,rows)}
+function setEnd(d,index,end){const rows=approachRows(d);rows[index]={...rows[index],end};saveApproach(d,rows)}
+function toggleTrack(d,id,enabled){const ids=layout.value.turnbacks[d].trackIds;saveApproach(d,approachRows(d),{trackIds:enabled?[...ids,id]:ids.filter(x=>x!==id)})}
 function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return '좌 '+TRACK_PLATFORM_TYPES[s.left]+' · 우 '+TRACK_PLATFORM_TYPES[s.right]}
 </script>
 <template>
@@ -35,14 +60,25 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
    <p v-if="!passOnly&&!turnbackOnly&&!['passing','siding'].includes(t.role)&&(t.direction==='down'||t.direction==='both')">하행 하차: {{sideText(t,'down')}}</p>
   </div>
   <template v-if="!passOnly&&!turnbackOnly"><strong class="turnback-title">회차선 설정 여부</strong>
-  <p>역은 유지하고 회차선이 필요한 방향과 접근 구간을 선택하세요. 선로 수·배치 순서·종단 여부는 아래 역 사이 선로 설정에서 정합니다.</p>
+  <p>상행(역 위쪽)과 하행(역 아래쪽)의 구간은 자동으로 지정됩니다. 회차선 설정을 켜면 바로 전체 선로를 배치할 수 있습니다.</p>
   <div v-for="direction in ['up','down']" :key="direction" class="station-track">
    <strong>{{STATION_DIRECTIONS[direction]}} 방향 회차선</strong>
-   <div class="turnback-fields">
-    <label>회차선 사용<select :value="layout.turnbacks[direction].count?'yes':'no'" @change="turnbackChange(direction,'count',$event.target.value==='yes'?Math.max(1,layout.turnbacks[direction].count):0)"><option value="no">없음</option><option value="yes">있음</option></select></label>
-    <label v-if="layout.turnbacks[direction].count">역 앞 접근 구간<select :aria-label="STATION_DIRECTIONS[direction]+' 회차선 접근 구간'" :value="layout.turnbacks[direction].approach" @change="turnbackChange(direction,'approach',$event.target.value)"><option value="">미설정 / 노선 연장 예정</option><option v-for="a in approaches" :key="a.id" :value="a.id">{{a.name}} ↔ {{name}}</option></select></label>
-   </div>
-   <div v-if="layout.turnbacks[direction].count" class="connection-list"><span>연결 역내 선로</span><label v-for="t in layout.tracks" :key="t.id"><input type="checkbox" :aria-label="STATION_DIRECTIONS[direction]+' 회차선 '+t.id+'번 연결'" :checked="layout.turnbacks[direction].trackIds.includes(t.id)" @change="toggleTrack(direction,t.id,$event.target.checked)" />{{t.id}}번</label></div>
+   <label>회차선 사용<select :value="layout.turnbacks[direction].count?'yes':'no'" @change="setTurnbackEnabled(direction,$event.target.value==='yes')"><option value="no">없음</option><option value="yes">있음</option></select></label>
+   <template v-if="layout.turnbacks[direction].count">
+    <div class="turnback-fields">
+     <label>접근 구간<select v-if="directionChoices(direction).length>1" :value="approachId(direction)" @change="setApproach(direction,$event.target.value)"><option v-for="a in directionChoices(direction)" :key="a.id" :value="a.id">{{a.name}} ↔ {{name}}</option></select><span v-else>{{approachEdge(direction)?approachEdge(direction).a+' ↔ '+approachEdge(direction).b:'역 끝 연장부'}}</span></label>
+     <label v-if="!approachEdge(direction)">연장부 본선 수<select :value="mainCount(direction)" @change="setTerminalMain(direction,$event.target.value)"><option v-for="n in [0,1,2,3,4]" :key="n" :value="n">{{n}}선</option></select></label>
+     <label v-else>기존 본선 수<span>{{mainCount(direction)}}선</span></label>
+     <label>회차구간 전체 선로수<input type="number" :min="mainCount(direction)+1" :max="mainCount(direction)+8" :value="approachRows(direction).length" @change="setTotal(direction,$event.target.value)" /></label>
+    </div>
+    <p>좌측부터 순서대로 본선·회차선을 배치하세요. 본선 수는 기존 연결 구간을 유지합니다.</p>
+    <div v-for="(t,i) in approachRows(direction)" :key="i" class="approach-track">
+     <strong>{{i+1}}번째 선로</strong>
+     <label>선로 구분<select :value="t.role" :disabled="mainCount(direction)===0" @change="setRole(direction,i,$event.target.value)"><option value="main">본선</option><option value="turnback">회차선</option></select></label>
+     <label v-if="t.role==='turnback'">회차선 이후<select :value="t.end" @change="setEnd(direction,i,$event.target.value)"><option value="terminal">종단선</option><option value="through" :disabled="mainCount(direction)===0">본선 재연결</option></select></label>
+    </div>
+    <div class="connection-list"><span>연결 역내 선로</span><label v-for="t in layout.tracks" :key="t.id"><input type="checkbox" :aria-label="STATION_DIRECTIONS[direction]+' 회차선 '+t.id+'번 연결'" :checked="layout.turnbacks[direction].trackIds.includes(t.id)" @change="toggleTrack(direction,t.id,$event.target.checked)" />{{t.id}}번</label></div>
+   </template>
   </div></template>
  </section>
 </template>
@@ -51,4 +87,5 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
 .station-track{display:grid;gap:8px;padding:10px;background:#101722;border:1px solid #344154;border-radius:6px;min-width:0}.track-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.turnback-fields{display:grid;grid-template-columns:minmax(90px,140px) repeat(2,minmax(0,1fr));gap:8px}
 label{display:grid;gap:5px;font:600 12px/1.45 system-ui;color:#b9c7d8;min-width:0}select,input{min-width:0;width:100%;max-width:100%;min-height:38px;box-sizing:border-box;padding:7px 10px;background:#101722;color:#e8edf5;border:1px solid #45546a;border-radius:6px;font:14px system-ui}.connection-list{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}.connection-list label{display:flex;align-items:center;gap:6px}.connection-list input{appearance:auto;width:16px;height:16px;min-height:0;margin:0;padding:0;accent-color:#d8b97e}.turnback-title{margin-top:6px}
 @media(max-width:620px){.track-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.turnback-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:360px){.turnback-fields{grid-template-columns:minmax(0,1fr)}}
+.approach-track{display:grid;grid-template-columns:minmax(80px,1fr) repeat(2,minmax(0,1fr));gap:8px;align-items:center;border:1px solid #35465b;border-radius:6px;padding:7px}.turnback-fields label>span{font:13px system-ui;color:#e8edf5;padding:9px 0}@media(max-width:450px){.approach-track{grid-template-columns:repeat(2,minmax(0,1fr))}.approach-track>strong{grid-column:1/-1}}
 </style>

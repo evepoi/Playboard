@@ -108,3 +108,10 @@ test('station-wide high/low ordering aligns different tracks and exact arrival/d
  }
  const parallel=railStationProfiles(build('parallel'));assert.equal(railLegPoints(ab,high,point,null,parallel,null,'high').at(-1).x,point('B').x)
 })
+
+test('terminal extension is placed on the selected up/down side without inventing a route node',()=>{
+ const edge={id:'AB',a:'A',b:'B',trackCount:2},network={sections:[edge],stations:[{name:'A',type:'station',stationLayout:{tracks:[{id:1,role:'main'},{id:2,role:'main'}],turnbacks:{up:{count:1,approach:'@terminal:up',mainCount:0,trackIds:[1],positions:[{position:'left',end:'terminal',order:0}]}}}},{name:'B',type:'station',stationLayout:{tracks:[{id:1,role:'main'},{id:2,role:'main'}],turnbacks:{down:{count:1,approach:'@terminal:down',mainCount:2,trackIds:[1],positions:[{position:'between:1',end:'through',order:1}]}}}}]}
+ const g=railStationDecorations(network,railStationProfiles(network,{includeLegacyAttached:true}),point),up=g.turnbacks.find(t=>t.name==='A'),down=g.turnbacks.find(t=>t.name==='B')
+ assert.ok(up.points.at(-1).x<point('A').x);assert.ok(down.points.at(-1).x>point('B').x);assert.equal(down.through,true)
+ assert.equal(g.fans.filter(t=>t.id.includes(':extension:')).length,2);assert.equal(g.endStops.filter(t=>t.id.includes(':extension:')).length,2)
+})
