@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition} from '../src/lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../src/lib/rail-preview-geometry.mjs'
 const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
 const point=name=>positions[name]
 const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
@@ -32,4 +32,12 @@ test('reverse mainline and bending section wait at their exact drawn offsets',()
  const end=railPreviewPosition(t,edges,point)
  assert.deepEqual(end,{x:218,y:50,angle:180})
  assert.deepEqual(railPreviewPosition({...t,leg:null,lastLeg:l,lastDirection:'reverse'},edges,point),end)
+})
+
+test('vertical board transposes train heading and track geometry including a stopped marker',()=>{
+ const p=railPreviewPosition({leg,progress:1,direction:'forward',paths:{forward:[leg]}},new Map([['AB',edge]]),point)
+ const marker=verticalRailMarker(p)
+ assert.deepEqual(marker,{x:46,y:218,angle:90})
+ assert.deepEqual(railTrackPoints(edge,2,point).map(verticalRailPoint).at(-1),{x:46,y:218})
+ assert.deepEqual(verticalRailMarker({x:218,y:46,angle:180}),{x:46,y:218,angle:-90})
 })

@@ -2,7 +2,7 @@
 import {computed,ref,watch,onMounted,onUnmounted} from 'vue'
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches} from '../lib/rail-network.mjs'
 import {createRailPreview,advanceRailPreview,railPreviewBlockKey} from '../lib/rail-preview.mjs'
-import {railTrackPoints,railLoopPoints,railPointsPath,railPreviewPosition} from '../lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLoopPoints,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
 const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true}})
 const layout=computed(()=>layoutRailNetwork(props.routes,props.network))
 const selected=ref(null),selectedSection=ref(null)
@@ -18,11 +18,13 @@ const section=computed(()=>props.network.sections.find(s=>s.id===selectedSection
 function selectStation(name){selected.value=name;selectedSection.value=null}
 function chooseSection(id){selected.value=null;selectedSection.value=id}
 function directionLabel(track,s){return track.direction==='both'?'양방향':track.direction==='forward'?s.a+' → '+s.b:s.b+' → '+s.a}
-const stepX=142,stepY=100,padX=76,padY=44
-const width=computed(()=>Math.max(320,(layout.value.width-1)*stepX+2*padX))
-const height=computed(()=>Math.max(130,(layout.value.height-1)*stepY+2*padY+26))
+const stepX=104,stepY=180,padX=44,padY=42
+const width=computed(()=>Math.max(320,(layout.value.height-1)*stepY+padY+166))
+const height=computed(()=>Math.max(160,(layout.value.width-1)*stepX+2*padX))
 function point(name){const p=layout.value.positions.get(name);return {x:padX+(p?.x??0)*stepX,y:padY+(p?.y??0)*stepY}}
-function path(edge,offset){return railPointsPath(railTrackPoints(edge,offset,point))}
+function boardPoint(name){return verticalRailPoint(point(name))}
+function path(edge,offset){return railPointsPath(railTrackPoints(edge,offset,point).map(verticalRailPoint))}
+function loopPath(name){return railPointsPath(railLoopPoints(point(name)).map(verticalRailPoint))}
 const offsets=n=>Array.from({length:n},(_,i)=>(i-(n-1)/2)*4)
 let preview=createRailPreview(props.routes,props.network),last=0,timer
 const frame=ref(0)
@@ -36,7 +38,7 @@ const previewTrains=computed(()=>{
  frame.value
  return preview.trains.map(t=>{
   const position=railPreviewPosition(t,edgeIndex.value,point)
-  return position?{id:t.id,route:t.route,wait:t.leg?'운행 중':t.wait,...position}:null
+  return position?{id:t.id,route:t.route,wait:t.leg?'운행 중':t.wait,...verticalRailMarker(position)}:null
  }).filter(Boolean)
 })
 const waitingCount=computed(()=>previewTrains.value.filter(t=>t.wait!=='운행 중').length)
@@ -59,14 +61,14 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
        <path class="hit-track" :d="path(edge,0)" />
        <path v-for="(offset,index) in offsets(edge.trackCount)" :key="offset" :d="path(edge,offset)" :class="{'shared':edge.routes.length>1,active:selectedSection===edge.id,reserved:isBlockReserved(edge,index)}" />
       </g>
-      <path v-for="n in passingStations" :key="'loop:'+n.name" class="passing-loop" :d="railPointsPath(railLoopPoints(point(n.name)))" />
+      <path v-for="n in passingStations" :key="'loop:'+n.name" class="passing-loop" :d="loopPath(n.name)" />
      </svg>
      <svg class="train-overlay" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" aria-label="시범 열차">
       <g v-for="t in previewTrains" :key="t.id" class="preview-train" :class="{waiting:t.wait!=='운행 중'}" :transform="'translate('+t.x+' '+t.y+') rotate('+t.angle+')'" :aria-label="t.route+' 시범 열차 · '+t.wait">
        <title>{{t.route}} · {{t.wait}}</title><rect x="-9" y="-4" width="16" height="8" rx="3"/><polygon points="7,-4 12,0 7,4"/>
       </g>
      </svg>
-     <button v-for="n in network.stations" :key="n.name" type="button" class="station" :class="{transfer:n.routes.length>1,chosen:selected===n.name,closed:n.type==='closed',junction:n.type==='junction',depot:n.type==='depot',siding:n.type==='siding',turnback:n.type==='turnback'}" :style="{left:point(n.name).x+'px',top:point(n.name).y+'px'}" :aria-pressed="selected===n.name" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}<small v-if="isSidingType(n.type)" class="siding-count">{{n.sidingCount}}선</small></span></button>
+     <button v-for="n in network.stations" :key="n.name" type="button" class="station" :class="{transfer:n.routes.length>1,chosen:selected===n.name,closed:n.type==='closed',junction:n.type==='junction',depot:n.type==='depot',siding:n.type==='siding',turnback:n.type==='turnback'}" :style="{left:boardPoint(n.name).x+'px',top:boardPoint(n.name).y+'px'}" :aria-pressed="selected===n.name" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}<small v-if="isSidingType(n.type)" class="siding-count">{{n.sidingCount}}선</small></span></button>
     </div>
    </div>
    <div v-if="station" class="station-info"><strong>{{station.name}}</strong><span>{{NODE_TYPES[station.type]}}<template v-if="isStationType(station.type)"> · {{PLATFORM_TYPES[station.platform]}} · 승강장 {{station.platformCount===null?'수 미설정':station.platformCount+'개'}}</template><template v-if="isSidingType(station.type)"> · 유치선 {{station.sidingCount}}개</template></span><span>이용 공용구간: {{station.routes.join(' · ')}}</span><div v-if="isSidingType(station.type)" class="platform-summary"><span v-if="!sidingRows.length">입·출고 방향 미설정</span><div v-for="row in sidingRows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="track-detail"><strong>{{row.direction==='toward'?'진입':'출고'}} · {{row.trackId}}번 선로</strong><span>{{row.label}}</span></div></div><div v-if="currentLayout" class="station-layout-summary">
@@ -88,7 +90,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
 .rail-board{display:grid;gap:12px;min-width:0}.empty{font-size:12px;color:#aab8ca;padding:14px 0}.network-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}.network-head strong{font-size:16px;color:#f2e3c2}.network-head span{font-size:12px;color:#aab8ca}.route-index{display:flex;gap:6px;flex-wrap:wrap}.route-index span{background:#253347;border:1px solid #45546a;border-radius:5px;padding:4px 7px;color:#b9c7d8;font-size:12px}
 .network-scroll{overflow:auto;scrollbar-width:none;min-width:0;max-height:70dvh;border:1px solid #344154;background:#172131;border-radius:10px}.network-scroll::-webkit-scrollbar{display:none}.network-plane{position:relative;min-width:100%}
 .track-map{position:absolute;inset:0;max-width:none;overflow:visible;pointer-events:none;stroke:none}.track-map path{fill:none;stroke:#7c9db9;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}.track-map path.shared{stroke:#d8b97e}.track-map path.active{stroke:#f6ead2}.track-map g{pointer-events:all;cursor:pointer}.track-map .hit-track{stroke:transparent;stroke-width:24;pointer-events:stroke}.network-legend{display:flex;gap:12px;flex-wrap:wrap;color:#aab8ca;font-size:11px}
-.station{position:absolute;transform:translate(-50%,-9px);appearance:none;display:grid;justify-items:center;gap:7px;padding:0 3px;margin:0;min-height:0;min-width:0;width:137px;max-width:137px;background:transparent;border:0;color:#e8edf5;font:600 12px/1.35 system-ui;white-space:normal;overflow-wrap:anywhere;z-index:1;box-shadow:none;pointer-events:none}.station>span{pointer-events:auto}.station:active{transform:translate(-50%,-9px)}.station-node{width:18px;height:18px;border:3px solid #83a6c3;border-radius:50%;background:#172131}.station.transfer .station-node{border-color:#d8b97e}.station.closed .station-node{border-color:#8590a0;position:relative}.station.closed .station-node::after{content:'×';position:absolute;inset:-3px;text-align:center;color:#8590a0;font-size:15px;line-height:18px}.station.closed{color:#9aa6b4}.station.junction .station-node{border-radius:2px;transform:rotate(45deg);border-color:#d8b97e}.station.chosen .station-node{background:#d8b97e;box-shadow:0 0 0 3px #d8b97e44}.station-info{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid #344154;border-radius:8px;background:#172131}.station-info strong{color:#f2e3c2}.station-info span{font-size:12px;color:#aab8ca}.section-detail{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}.track-detail{display:flex;gap:8px 16px;flex-wrap:wrap;border-top:1px solid #344154;padding:8px 0 2px;align-items:center}.track-detail strong{font-size:12px}
+.station{position:absolute;transform:translate(-9px,-9px);appearance:none;display:block;padding:0;margin:0;width:18px;height:18px;min-height:0;min-width:0;max-width:18px;background:transparent;border:0;color:#e8edf5;font:600 12px/1.35 system-ui;white-space:normal;overflow-wrap:anywhere;z-index:1;box-shadow:none;pointer-events:auto}.station>span{pointer-events:auto}.station>span:not(.station-node){position:absolute;left:25px;top:0;display:block;width:max-content;max-width:136px;padding:0 3px;background:#172131;text-align:left;border-radius:3px}.station:active{transform:translate(-9px,-9px)}.station-node{display:block;box-sizing:border-box;width:18px;height:18px;border:3px solid #83a6c3;border-radius:50%;background:#172131}.station.transfer .station-node{border-color:#d8b97e}.station.closed .station-node{border-color:#8590a0;position:relative}.station.closed .station-node::after{content:'×';position:absolute;inset:-3px;text-align:center;color:#8590a0;font-size:15px;line-height:18px}.station.closed{color:#9aa6b4}.station.junction .station-node{border-radius:2px;transform:rotate(45deg);border-color:#d8b97e}.station.chosen .station-node{background:#d8b97e;box-shadow:0 0 0 3px #d8b97e44}.station-info{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid #344154;border-radius:8px;background:#172131}.station-info strong{color:#f2e3c2}.station-info span{font-size:12px;color:#aab8ca}.section-detail{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}.track-detail{display:flex;gap:8px 16px;flex-wrap:wrap;border-top:1px solid #344154;padding:8px 0 2px;align-items:center}.track-detail strong{font-size:12px}
 .station.depot .station-node{border-radius:2px;border-color:#8fcbb6}.station.depot{color:#8fcbb6}.platform-summary{flex:1 0 100%;min-width:0;display:grid;gap:3px}
 .station.siding .station-node,.station.turnback .station-node{border-radius:2px;border-color:#b8a4e1;position:relative}.station.siding .station-node::after,.station.turnback .station-node::after{position:absolute;inset:-2px;text-align:center;font-size:13px;line-height:16px;color:#b8a4e1;content:'≡'}.station.turnback .station-node::after{content:'↔'}.station.siding,.station.turnback{color:#d3c5f3}.siding-count{display:block;font:500 11px/1.3 system-ui;color:#b8a4e1;margin:1px 0 0}
 .station-layout-summary{display:grid;gap:6px;flex:1 0 100%;min-width:0}.station-layout-summary>strong{font-size:13px;margin:3px 0}.station-track-view{display:grid;grid-template-columns:minmax(76px,1fr) minmax(100px,1.5fr) minmax(76px,1fr);align-items:center;gap:5px;padding:5px 0}.station-track-view .platform-side{background:#253347;border-radius:4px;padding:6px 4px;text-align:center;overflow-wrap:anywhere}.station-track-view .track-view{border-top:2px solid #7c9db9;border-bottom:2px solid #7c9db9;padding:5px 2px;text-align:center;font-size:12px}.station-track-view small{grid-column:1/-1;color:#aab8ca;font:11px/1.4 system-ui;margin:0;letter-spacing:normal}.turnback-view{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border-top:1px solid #344154;padding:8px 0}.turnback-view strong{font-size:12px;color:#d3c5f3}

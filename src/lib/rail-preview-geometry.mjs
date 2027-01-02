@@ -54,3 +54,8 @@ export function railPreviewPosition(train,edges,point){
  const progress=train.leg?train.progress:train.lastLeg?1:0
  return railPointOnPath(railLegPoints(edge,leg,point,trainLoopStation(train,direction,point)),progress)
 }
+
+// The topology is arranged in a logical left-to-right plane. Transpose the
+// same geometry for the vertical board, including every marker's heading.
+export function verticalRailPoint(point){return {x:point.y,y:point.x}}
+export function verticalRailMarker(marker){return {...verticalRailPoint(marker),angle:90-marker.angle}}
