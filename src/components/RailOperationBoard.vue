@@ -1,8 +1,9 @@
 <script setup>
 import {computed,ref,watch,onMounted,onUnmounted} from 'vue'
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches} from '../lib/rail-network.mjs'
-import {createRailPreview,advanceRailPreview,railPreviewBlockKey} from '../lib/rail-preview.mjs'
+import {createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind} from '../lib/rail-preview.mjs'
 import {railTrackPoints,railLoopPoints,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
+import RailPreviewGlyph from './RailPreviewGlyph.vue'
 const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true}})
 const layout=computed(()=>layoutRailNetwork(props.routes,props.network))
 const selected=ref(null),selectedSection=ref(null)
@@ -39,7 +40,7 @@ const previewTrains=computed(()=>{
  frame.value
  return preview.trains.map(t=>{
   const position=railPreviewPosition(t,edgeIndex.value,point)
-  return position?{id:t.id,route:t.route,wait:t.leg?'운행 중':t.wait,...verticalRailMarker(position)}:null
+  return position?{id:t.id,route:t.route,kind:t.kind,kindLabel:previewTrainKind(t.kind).label,wait:t.leg?'운행 중':t.wait,...verticalRailMarker(position)}:null
  }).filter(Boolean)
 })
 const waitingCount=computed(()=>previewTrains.value.filter(t=>t.wait!=='운행 중').length)
@@ -53,6 +54,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
    <div class="network-head"><strong>철도망</strong><span>{{routes.length}}개 공용구간 · {{network.stations.filter(n=>isStationType(n.type)).length}}개 역 · {{network.stations.filter(n=>n.type==='depot').length}}개 차고지 · {{network.stations.filter(n=>isSidingType(n.type)).length}}개 유치시설 · {{network.sections.length}}개 선로 구간</span></div>
    <div class="route-index" aria-label="공용구간 목록"><span v-for="r in routes" :key="r.id">{{r.name}}</span></div>
    <div class="preview-status" aria-label="시범 운행 현황"><span class="preview-dot"></span><strong>시범 운행</strong><span>시간표 미설정 · {{previewTrains.length}}편성 · 대기/정차 {{waitingCount}}</span></div>
+   <div class="train-kind-legend" aria-label="열차 도식 종류"><span v-for="kind in PREVIEW_TRAIN_KINDS" :key="kind.id"><svg width="36" height="16" viewBox="-18 -8 36 16" :style="{width:'36px',height:'16px'}" aria-hidden="true"><RailPreviewGlyph :kind="kind.id" /></svg>{{kind.label}}</span></div>
    <div class="network-legend"><span>○ 운영역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>□ 차고지</span><span>▤ 유치선</span><span>⇄ 회차유치선</span><span>금색: 공용구간</span><span>청록: 시범 폐색 예약</span></div>
    <div class="network-scroll" aria-label="공용 철도망">
     <div class="network-plane" :style="mapSize">
@@ -65,8 +67,8 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
       <path v-for="n in passingStations" :key="'loop:'+n.name" class="passing-loop" :d="loopPath(n.name)" />
      </svg>
      <svg class="train-overlay" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="mapSize" aria-label="시범 열차">
-      <g v-for="t in previewTrains" :key="t.id" class="preview-train" :class="{waiting:t.wait!=='운행 중'}" :transform="'translate('+t.x+' '+t.y+') rotate('+t.angle+')'" :aria-label="t.route+' 시범 열차 · '+t.wait">
-       <title>{{t.route}} · {{t.wait}}</title><rect x="-9" y="-4" width="16" height="8" rx="3"/><polygon points="7,-4 12,0 7,4"/>
+      <g v-for="t in previewTrains" :key="t.id" class="preview-train" :class="{waiting:t.wait!=='운행 중'}" :transform="'translate('+t.x+' '+t.y+') rotate('+t.angle+')'" :aria-label="t.route+' · '+t.kindLabel+' · '+t.wait">
+       <title>{{t.route}} · {{t.kindLabel}} · {{t.wait}}</title><RailPreviewGlyph :kind="t.kind" :waiting="t.wait!=='운행 중'" />
       </g>
      </svg>
      <button v-for="n in network.stations" :key="n.name" type="button" class="station" :class="{transfer:n.routes.length>1,chosen:selected===n.name,closed:n.type==='closed',junction:n.type==='junction',depot:n.type==='depot',siding:n.type==='siding',turnback:n.type==='turnback'}" :style="{left:boardPoint(n.name).x+'px',top:boardPoint(n.name).y+'px'}" :aria-pressed="selected===n.name" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}<small v-if="isSidingType(n.type)" class="siding-count">{{n.sidingCount}}선</small></span></button>
@@ -98,4 +100,5 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
 .preview-status{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font:12px system-ui;color:#aab8ca}.preview-status strong{color:#8fe1c8;font-size:12px}.preview-dot{width:8px;height:8px;border-radius:50%;background:#8fe1c8;box-shadow:0 0 5px #8fe1c877}.track-map path.reserved{stroke:#59d3bc;stroke-width:2.2}.train-overlay .preview-train{pointer-events:none;cursor:default;fill:#90ead0;stroke:#17352e;stroke-width:.8}.train-overlay .preview-train.waiting{fill:#f0bb71;stroke:#503a1a}.preview-train polygon{fill:inherit}
 .track-map path.passing-loop{stroke:#d8b97e;stroke-width:1.6;pointer-events:none}
 .train-overlay{position:absolute;inset:0;max-width:none;overflow:visible;z-index:2;pointer-events:none}
+.train-kind-legend{display:flex;flex-wrap:wrap;gap:7px 14px;align-items:center;font:11px/1.4 system-ui;color:#b9c7d8}.train-kind-legend>span{display:flex;align-items:center;gap:3px;white-space:nowrap}.train-kind-legend svg{flex:none;display:block;max-width:none}
 </style>
