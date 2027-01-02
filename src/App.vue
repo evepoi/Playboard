@@ -62,7 +62,7 @@ async function stageRailNetwork(network){
  if(railBusy.value)throw Error('이전 발행 예약이 완료된 뒤 다시 시도해 주세요.')
  railBusy.value=true;const done=beginProtectedRequest()
  try{
-  const data=await request('/api/rail/network',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({network:{railRoutes:network.railRoutes??[],railSegmentSettings:network.railSegmentSettings??{},railNodeSettings:network.railNodeSettings??{},railTrains:network.railTrains??[],railPreviewSettings:network.railPreviewSettings??{enabled:true,density:'normal'}},expectedSavedAt:railDraft.value?.savedAt??0})})
+  const data=await request('/api/rail/network',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({network:{railRoutes:network.railRoutes??[],railSegmentSettings:network.railSegmentSettings??{},railNodeSettings:network.railNodeSettings??{},railTrains:network.railTrains??[],railTimetables:network.railTimetables??[],railPreviewSettings:network.railPreviewSettings??{enabled:true,density:'normal'}},expectedSavedAt:railDraft.value?.savedAt??0})})
   rememberRail(data.network);railNotice.value='임시저장 완료 · 한국시간 자정 발행 대기';windowLink?.announceRailDraft()
   return data.network
  }catch(e){

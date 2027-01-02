@@ -126,3 +126,21 @@ test('waypoint never has a passenger stop and intermediate through traffic conti
  assert.equal(previewPassengerStop({type:'station',stationLayout:{tracks:[{id:1,role:'passing',hasPlatform:false,left:'none',right:'none'}]}},{kind:'local',lastLeg:track}),false)
  assert.equal(previewPassengerStop({type:'station',stationLayout:{tracks:[{id:1,role:'passing',hasPlatform:true,left:'none',right:'none'}]}},{kind:'local',lastLeg:track}),true)
 })
+
+test('registered trains only stop at compatible platforms on the actual arrival track',()=>{
+ const leg={sectionId:'AB',trackId:1,trackCount:2}
+ const node={type:'station',stationLayout:{tracks:[{id:1,role:'main',left:'high',right:'none'},{id:2,role:'secondary',left:'low',right:'none'}]}}
+ const t={kind:'local',model:{platform:'high'},lastLeg:leg}
+ assert.equal(previewPassengerStop(node,t),true)
+ assert.equal(previewPassengerStop(node,{...t,lastLeg:{...leg,trackId:2}}),false)
+ assert.equal(previewPassengerStop(node,{...t,model:{platform:'low'}}),false)
+ assert.equal(previewPassengerStop({type:'station',platform:'unspecified'},t),false)
+ assert.equal(previewPassengerStop({type:'station',platform:'mixed'},t),true)
+})
+
+test('passing-track platform direction applies to both train directions',()=>{
+ const n={type:'station',stationLayout:{tracks:[{id:1,role:'passing',hasPlatform:true,platformDirection:'up',left:'high',right:'none'}]}}
+ const t={kind:'local',model:{platform:'high'},lastLeg:{trackId:1,trackCount:1}}
+ assert.equal(previewPassengerStop(n,{...t,direction:'forward'}),false)
+ assert.equal(previewPassengerStop(n,{...t,direction:'reverse'}),true)
+})

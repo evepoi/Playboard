@@ -6,6 +6,8 @@ import LunaProjectCard from './LunaProjectCard.vue'
 import RailRouteEditor from './RailRouteEditor.vue'
 import RailOperationBoard from './RailOperationBoard.vue'
 import RailTrainEditor from './RailTrainEditor.vue'
+import RailTimetableEditor from './RailTimetableEditor.vue'
+import {readRailTimetables,upsertRailTimetable,removeRailTimetable} from '../lib/rail-timetable.mjs'
 import {readRailTrains,readRailPreviewSettings,upsertRailTrain,removeRailTrain,updateRailPreviewSettings} from '../lib/rail-trains.mjs'
 import publishedRailNetwork from '../data/rail-network.json'
 import {readRailRoutes,upsertRailRoute,removeRailRoute} from '../lib/rail-routes.mjs'
@@ -36,6 +38,7 @@ const legacyRail=computed(()=>({railRoutes:readRailRoutes(world.value),railSegme
 const hasPublished=!!publishedRailNetwork.savedAt
 const railSource=computed(()=>props.railPublisher&&props.railDraft&&(!hasPublished||props.railDraft.savedAt>=publishedRailNetwork.savedAt)?props.railDraft:hasPublished?publishedRailNetwork:legacyRail.value)
 const railRoutes=computed(()=>readRailRoutes(railSource.value))
+const railTimetables=computed(()=>readRailTimetables(railSource.value))
 const railTrains=computed(()=>readRailTrains(railSource.value))
 const railPreviewSettings=computed(()=>readRailPreviewSettings(railSource.value))
 const railNetwork=computed(()=>buildRailNetwork(railRoutes.value,railSource.value?.railSegmentSettings,railSource.value?.railNodeSettings))
@@ -49,6 +52,8 @@ async function saveRoute(draft){ensureRailEdit();await props.stageRailNetwork(up
 async function removeRoute(id){ensureRailEdit();await props.stageRailNetwork(removeRailRoute(railSource.value,id))}
 async function saveRailTrain(draft){ensureRailEdit();await props.stageRailNetwork(upsertRailTrain(railSource.value,draft))}
 async function deleteRailTrain(id){ensureRailEdit();await props.stageRailNetwork(removeRailTrain(railSource.value,id))}
+async function saveRailTimetable(draft){ensureRailEdit();await props.stageRailNetwork(upsertRailTimetable(railSource.value,draft,railNetwork.value,railTrains.value))}
+async function deleteRailTimetable(id){ensureRailEdit();await props.stageRailNetwork(removeRailTimetable(railSource.value,id))}
 async function saveRailPreviewSettings(settings){ensureRailEdit();await props.stageRailNetwork(updateRailPreviewSettings(railSource.value,settings))}
 async function importLegacyRail(){try{ensureRailEdit();await props.stageRailNetwork(legacyRail.value);railImportError.value=''}catch(e){railImportError.value=e.message||'발행 예약 실패'}}
 const visibleProjects=computed(()=>visibleProjectQueue(projectEntries,now.value))
@@ -139,7 +144,8 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <RailRouteEditor v-if="railPublisher" :routes="railRoutes" :busy="syncBusy||railBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" :save-node="saveNode" />
     </template>
     <template v-else-if="currentMenu==='rail-trains'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTrainEditor :models="railTrains" :settings="railPreviewSettings" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-train="saveRailTrain" :remove-train="deleteRailTrain" :save-settings="saveRailPreviewSettings" /></template>
-    <template v-else-if="currentMenu==='rail'"><div class="rail-data-status"><strong>{{railStatus}}</strong></div><RailOperationBoard :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" /></template>
+    <template v-else-if="currentMenu==='rail-timetable'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTimetableEditor :routes="railRoutes" :network="railNetwork" :models="railTrains" :timetables="railTimetables" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-timetable="saveRailTimetable" :remove-timetable="deleteRailTimetable" /></template>
+    <template v-else-if="currentMenu==='rail'"><div class="rail-data-status"><strong>{{railStatus}}</strong></div><RailOperationBoard :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" :timetables="railTimetables" :standard-clock="standardClock" /></template>
     <div v-else class="project-empty"><p>준비 중</p></div>
     </div>
    </section>

@@ -22,7 +22,7 @@ export function normalizeStationLayout(input,type='station'){
   if(type==='turnback')return {...track,left:'none',right:'none',end:role==='turnback'&&t?.end!=='through'?'terminal':'through',approach:role==='turnback'&&t?.end!=='through'&&typeof t?.approach==='string'?t.approach:''}
   // A passing track only needs a yes/no platform choice. Preserve previous
   // platform heights for old data, but never let an explicit "none" stop trains.
-  if(role==='passing')track.hasPlatform=typeof t?.hasPlatform==='boolean'?t.hasPlatform:[left,right].some(x=>['high','low','mixed'].includes(x))
+  if(role==='passing'){track.hasPlatform=typeof t?.hasPlatform==='boolean'?t.hasPlatform:[left,right].some(x=>['high','low','mixed'].includes(x));track.platformDirection=['up','down','both'].includes(t?.platformDirection)?t.platformDirection:'both'}
   if(role==='passing'&&!track.hasPlatform||type==='passing'||role==='siding'){track.left='none';track.right='none';if(role==='passing')track.hasPlatform=false}
   return track
  })

@@ -116,14 +116,34 @@ function loopEntry(p,neighbor){
  return [{x:p.x,y:p.y+LOOP_OFFSET},{x:p.x+side*LOOP_STRAIGHT_HALF,y:p.y+LOOP_OFFSET},{x:p.x+side*LOOP_HALF_WIDTH,y:p.y}]
 }
 export function stationTrackForLeg(node,leg){
- if(!node?.stationLayout?.tracks?.length||!leg)return null
+ if(!node?.stationLayout?.tracks?.length||!leg||!Number.isInteger(leg.trackCount)||!Number.isInteger(leg.trackId))return null
  const profile={type:node.type,tracks:node.stationLayout.tracks.map((t,i)=>({...t,offset:i-(node.stationLayout.tracks.length-1)/2}))}
  return mappedStationTrack(profile,{id:leg.sectionId,trackCount:leg.trackCount},(leg.trackId-1-(leg.trackCount-1)/2)*4)
 }
-export function railLegPoints(edge,leg,point,loopStation=null,profiles=null){
+export function railStationCanStop(node,model,leg,{loop=false}={}){
+ if(node?.type!=='station'||model?.kind==='freight'||model?.platform==='none')return false
+ const height=model?.platform,known=v=>['high','low','mixed'].includes(v),match=v=>known(v)&&(!height||height==='unspecified'||height==='mixed'||v==='mixed'||v===height)
+ const track=loop?node.stationLayout?.tracks?.find(t=>t.role==='loop'):stationTrackForLeg(node,leg)
+ if(loop&&!track)return false
+ if(track){
+  if(track.role==='siding'||track.role==='passing'&&!track.hasPlatform)return false
+  const travel=leg?.direction==='forward'?'down':leg?.direction==='reverse'?'up':leg?.direction
+  if(track.role==='passing'&&travel&&track.platformDirection&&track.platformDirection!=='both'&&track.platformDirection!==travel)return false
+  if(match(track.left)||match(track.right))return true
+  if(known(track.left)||known(track.right))return false
+  if(track.role==='passing'&&track.hasPlatform)return match(node.platform)||!height||height==='unspecified'
+  if(loop||track.left==='none'&&track.right==='none')return false
+ }
+ const legacy=node.platformTracks?.find(r=>r.sectionId===leg?.sectionId&&r.trackId===leg?.trackId&&r.direction==='toward')
+ if(legacy){if(known(legacy.left)||known(legacy.right))return match(legacy.left)||match(legacy.right);if(legacy.left==='none'&&legacy.right==='none')return false}
+ // Legacy overall station platform is usable only if no specific side is defined.
+ if(known(node.platform))return match(node.platform)
+ return !height&& !track // Unregistered illustrative defaults retain their old demo behavior.
+}
+export function railLegPoints(edge,leg,point,loopStation=null,profiles=null,stationOverrides=null){
  const offset=(leg.trackId-1-(edge.trackCount-1)/2)*4
  const loop=profiles?.get(loopStation)?.tracks.find(t=>t.role==='loop')
- const overrides=loop?new Map([[loopStation,loop.id]]):null
+ const overrides=stationOverrides??(loop?new Map([[loopStation,loop.id]]):null)
  let points=railTrackPoints(edge,offset,point,profiles,overrides)
  if(!profiles&&loopStation===edge.a&&edge.trackCount===1)points=[...loopEntry(point(edge.a),point(edge.b)),...points.slice(1)]
  if(!profiles&&loopStation===edge.b&&edge.trackCount===1)points=[...points.slice(0,-1),...loopEntry(point(edge.b),point(edge.a)).reverse()]

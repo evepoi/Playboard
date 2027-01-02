@@ -1,7 +1,7 @@
 // Illustrative traffic until the actual fleet and timetable exist.
 // Each configured inter-location track is a preview block, not real signalling.
 import {PREVIEW_TRAIN_KINDS,previewTrainKind,railPreviewLegend,normalizeRailTrainList,normalizeRailPreviewSettings} from './rail-trains.mjs'
-import {stationTrackForLeg} from './rail-preview-geometry.mjs'
+import {railStationCanStop} from './rail-preview-geometry.mjs'
 export {PREVIEW_TRAIN_KINDS,previewTrainKind}
 const key=(a,b)=>JSON.stringify([a,b].sort())
 const blockKey=leg=>JSON.stringify([leg.sectionId,leg.trackId])
@@ -131,17 +131,7 @@ export function createRailPreview(routes,network,seed=Math.floor(Math.random()*4
  return {nodes,trains,blocks,warnings,signature:railPreviewSignature(routes,network,safeCatalog,config),rngState:seed>>>0,nextQueue:trains.length}
 }
 export function previewPassengerStop(node,train,meeting=false){
- if(node?.type!=='station'||train.kind==='freight'||train.model?.platform==='none')return false
- // On a station's passing loop, a passenger stop requires a real compatible
- // platform on that loop. A bare signal/passing location is never a station stop.
- if(meeting&&train.direction==='forward'){
-  const match=height=>['high','low','mixed'].includes(height)&&(!train.model?.platform||['unspecified','mixed'].includes(train.model.platform)||height==='mixed'||height===train.model.platform)
-  return !!node.stationLayout?.tracks?.some(t=>t.role==='loop'&&(match(t.left)||match(t.right)))
- }
- const track=stationTrackForLeg(node,train.lastLeg??train.leg)
- if(track?.role==='passing')return !!track.hasPlatform
- if(track?.role==='siding'||track&&track.left==='none'&&track.right==='none')return false
- return true
+ return railStationCanStop(node,{kind:train.kind,platform:train.model?.platform},{...(train.lastLeg??train.leg),direction:train.lastDirection??train.direction},{loop:meeting&&train.direction==='forward'})
 }
 function random(preview){
  preview.rngState=(Math.imul(preview.rngState,1664525)+1013904223)>>>0

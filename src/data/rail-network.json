@@ -5,6 +5,7 @@
   "railSegmentSettings": {},
   "railNodeSettings": {},
   "railTrains": [],
+  "railTimetables": [],
   "railPreviewSettings": {
     "enabled": true,
     "density": "normal"
