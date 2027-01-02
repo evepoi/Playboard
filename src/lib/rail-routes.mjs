@@ -66,19 +66,19 @@ function insertRouteStations(stations,replacements){
 function migrateRailOperation(row,replacements){
  if(!row?.path?.length)return row
  let changed=false,turnIndex=row.turnIndex
- const path=[row.path[0]],legs=[],dwell=[row.dwell[0]],stationTracks=row.stationTracks?[row.stationTracks[0]]:null
+ const path=[row.path[0]],legs=[],dwell=[row.dwell[0]],stationTracks=row.stationTracks?[row.stationTracks[0]]:null,stopTracks=row.stopTracks?[row.stopTracks[0]]:null
  for(let i=0;i<row.path.length-1;i++){
   const from=row.path[i],to=row.path[i+1],next=replacementPath(replacements,from,to)??[from,to],leg=row.legs[i],count=next.length-1
   if(count>1)changed=true
   for(let j=1;j<next.length;j++){
    path.push(next[j]);legs.push(count===1?leg:{...leg,minutes:Math.max(1,Math.floor(leg.minutes/count)+(j<=leg.minutes%count?1:0)),...(row.autoRoute?{autoMinutes:true}:{})})
-   dwell.push(j===count?row.dwell[i+1]:0);if(stationTracks)stationTracks.push(j===count?row.stationTracks[i+1]:0)
+   dwell.push(j===count?row.dwell[i+1]:0);if(stationTracks)stationTracks.push(j===count?row.stationTracks[i+1]:0);if(stopTracks)stopTracks.push(j===count?row.stopTracks[i+1]:0)
   }
   if(i+1===row.turnIndex)turnIndex=path.length-1
  }
  const retiring=row.retiring?.row?{...row.retiring,row:migrateRailOperation(row.retiring.row,replacements)}:row.retiring,continuation=row.continuation?.row?{...row.continuation,row:migrateRailOperation(row.continuation.row,replacements)}:row.continuation
  if(!changed&&retiring===row.retiring&&continuation===row.continuation)return row
- return {...row,path,legs,dwell,turnIndex,...(stationTracks?{stationTracks}:{}),...(retiring?{retiring}:{}),...(continuation?{continuation}:{})}
+ return {...row,path,legs,dwell,turnIndex,...(stationTracks?{stationTracks}:{}),...(stopTracks?{stopTracks}:{}),...(retiring?{retiring}:{}),...(continuation?{continuation}:{})}
 }
 function remapApproach(name,id,replacements){
  const r=replacements.get(id);if(!r)return id
