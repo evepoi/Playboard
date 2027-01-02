@@ -68,7 +68,9 @@ async function stageRailNetwork(network){
  }catch(e){
   if(e.status===409){sharedDraftPending=true;railNotice.value='다른 창에서 공용 철도망 수정 · 현재 편집 내용 유지 중';processSharedDraft();throw Error('다른 창에서 먼저 저장했어요. 현재 입력은 유지했어요. 편집 취소 후 최신 자료를 확인하고 다시 저장하세요.')}
   if(e.status===401||e.status===403){await refreshRailPublisher();throw Error('소유자 인증을 확인해 주세요.')}
-  throw Error('공용 철도망 임시저장 실패 · 다시 시도해 주세요.')
+  if(e.status===413)throw Error('공용 철도망 자료가 저장 용량 제한을 초과했어요.')
+  if(e.status===400)throw Error('공용 철도망 자료 검증에 실패했어요. 입력값을 유지했으니 설정을 확인해 주세요.')
+  throw Error('공용 철도망 임시저장 실패'+(e.status?' (HTTP '+e.status+')':'')+' · 다시 시도해 주세요.')
  }finally{railBusy.value=false;done()}
 }
 function remember(revision,digest){

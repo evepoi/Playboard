@@ -1,11 +1,12 @@
 <script setup>
 import {ref,computed,watch,onUnmounted} from 'vue'
-import {PREVIEW_TRAIN_KINDS,TRAIN_PLATFORM_LABELS,PREVIEW_DENSITY_LABELS,previewTrainKind} from '../lib/rail-trains.mjs'
+import {PREVIEW_TRAIN_KINDS,TRAIN_PLATFORM_LABELS,PREVIEW_DENSITY_LABELS,previewTrainKind,normalizeRailTrain} from '../lib/rail-trains.mjs'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
 const props=defineProps({models:{type:Array,required:true},settings:{type:Object,required:true},canEdit:Boolean,busy:Boolean,hasTimetables:Boolean,saveTrain:{type:Function,required:true},removeTrain:{type:Function,required:true},saveSettings:{type:Function,required:true}})
 const sortedModels=computed(()=>[...props.models].sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true,sensitivity:'base'})))
 const defaults=()=>({id:'',name:'',kind:'metro-local',formation:'fixed',cars:6,locomotives:1,coaches:5,maxSpeed:110,platform:'high',weight:3,enabled:true})
+const formSaving=ref(false),formNotice=ref(''),formError=ref('')
 const draft=ref(defaults()),original=ref(JSON.stringify(draft.value)),settingsDraft=ref({...props.settings}),notice=ref(''),error=ref('')
 const dirty=computed(()=>props.canEdit&&(JSON.stringify(draft.value)!==original.value||!props.hasTimetables&&JSON.stringify(settingsDraft.value)!==JSON.stringify(props.settings)))
 let release
@@ -13,20 +14,31 @@ watch(dirty,v=>{if(v&&!release)release=beginProtectedRequest();else if(!v&&relea
 onUnmounted(()=>release?.())
 watch(()=>props.settings,value=>{settingsDraft.value={...value}},{deep:true})
 watch(()=>props.hasTimetables,active=>{if(active)settingsDraft.value={...props.settings}})
-function reset(){draft.value=defaults();original.value=JSON.stringify(draft.value);error.value=''}
+function reset(){draft.value=defaults();original.value=JSON.stringify(draft.value);error.value='';formError.value='';formNotice.value=''}
 function cancelEdits(){reset();settingsDraft.value={...props.settings};notice.value=''}
-function edit(model){if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return;draft.value={...model,formation:model.formation??'fixed',cars:model.cars??6,locomotives:model.locomotives??1,coaches:model.coaches??5};original.value=JSON.stringify(draft.value);notice.value='';error.value=''}
+function edit(model){if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return;draft.value={...model,formation:model.formation??'fixed',cars:model.cars??6,locomotives:model.locomotives??1,coaches:model.coaches??5};original.value=JSON.stringify(draft.value);notice.value='';error.value='';formError.value='';formNotice.value=''}
 function changeKind(value){draft.value.kind=value;if(value==='freight')draft.value.platform='none';else if(draft.value.platform==='none')draft.value.platform='unspecified'}
 async function submit(){
- if(!props.canEdit||props.busy)return
- try{await props.saveTrain({...draft.value,cars:draft.value.formation==='locomotive'?draft.value.locomotives+draft.value.coaches:draft.value.cars,id:draft.value.id||crypto.randomUUID()});reset();notice.value='열차 임시저장 완료 · 자정 발행 대기'}catch(e){error.value=e.message||'저장하지 못했습니다.';notice.value=''}
+ if(!props.canEdit||props.busy||formSaving.value)return
+ formError.value='';formNotice.value=''
+ const name=draft.value.name.trim(),cars=draft.value.formation==='locomotive'?draft.value.locomotives+draft.value.coaches:draft.value.cars
+ if(!name){formError.value='열차명을 입력해 주세요.';return}
+ if(props.models.some(t=>t.id!==draft.value.id&&t.name.trim().toLowerCase()===name.toLowerCase())){formError.value='같은 이름의 열차가 이미 등록되어 있어요. 기존 열차를 수정하거나 다른 이름을 입력해 주세요.';return}
+ if(!Number.isInteger(cars)||cars<1||cars>200){formError.value='편성은 1~200량의 정수로 입력해 주세요.';return}
+ if(!Number.isInteger(draft.value.maxSpeed)||draft.value.maxSpeed<10||draft.value.maxSpeed>600){formError.value='최고속도는 10~600km/h의 정수로 입력해 주세요.';return}
+ formSaving.value=true
+ try{
+  const payload=normalizeRailTrain({...draft.value,name,cars,id:draft.value.id||crypto.randomUUID()})
+  if(!payload)throw Error('기관차·객차 수 및 열차 설정을 확인해 주세요.')
+  await props.saveTrain(payload);reset();formNotice.value=name+' · '+cars+'량 저장 완료 · 자정 발행 대기'
+ }catch(e){formError.value=e.message||'저장하지 못했습니다.'}finally{formSaving.value=false}
 }
 async function remove(model){if(!props.canEdit||props.busy||!confirm(model.name+' 열차를 삭제할까요?'))return;try{await props.removeTrain(model.id);if(draft.value.id===model.id)reset();notice.value='열차 삭제 발행 예약 완료'}catch(e){error.value=e.message||'삭제하지 못했습니다.'}}
 async function applySettings(){if(!props.canEdit||props.busy||props.hasTimetables)return;try{await props.saveSettings(settingsDraft.value);notice.value='관람 설정 임시저장 완료 · 자정 발행 대기';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
 </script>
 <template>
  <div class="train-editor">
-  <form v-if="canEdit" class="train-panel" aria-label="열차 등록" @submit.prevent="submit">
+  <form v-if="canEdit" class="train-panel" aria-label="열차 등록" novalidate @submit.prevent="submit">
    <div class="heading"><strong>{{draft.id?'열차 수정':'새 열차 등록'}}</strong><button v-if="dirty" type="button" :disabled="busy" @click="cancelEdits">편집 취소</button><button v-else-if="draft.id" type="button" @click="reset">새 열차</button></div>
    <label>열차명<input v-model="draft.name" aria-label="열차명" placeholder="예: KTX-이음" required /></label>
    <label>열차 종류<select :value="draft.kind" aria-label="열차 종류" @change="changeKind($event.target.value)"><option v-for="kind in PREVIEW_TRAIN_KINDS" :key="kind.id" :value="kind.id">{{kind.label}}</option></select></label>
@@ -34,7 +46,8 @@ async function applySettings(){if(!props.canEdit||props.busy||props.hasTimetable
    <div class="fields"><label>승강장 호환<select v-model="draft.platform" :disabled="draft.kind==='freight'" aria-label="열차 승강장 호환"><option v-for="(label,key) in TRAIN_PLATFORM_LABELS" :key="key" :value="key">{{label}}</option></select></label></div>
    <div class="preview-line"><svg viewBox="-18 -8 36 16" width="60" height="28" :style="{width:'60px',height:'28px'}" aria-hidden="true"><RailPreviewGlyph :kind="draft.kind" /></svg><span>{{previewTrainKind(draft.kind).label}}</span></div>
    <label v-if="!hasTimetables" class="check"><input v-model="draft.enabled" type="checkbox" />시범 관람 등장 허용</label>
-   <div class="heading"><span class="hint">열차운행 메뉴에서 운행구간 지정</span><button type="submit" class="save" :disabled="busy||!draft.name.trim()">열차 저장</button></div>
+   <div class="heading"><span class="hint">열차운행 메뉴에서 운행구간 지정</span><button type="submit" class="save" :disabled="busy||formSaving">{{formSaving?'저장 중…':draft.id?'수정 저장':'열차 추가'}}</button></div>
+   <p v-if="formSaving||busy" class="hint" role="status">{{formSaving?'열차 저장 중입니다.':'공용 자료 처리 중입니다. 완료되면 추가할 수 있어요.'}}</p><p v-if="formNotice" role="status" class="notice">{{formNotice}}</p><p v-if="formError" role="alert" class="error">{{formError}}</p>
   </form>
   <section class="train-panel train-list" aria-label="등록된 열차">
    <div class="heading"><strong>등록 열차</strong><span>{{models.length}}종</span></div>

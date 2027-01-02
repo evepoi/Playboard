@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {railPreviewPosition,railStationProfiles} from '../src/lib/rail-preview-geometry.mjs'
 import {buildRailNetwork,defaultTrackConfig,sectionKey} from '../src/lib/rail-network.mjs'
-import {createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind,captureRailPreview,restoreRailPreview,previewPassengerStop} from '../src/lib/rail-preview.mjs'
+import {reconcileRailPreview,createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind,captureRailPreview,restoreRailPreview,previewPassengerStop} from '../src/lib/rail-preview.mjs'
 function simulate(preview,seconds,observe){for(let i=0;i<seconds*10;i++){advanceRailPreview(preview,.1);const occupied=preview.trains.filter(t=>t.leg).map(t=>railPreviewBlockKey(t.leg.sectionId,t.leg.trackId));assert.equal(occupied.length,new Set(occupied).size);for(const t of preview.trains.filter(t=>t.leg))assert.equal(preview.blocks.get(railPreviewBlockKey(t.leg.sectionId,t.leg.trackId)),t.id);observe?.(preview)}}
 test('single track without a passing loop shuttles one train and reserves a whole stretch',()=>{
  const routes=[{name:'A선',stations:['A','B','C']}],settings={[sectionKey('A','B')]:defaultTrackConfig(1),[sectionKey('B','C')]:defaultTrackConfig(1)}
@@ -209,4 +209,16 @@ test('unscheduled preview runs through passenger platforms without dwelling',()=
  const route={name:'관람',stations:['A','B','C']},net=buildRailNetwork([route],{}, {B:{type:'station',stationLayout:{trackCount:2,tracks:[{id:1,role:'main',left:'high'},{id:2,role:'main',left:'high'}]}}}),preview=createRailPreview([route],net,168);let seen=false
  simulate(preview,120,p=>{for(const t of p.trains){if(t.lastLeg?.to==='B')seen=true;assert.notEqual(t.wait,'정차')}})
  assert.ok(seen)
+})
+
+test('editing registered car count refreshes the existing preview fleet without teleporting it',()=>{
+ const routes=[{name:'공용',stations:['A','B','C']}],network=buildRailNetwork(routes)
+ const model={id:'express4',name:'급행',kind:'metro-express',cars:4,maxSpeed:110,platform:'high',weight:3,enabled:true},settings={enabled:true,density:'normal'}
+ const previous=createRailPreview(routes,network,123,[model],settings)
+ simulate(previous,8,()=>{})
+ assert.ok(previous.trains.length)
+ const snapshot=previous.trains.map(t=>[t.id,t.progress,t.station,t.index])
+ const updated=reconcileRailPreview(previous,routes,network,[{...model,cars:8,name:'급행 8량'}],settings)
+ assert.deepEqual(updated.trains.map(t=>[t.id,t.progress,t.station,t.index]),snapshot)
+ assert.ok(updated.trains.every(t=>t.model.cars===8&&t.model.modelName==='급행 8량'))
 })

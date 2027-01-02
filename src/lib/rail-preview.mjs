@@ -335,8 +335,11 @@ export function reconcileRailPreview(previous,routes,network,catalog,settings){
  const target=createRailPreview(routes,network,previous?.rngState,catalog,settings)
  if(!previous||!settings.enabled||previous.topologySignature!==target.topologySignature||!previous.trains.length)return target
  const wanted=new Map(target.trains.map(t=>[t.id,t])),kept=[]
+ // Saved display-only changes must apply to the current fleet without resetting motion.
+ const models=new Map(railPreviewLegend(catalog,settings).filter(m=>m.modelId).map(m=>[m.modelId,m]))
+ const refresh=model=>{const m=models.get(model?.modelId);return m?{...model,modelName:m.modelName,cars:m.cars}:model}
  for(const t of previous.trains){
-  if(wanted.has(t.id)){t.retireAtTerminal=false;wanted.delete(t.id);kept.push(t)}
+  if(wanted.has(t.id)){t.retireAtTerminal=false;wanted.delete(t.id);t.model=refresh(t.model);t.plans=t.plans.map(plan=>({...plan,models:Object.fromEntries(Object.entries(plan.models).map(([d,m])=>[d,refresh(m)]))}));kept.push(t)}
   else if(t.leg||t.lastLeg||t.stationSlot){t.retireAtTerminal=true;kept.push(t)}
  }
  for(const t of wanted.values()){t.queueOrder=previous.nextQueue++;kept.push(t)}

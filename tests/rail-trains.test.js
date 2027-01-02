@@ -22,3 +22,11 @@ test('railway map legend automatically follows enabled train models and preview 
  assert.deepEqual(railPreviewLegend([{...train,enabled:false}]),[])
  assert.deepEqual(railPreviewLegend([train],{enabled:false}),[])
 })
+
+test('a new four-car subway express survives the same owner-stage normalization as existing trains',()=>{
+ const base={railRoutes:[{id:'r',name:'공용',stations:['A','B']}],railTrains:[train],railTimetables:[]}
+ const express={id:'express4',name:'지하철 급행 4량',kind:'metro-express',formation:'fixed',cars:4,maxSpeed:110,platform:'high',weight:3,enabled:true}
+ const draft=upsertRailTrain(base,express),saved=normalizeRailNetworkDraft(draft)
+ assert.ok(saved);assert.deepEqual(saved.railTrains,[train,express])
+ assert.equal(readRailTrains(upsertRailTrain(saved,{...express,cars:6})).find(t=>t.id==='express4').cars,6)
+})
