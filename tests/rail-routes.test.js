@@ -64,3 +64,16 @@ test('station clicks open the existing station settings dialog for the owner wit
  assert.match(world,/:save-node="saveNode" \/>/)
  assert.match(world,/stageRailNetwork\(updateNodeConfig\(railSource.value,name,config,options\)\)/)
 })
+
+test('station settings show adjacent lines and clickable connection nodes, keeping detailed fields contextual',async()=>{
+ const node=await readFile(new URL('../src/components/RailNodeEditor.vue',import.meta.url),'utf8'),diagram=await readFile(new URL('../src/components/RailStationDiagram.vue',import.meta.url),'utf8'),layout=await readFile(new URL('../src/components/RailStationLayoutEditor.vue',import.meta.url),'utf8')
+ assert.match(node,/<RailStationDiagram v-if="fixedPosition&&layoutType"/)
+ assert.match(node,/v-show="!fixedPosition\|\|showBasics\|\|!layoutType"/)
+ assert.match(node,/:focused-track="focusedTrack"/)
+ assert.match(diagram,/network.sections.filter\(e=>e.a===props.node.name\|\|e.b===props.node.name\)/)
+ assert.match(diagram,/railStationDecorations\(local,profiles,point\)/)
+ assert.match(diagram,/railTrackPoints\(e,/)
+ assert.match(diagram,/function connect\(line\)/)
+ assert.match(diagram,/emit\('update:modelValue',normalizeStationLayout\(\{...props.modelValue,approachLinks\}/)
+ assert.match(layout,/props.compact\?layout.value.tracks.filter\(t=>t.id===props.focusedTrack\)/)
+})

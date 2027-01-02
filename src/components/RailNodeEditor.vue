@@ -3,9 +3,14 @@ import {computed,ref,watch,onUnmounted} from 'vue'
 import {normalizeNodeConfig,NODE_TYPES,isSidingType,sidingAccessRows,normalizeStationLayout,isTrackLayoutType,STATION_TRACK_MAX,directionalStationApproaches,initialRailStationLayout} from '../lib/rail-network.mjs'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import RailStationLayoutEditor from './RailStationLayoutEditor.vue'
+import RailStationDiagram from './RailStationDiagram.vue'
 const props=defineProps({nodes:{type:Array,required:true},network:{type:Object,required:true},models:{type:Array,default:()=>[]},initialName:String,fixedPosition:Boolean,busy:Boolean,saveNode:{type:Function,required:true}})
 const emit=defineEmits(['select-position'])
 const selected=ref(''),type=ref('station'),transfer=ref('auto'),transferGroup=ref(''),stopMinutes=ref(1),turnMinutes=ref(2),formationAllowed=ref(false),platform=ref('unspecified'),platformCount=ref(null),platformTracks=ref([]),stationLayout=ref(normalizeStationLayout({trackCount:2})),sidingCount=ref(1),sidingConnections=ref([]),notice=ref(''),error=ref('')
+const showBasics=ref(false),focusedTrack=ref(null),focusedTurnback=ref(null)
+function selectTrack(id){focusedTrack.value=id;focusedTurnback.value=null}
+function selectTurnback(direction){focusedTrack.value=null;focusedTurnback.value=direction}
+watch(()=>stationLayout.value.trackCount,count=>{if(focusedTrack.value>count)focusedTrack.value=null})
 const isPassing=computed(()=>type.value==='passing')
 const nodeTypes=computed(()=>Object.fromEntries(Object.entries(NODE_TYPES).filter(([key])=>key!=='turnback'||type.value==='turnback')))
 const layoutType=computed(()=>isTrackLayoutType(type.value))
@@ -42,6 +47,9 @@ defineExpose({hasUnsavedChanges:()=>dirtyForm.value})
   <div v-if="!fixedPosition" class="node-header"><strong>역·폐역·차고지·유치선·웨이포인트 설정</strong><span>{{nodes.length}}개 위치</span></div>
   <label v-if="!fixedPosition">위치<select :value="selected" aria-label="역·차고지·유치선·웨이포인트 선택" @change="changeSelected($event.target.value);$event.target.value=selected"><option v-for="n in nodes" :key="n.name" :value="n.name">{{n.name}}{{n.routes.length>1?' · 공용':''}}</option></select></label>
   <template v-if="node">
+   <RailStationDiagram v-if="fixedPosition&&layoutType" v-model="stationLayout" :node="node" :node-type="type" :network="network" :selected-track="focusedTrack" :busy="busy" @select-track="selectTrack" @select-turnback="selectTurnback" />
+   <div v-if="fixedPosition" class="station-quick-actions"><button type="button" :aria-expanded="showBasics" @click="showBasics=!showBasics">{{showBasics?'기본 설정 접기':'역 기본 설정'}}</button><button v-if="layoutType" type="button" @click="selectTurnback('up')">{{approachSummary[0].sections.map(s=>s.name).join(' · ')||'상행'}} 회차선</button><button v-if="layoutType" type="button" @click="selectTurnback('down')">{{approachSummary[1].sections.map(s=>s.name).join(' · ')||'하행'}} 회차선</button></div>
+   <div class="station-basic-fields" v-show="!fixedPosition||showBasics||!layoutType">
    <div class="node-fields">
     <label>유형<select :value="type" aria-label="위치 유형" @change="changeType($event.target.value)"><option v-for="(label,key) in nodeTypes" :key="key" :value="key" :disabled="key==='turnback'">{{key==='turnback'?'기존 회차유치선':label}}</option></select></label>
     <label v-if="type==='station'">환승역<select v-model="transfer" aria-label="환승역 설정"><option value="auto">자동 (공용구간 연결)</option><option value="yes">환승역</option><option value="no">일반역</option></select></label>
@@ -63,12 +71,16 @@ defineExpose({hasUnsavedChanges:()=>dirtyForm.value})
     <p>실제 연결된 인접 구간의 선로와 진입·출고 방향을 선택하세요. 본선 최대 4선과는 별도입니다.</p>
     <label v-for="row in sidingRows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="siding-option"><input type="checkbox" :checked="row.enabled" @change="toggleSiding(row,$event.target.checked)" /><span>{{row.direction==='toward'?'진입':'출고'}} · {{row.trackId}}번 선로 · {{row.label}}</span></label>
    </div>
-   <RailStationLayoutEditor v-if="layoutType" v-model="stationLayout" :network="network" :models="models" :name="node.name" :node-type="type" :pass-only="isPassing" :turnback-only="turnbackType" hide-turnbacks />
+   </div>
+   <RailStationLayoutEditor v-if="layoutType&&(!fixedPosition||showBasics||focusedTrack!==null)" v-model="stationLayout" :network="network" :models="models" :name="node.name" :node-type="type" :pass-only="isPassing" :turnback-only="turnbackType" hide-turnbacks :compact="fixedPosition" :focused-track="focusedTrack" :show-general="showBasics" />
+   <RailStationLayoutEditor v-if="fixedPosition&&layoutType&&focusedTurnback" v-model="stationLayout" :network="network" :models="models" :name="node.name" :node-type="type" turnbacks-only compact :focused-turnback="focusedTurnback" />
    <div class="node-footer"><span v-if="notice" role="status">{{notice}}</span><span v-if="error" class="error" role="alert">{{error}}</span><button v-if="dirtyForm" type="button" :disabled="busy" @click="cancelEdit">편집 취소</button><button type="button" :disabled="busy" @click="save">위치 저장</button></div>
   </template>
  </section>
 </template>
 <style scoped>
+.station-basic-fields{display:grid;gap:10px}.station-quick-actions{display:flex;flex-wrap:wrap;gap:6px}.station-quick-actions button{background:#253347;color:#e8edf5;border:1px solid #45546a}
+
 .node-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:16px;border:1px solid #344154;background:#172131;border-radius:10px;min-width:0}.node-header,.node-footer{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.node-header strong{font-size:15px}.node-header span,.node-footer span,p{font:12px/1.5 system-ui;color:#aab8ca;margin:0}.node-footer button{margin-left:auto}
 .approach-summary{display:flex;flex-wrap:wrap;gap:6px 12px;padding:8px;background:#101722;border-radius:6px;color:#b9c7d8;font-size:12px}.approach-summary small{flex:1 0 100%;color:#aab8ca;font:11px/1.4 system-ui}.node-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}label{display:grid;gap:5px;font:600 12px/1.45 system-ui;color:#b9c7d8;min-width:0}select,input{min-width:0;width:100%;min-height:38px;box-sizing:border-box;padding:7px 10px;background:#101722;color:#e8edf5;border:1px solid #45546a;border-radius:6px;font:14px system-ui}
 button{appearance:none;width:auto;min-width:0;min-height:36px;padding:7px 12px;border:1px solid #d8b97e;background:#d8b97e;color:#172131;border-radius:6px;font:600 12px system-ui;white-space:nowrap;box-shadow:none}button:disabled{opacity:.5}.node-footer .error{color:#eda6a6}

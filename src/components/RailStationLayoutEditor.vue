@@ -1,9 +1,11 @@
 <script setup>
 import {computed} from 'vue'
 import {normalizeStationLayout,stationTrackPlatforms,STATION_TRACK_MAX,STATION_PLATFORM_SEQUENCES,STATION_TRACK_ROLES,STATION_DIRECTIONS,TRACK_PLATFORM_TYPES,stationApproaches,directionalStationApproaches,railStationDirectionLabel,resolveTurnbackApproach,terminalTurnbackApproach,normalizeApproachTracks,defaultApproachTracks,turnbackLayoutForSection} from '../lib/rail-network.mjs'
-const props=defineProps({modelValue:{type:Object,required:true},network:{type:Object,required:true},models:{type:Array,default:()=>[]},name:{type:String,required:true},passOnly:Boolean,turnbackOnly:Boolean,hideTurnbacks:Boolean,turnbacksOnly:Boolean,nodeType:{type:String,default:'station'}})
+const props=defineProps({modelValue:{type:Object,required:true},network:{type:Object,required:true},models:{type:Array,default:()=>[]},name:{type:String,required:true},passOnly:Boolean,turnbackOnly:Boolean,hideTurnbacks:Boolean,turnbacksOnly:Boolean,compact:Boolean,focusedTrack:Number,focusedTurnback:String,showGeneral:Boolean,nodeType:{type:String,default:'station'}})
 const emit=defineEmits(['update:modelValue'])
 const layout=computed(()=>props.modelValue)
+const displayedTracks=computed(()=>props.compact?layout.value.tracks.filter(t=>t.id===props.focusedTrack):layout.value.tracks)
+const displayedTurnbacks=computed(()=>props.compact&&props.focusedTurnback?[props.focusedTurnback]:['up','down'])
 const roles=computed(()=>Object.fromEntries(Object.entries(STATION_TRACK_ROLES).filter(([key])=>props.turnbackOnly?['main','secondary','turnback'].includes(key):key!=='turnback')))
 const approaches=computed(()=>stationApproaches(props.network,props.name))
 function change(config){const tracks=props.turnbackOnly||props.turnbacksOnly?config.tracks:config.tracks.map(t=>t.role==='siding'?t:{...t,role:'main'});emit('update:modelValue',normalizeStationLayout({...config,tracks},props.nodeType))}
@@ -46,11 +48,11 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
 </script>
 <template>
  <section class="station-layout" :aria-label="turnbacksOnly?'회차선 설정':'역 내부 선로 배치'">
-  <template v-if="!turnbacksOnly"><div class="layout-head"><strong>{{turnbackOnly?'회차유치선 선로 배치':passOnly?'대피신호장 선로 배치':'역 내부 선로 배치'}}</strong><span>{{layout.trackCount}}선 · 위에서 설정한 선로 수 적용</span></div>
-  <p>선로 번호는 {{directionLabel('up')}} 쪽 가장 바깥부터 1번, 2번 순서입니다. 번호와 통행 방향은 별개입니다. {{turnbackOnly?'회차선 위치와 종단/연결을 지정합니다.':'승강장과 통행 방향으로 정차를 결정합니다. 실제 선로 연결과 회차선은 분기선로 메뉴에서 설정합니다.'}}</p>
-  <label v-if="!passOnly&&!turnbackOnly">역 전체 고상·저상홈 배치<select aria-label="역 전체 승강장 배치 순서" :value="layout.platformSequence??'parallel'" @change="change({...layout,platformSequence:$event.target.value})"><option v-for="(label,key) in STATION_PLATFORM_SEQUENCES" :key="key" :value="key">{{label}}</option></select></label>
-  <p v-if="!passOnly&&!turnbackOnly">순차 배치는 철도망 위에서 아래로 보이는 순서입니다. 열차는 자신에게 맞는 승강장 위치에 정차합니다.</p>
-  <div v-for="t in layout.tracks" :key="t.id" class="station-track">
+  <template v-if="!turnbacksOnly"><template v-if="!compact"><div class="layout-head"><strong>{{turnbackOnly?'회차유치선 선로 배치':passOnly?'대피신호장 선로 배치':'역 내부 선로 배치'}}</strong><span>{{layout.trackCount}}선 · 위에서 설정한 선로 수 적용</span></div>
+  <p>선로 번호는 {{directionLabel('up')}} 쪽 가장 바깥부터 1번, 2번 순서입니다. 번호와 통행 방향은 별개입니다. {{turnbackOnly?'회차선 위치와 종단/연결을 지정합니다.':'승강장과 통행 방향으로 정차를 결정합니다. 실제 선로 연결과 회차선은 분기선로 메뉴에서 설정합니다.'}}</p></template>
+  <label v-if="!passOnly&&!turnbackOnly&&(!compact||showGeneral)">역 전체 고상·저상홈 배치<select aria-label="역 전체 승강장 배치 순서" :value="layout.platformSequence??'parallel'" @change="change({...layout,platformSequence:$event.target.value})"><option v-for="(label,key) in STATION_PLATFORM_SEQUENCES" :key="key" :value="key">{{label}}</option></select></label>
+  <p v-if="!passOnly&&!turnbackOnly&&!compact">순차 배치는 철도망 위에서 아래로 보이는 순서입니다. 열차는 자신에게 맞는 승강장 위치에 정차합니다.</p>
+  <div v-for="t in displayedTracks" :key="t.id" class="station-track">
    <strong>{{directionLabel(t.direction)}} · {{t.id}}번 선로</strong>
    <div class="track-fields">
     <label v-if="turnbackOnly">선로 구분<select :aria-label="'역내 '+t.id+'번 선로 구분'" :value="t.role" @change="trackChange(t.id,'role',$event.target.value)"><option v-for="(label,key) in roles" :key="key" :value="key">{{label}}</option></select></label>
@@ -77,8 +79,8 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
   </div>
   </template>
   <template v-if="!passOnly&&!turnbackOnly&&!hideTurnbacks"><strong class="turnback-title">회차선 설정 여부</strong>
-  <p>회차선은 다음 역 방면에 맞춰 구간을 자동 지정합니다. 회차선 설정을 켜면 바로 전체 선로를 배치할 수 있습니다.</p>
-  <div v-for="direction in ['up','down']" :key="direction" class="station-track">
+  <p v-if="!compact">회차선은 다음 역 방면에 맞춰 구간을 자동 지정합니다. 회차선 설정을 켜면 바로 전체 선로를 배치할 수 있습니다.</p>
+  <div v-for="direction in displayedTurnbacks" :key="direction" class="station-track">
    <strong>{{directionLabel(direction)}} 회차선</strong>
    <label>회차선 사용<select :value="layout.turnbacks[direction].count?'yes':'no'" @change="setTurnbackEnabled(direction,$event.target.value==='yes')"><option value="no">없음</option><option value="yes">있음</option></select></label>
    <template v-if="layout.turnbacks[direction].count">
