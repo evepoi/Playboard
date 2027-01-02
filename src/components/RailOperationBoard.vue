@@ -28,7 +28,7 @@ function loadView(){
   selectedSection:props.network.sections.find(s=>s.a+' ↔ '+s.b+' 선로 정보'===section?.getAttribute('aria-label'))?.id??null,
   top:scroll?.scrollTop??0,left:scroll?.scrollLeft??0}
 }
-const savedView=loadView(),networkScroll=ref(null),gridZoom=ref(Number.isFinite(savedView.zoom)&&savedView.zoom>=.25&&savedView.zoom<=2?savedView.zoom:1)
+const savedView=loadView(),networkScroll=ref(null),gridZoom=ref(Number.isFinite(savedView.zoom)&&savedView.zoom>=.05&&savedView.zoom<=8?savedView.zoom:1)
 const selected=ref(props.network.stations.some(n=>n.name===savedView.selected&&n.type==='station')?savedView.selected:null)
 watch(()=>props.network.stations,nodes=>{if(!nodes.some(n=>n.name===selected.value&&n.type==='station'))selected.value=null})
 const station=computed(()=>props.network.stations.find(n=>n.name===selected.value))
@@ -62,7 +62,7 @@ function gridClick(event){if(props.editable&&props.drawing?.mode&&props.drawing.
 function turnbackClick(item,event){if(!props.editable)return;if(props.drawing?.mode==='draw'&&props.drawing?.drawingStarted||props.drawing?.mode==='move'){gridClick(event);return}const points=item.points.map(p=>verticalRailPoint(p)).map(p=>({x:p.x/RAIL_WORLD_GRID,y:p.y/RAIL_WORLD_GRID}));emit('edit-turnback',{id:item.id,name:item.name,direction:item.direction,index:Number(item.id.slice(item.id.lastIndexOf(':')+1)),points},gridAt(event))}
 function gridDoubleClick(event){if(props.editable&&props.drawing?.mode==='draw'){event.preventDefault();const p=gridAt(event);if(p)emit('draw-finish',p)}}
 function edgeClick(edge,event){if(!props.editable)return;if(props.drawing?.mode==='draw'&&props.drawing?.drawingStarted||props.drawing?.mode==='move'){gridClick(event);return}emit('edit-section',edge.id,gridAt(event))}
-async function gridWheel(event){if(!props.gridMode)return;event.preventDefault();const scroll=networkScroll.value;if(!scroll)return;const r=scroll.getBoundingClientRect(),old=gridZoom.value,next=Math.max(.25,Math.min(2,Math.round((old+(event.deltaY<0?.1:-.1))*100)/100));if(next===old)return
+async function gridWheel(event){if(!props.gridMode)return;event.preventDefault();const scroll=networkScroll.value;if(!scroll)return;const r=scroll.getBoundingClientRect(),old=gridZoom.value,next=Math.max(.05,Math.min(8,old*Math.exp(event.deltaY<0?.15:-.15)));if(next===old)return
  const x=event.clientX-r.left,y=event.clientY-r.top,l=(scroll.scrollLeft+x)/old,t=(scroll.scrollTop+y)/old
  gridZoom.value=next;await nextTick();scroll.scrollLeft=l*next-x;scroll.scrollTop=t*next-y;saveView()
 }
@@ -195,7 +195,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
    <div v-if="directionWarnings.length" class="direction-warnings" aria-label="운행 방향 제한"><div v-for="(w,i) in directionWarnings" :key="w.route+w.direction+i"><strong>{{w.route}} · {{w.reason??((w.direction==='forward'?'순방향':'역방향')+' '+(w.partials?'부분 운행':'운행 불가'))}}</strong><span v-if="!w.reason">{{w.blocked.length?w.blocked.join(' · '):'전 구간 공통 허용 열차 종류 없음'}}</span></div><small>노선 설정의 선로별 통행 방향과 허용 열차를 확인하세요.</small></div>
    <div class="train-kind-legend" aria-label="열차 도식 종류"><span v-for="kind in legendModels" :key="kind.modelId??kind.id"><svg width="36" height="16" viewBox="-18 -8 36 16" :style="{width:'36px',height:'16px'}" aria-hidden="true"><RailPreviewGlyph :kind="kind.id" /></svg>{{kind.label}}</span><span v-if="!legendModels.length">{{timetableMode?'유효한 시간표 없음':previewSettings.enabled?'등장 허용 열차 없음':'시범 운행 중지'}}</span></div>
    <div class="network-legend"><span>○ 운영중역</span><span>◌ 건설중역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>▱ 대피신호장</span><span>□ 차고지</span><span>▤ 유치선</span><span>⇄ 회차유치선</span><span v-if="layout.transferLinks.length">금색 점선: 환승 연결</span><span>금색: 공용구간</span><span>청록: 폐색 점유 · 복선 1km</span><span>보라색: 대피·유치·회차선</span><span>황색/하늘색: 고상/저상홈 · 회색: 승강장</span></div>
-   <label v-if="gridMode" class="grid-zoom">월드판 확대율 <input type="range" v-model.number="gridZoom" min=".25" max="2" step=".05" aria-label="월드판 확대율" @change="saveView"/><span>{{Math.round(gridZoom*100)}}%</span></label>
+   <label v-if="gridMode" class="grid-zoom">월드판 확대율 <input type="range" v-model.number="gridZoom" min=".05" max="8" step=".05" aria-label="월드판 확대율" @change="saveView"/><span>{{Math.round(gridZoom*100)}}%</span></label>
    <div ref="networkScroll" class="network-scroll" data-pb-scroll="rail-network" aria-label="공용 철도망" @wheel="gridWheel" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerleave="clearRubberBand" @pointerup="pointerUp" @pointercancel="pointerUp" @lostpointercapture="pointerUp" @contextmenu="contextMenu">
     <div class="network-plane" :class="{'world-grid':gridMode}" :style="gridMode?{...mapSize,zoom:gridZoom}:mapSize" :tabindex="editable?0:undefined" @click.self="gridClick" @dblclick.self="gridDoubleClick" @keydown.enter.self.prevent="editable&&drawing?.mode==='draw'&&emit('draw-finish')">
      <svg class="track-map" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="mapSize" aria-label="철도 선로">
