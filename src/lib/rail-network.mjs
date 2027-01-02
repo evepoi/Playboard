@@ -1,10 +1,11 @@
 export const TRAIN_TYPES=['전철','일반열차','고속열차','초고속열차','화물열차']
 export const TRACK_LABELS={1:'단선',2:'복선',3:'3선',4:'복복선'}
 export const TRACK_DIRECTIONS=['forward','reverse','both']
-export const NODE_TYPES={station:'운영역',closed:'폐역',junction:'웨이포인트',depot:'차고지',siding:'유치선',turnback:'회차유치선'}
+export const NODE_TYPES={station:'운영역',closed:'폐역',junction:'웨이포인트',passing:'대피신호장',depot:'차고지',siding:'유치선',turnback:'회차유치선'}
 export const PLATFORM_TYPES={unspecified:'미설정',high:'고상홈',low:'저상홈',mixed:'고상·저상홈'}
 export const TRACK_PLATFORM_TYPES={unspecified:'미설정',high:'고상홈',low:'저상홈',mixed:'고상·저상홈',none:'승강장 없음'}
 export const isStationType=type=>type==='station'||type==='closed'
+export const isTrackLayoutType=type=>isStationType(type)||type==='passing'
 export const isSidingType=type=>type==='siding'||type==='turnback'
 export const STATION_TRACK_ROLES={unspecified:'미설정',main:'본선',secondary:'부본선',passing:'통과선',loop:'대피선',siding:'유치선'}
 export const STATION_DIRECTIONS={unspecified:'미설정',up:'상행',down:'하행',both:'양방향'}
@@ -74,7 +75,11 @@ export function normalizeNodeConfig(input){
    if(index<0)platformTracks.push(item);else platformTracks[index]=item
   }
  }
- const stationLayout=isStationType(type)?normalizeStationLayout(input?.stationLayout):null
+ const stationLayout=isTrackLayoutType(type)?normalizeStationLayout(input?.stationLayout):null
+ if(type==='passing'&&stationLayout){
+  for(const t of stationLayout.tracks){t.left='none';t.right='none'}
+  for(const direction of ['up','down'])stationLayout.turnbacks[direction]={count:0,approach:'',trackIds:[]}
+ }
  const sidingCount=Number(input?.sidingCount)
  const sidingConnections=[]
  if(isSidingType(type)&&Array.isArray(input?.sidingConnections)){

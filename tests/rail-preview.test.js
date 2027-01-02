@@ -86,3 +86,6 @@ test('random new services may depart at intermediate operating stations, never a
  simulate(p,300,x=>{for(const t of x.trains)if(t.wait==='중간역 출발 대기'){appeared=true;assert.equal(t.station,'C');assert.equal(t.lastLeg,null);assert.ok(t.index>0);assert.equal(t.leg,null)}})
  assert.ok(appeared)
 })
+
+test('a passing signal can host a single-track meet without an ordinary passenger stop',()=>{const routes=[{name:'단선',stations:['A','대피','B']}],settings={[sectionKey('A','대피')]:defaultTrackConfig(1),[sectionKey('대피','B')]:defaultTrackConfig(1)},network=buildRailNetwork(routes,settings,{대피:{type:'passing',stationLayout:{trackCount:2,tracks:[{id:2,role:'loop'}]}}}),p=createRailPreview(routes,network,42);assert.equal(p.trains.length,2);let meeting=false;simulate(p,45,x=>{if(x.trains.some(t=>t.station==='대피'&&t.wait==='대피선 교행 대기'))meeting=true});assert.ok(meeting)})
+test('a later train cannot pass an earlier arrival waiting for the same next block',()=>{const routes=[{name:'복선',stations:['A','B','C']}],p=createRailPreview(routes,buildRailNetwork(routes),7),[a,b]=p.trains.filter(t=>t.direction==='forward');Object.assign(a,{station:'A',index:0,dwell:2,queueOrder:0});Object.assign(b,{station:'A',index:0,dwell:0,queueOrder:1});advanceRailPreview(p,.1);assert.equal(b.leg,null);assert.equal(b.wait,'선행 열차 대기');simulate(p,20)})

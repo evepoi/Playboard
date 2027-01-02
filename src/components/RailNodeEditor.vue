@@ -6,6 +6,7 @@ const props=defineProps({nodes:{type:Array,required:true},network:{type:Object,r
 const selected=ref(''),type=ref('station'),platform=ref('unspecified'),platformCount=ref(null),platformTracks=ref([]),stationLayout=ref(normalizeStationLayout({trackCount:2})),sidingCount=ref(1),sidingConnections=ref([]),notice=ref(''),error=ref('')
 const rows=computed(()=>nodePlatformRows(props.network,selected.value,platformTracks.value))
 const stationType=computed(()=>isStationType(type.value))
+const isPassing=computed(()=>type.value==='passing')
 const sidingType=computed(()=>isSidingType(type.value))
 const sidingRows=computed(()=>sidingAccessRows(props.network,selected.value,sidingConnections.value))
 function toggleSiding(row,enabled){
@@ -33,6 +34,7 @@ async function save(){if(!node.value||props.busy)return;try{if(stationType.value
     <label v-if="stationType">승강장 수<input type="number" v-model.number="platformCount" :min="type==='closed'?0:1" step="1" aria-label="승강장 수" placeholder="미설정" /></label>
    </div>
    <p v-if="type==='junction'">다른 공용구간에 같은 이름을 작성하면 이 위치에서 연결됩니다.</p>
+   <p v-if="isPassing">승객용 승강장 없는 교행·통과 지점입니다. 역내 선로에서 본선·대피선 구분을 지정하세요.</p>
    <p v-if="type==='depot'">차고지는 공용구간의 연결 지점으로 표시됩니다. 차량 배치와 출입은 열차 설정에서 구성합니다.</p>
    <div v-if="sidingType" class="platform-tracks siding-settings">
     <strong>{{NODE_TYPES[type]}} 설정</strong>
@@ -42,7 +44,7 @@ async function save(){if(!node.value||props.busy)return;try{if(stationType.value
     <p>실제 연결된 인접 구간의 선로와 진입·출고 방향을 선택하세요. 본선 최대 4선과는 별도입니다.</p>
     <label v-for="row in sidingRows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="siding-option"><input type="checkbox" :checked="row.enabled" @change="toggleSiding(row,$event.target.checked)" /><span>{{row.direction==='toward'?'진입':'출고'}} · {{row.trackId}}번 선로 · {{row.label}}</span></label>
    </div>
-   <RailStationLayoutEditor v-if="stationType" v-model="stationLayout" :network="network" :name="node.name" />
+   <RailStationLayoutEditor v-if="stationType||isPassing" v-model="stationLayout" :network="network" :name="node.name" :pass-only="isPassing" />
    <details v-if="stationType && rows.length && platformTracks.length" class="platform-tracks legacy-platforms"><summary>기존 구간별 승강장 정보</summary>
     <strong>선로·방향별 승강장</strong>
     <p>인접 구간의 선로 번호와 열차 진행 방향 기준으로 좌·우 하차 승강장을 설정하세요.</p>

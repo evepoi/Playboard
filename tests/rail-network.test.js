@@ -134,3 +134,5 @@ test('station interior track arrangement is independent of mainline and turnback
 })
 
 test('reducing a multi-track section to one track defaults to two-way traffic without altering explicit single-track settings',()=>{assert.equal(resizeTrackConfig(defaultTrackConfig(2),1).tracks[0].direction,'both');const single=defaultTrackConfig(1);single.tracks[0].direction='forward';assert.equal(resizeTrackConfig(single,1).tracks[0].direction,'forward')})
+
+test('passing signal location has its own track plan but no passenger platform or turnback facilities',()=>{const save=updateNodeConfig({},'대피',{type:'passing',platform:'high',platformCount:2,stationLayout:{trackCount:2,tracks:[{id:2,role:'loop',left:'high'}],turnbacks:{up:{count:1}}}});const n=buildRailNetwork([{name:'단선',stations:['A','대피','B']}],{},save.railNodeSettings).stations[1];assert.equal(n.type,'passing');assert.equal(n.platformCount,null);assert.equal(n.stationLayout.tracks[1].role,'loop');assert.equal(n.stationLayout.tracks[1].left,'none');assert.equal(n.stationLayout.turnbacks.up.count,0)})

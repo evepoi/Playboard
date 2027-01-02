@@ -1,7 +1,7 @@
 <script setup>
 import {computed} from 'vue'
 import {normalizeStationLayout,stationTrackPlatforms,STATION_TRACK_MAX,STATION_TRACK_ROLES,STATION_DIRECTIONS,TRACK_PLATFORM_TYPES,stationApproaches} from '../lib/rail-network.mjs'
-const props=defineProps({modelValue:{type:Object,required:true},network:{type:Object,required:true},name:{type:String,required:true}})
+const props=defineProps({modelValue:{type:Object,required:true},network:{type:Object,required:true},name:{type:String,required:true},passOnly:Boolean})
 const emit=defineEmits(['update:modelValue'])
 const layout=computed(()=>props.modelValue)
 const approaches=computed(()=>stationApproaches(props.network,props.name))
@@ -14,20 +14,20 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
 </script>
 <template>
  <section class="station-layout" aria-label="역 내부 선로 배치">
-  <div class="layout-head"><strong>역 내부 선로 배치</strong><label>역내 선로 수<input type="number" :value="layout.trackCount" min="1" :max="STATION_TRACK_MAX" step="1" aria-label="역내 선로 수" @change="resize($event.target.value)" /></label></div>
+  <div class="layout-head"><strong>{{passOnly?'대피신호장 선로 배치':'역 내부 선로 배치'}}</strong><label>역내 선로 수<input type="number" :value="layout.trackCount" min="1" :max="STATION_TRACK_MAX" step="1" aria-label="역내 선로 수" @change="resize($event.target.value)" /></label></div>
   <p>역간 본선과 별개로 상행 진행 방향을 바라본 좌측부터 1번, 2번 순서로 설정하세요. 아래 순서가 실제 역 배치입니다.</p>
   <div v-for="t in layout.tracks" :key="t.id" class="station-track">
    <strong>{{t.id}}번 선로</strong>
    <div class="track-fields">
     <label>선로 구분<select :aria-label="'역내 '+t.id+'번 선로 구분'" :value="t.role" @change="trackChange(t.id,'role',$event.target.value)"><option v-for="(label,key) in STATION_TRACK_ROLES" :key="key" :value="key">{{label}}</option></select></label>
     <label>통행 방향<select :aria-label="'역내 '+t.id+'번 선로 통행 방향'" :value="t.direction" @change="trackChange(t.id,'direction',$event.target.value)"><option v-for="(label,key) in STATION_DIRECTIONS" :key="key" :value="key">{{label}}</option></select></label>
-    <label>상행 기준 좌측<select :aria-label="'역내 '+t.id+'번 선로 좌측 승강장'" :value="t.left" @change="trackChange(t.id,'left',$event.target.value)"><option v-for="(label,key) in TRACK_PLATFORM_TYPES" :key="key" :value="key">{{label}}</option></select></label>
-    <label>상행 기준 우측<select :aria-label="'역내 '+t.id+'번 선로 우측 승강장'" :value="t.right" @change="trackChange(t.id,'right',$event.target.value)"><option v-for="(label,key) in TRACK_PLATFORM_TYPES" :key="key" :value="key">{{label}}</option></select></label>
+    <label v-if="!passOnly">상행 기준 좌측<select :aria-label="'역내 '+t.id+'번 선로 좌측 승강장'" :value="t.left" @change="trackChange(t.id,'left',$event.target.value)"><option v-for="(label,key) in TRACK_PLATFORM_TYPES" :key="key" :value="key">{{label}}</option></select></label>
+    <label v-if="!passOnly">상행 기준 우측<select :aria-label="'역내 '+t.id+'번 선로 우측 승강장'" :value="t.right" @change="trackChange(t.id,'right',$event.target.value)"><option v-for="(label,key) in TRACK_PLATFORM_TYPES" :key="key" :value="key">{{label}}</option></select></label>
    </div>
-   <p v-if="t.direction==='up'||t.direction==='both'">상행 하차: {{sideText(t,'up')}}</p>
-   <p v-if="t.direction==='down'||t.direction==='both'">하행 하차: {{sideText(t,'down')}}</p>
+   <p v-if="!passOnly&&(t.direction==='up'||t.direction==='both')">상행 하차: {{sideText(t,'up')}}</p>
+   <p v-if="!passOnly&&(t.direction==='down'||t.direction==='both')">하행 하차: {{sideText(t,'down')}}</p>
   </div>
-  <strong class="turnback-title">역 앞 회차선</strong>
+  <template v-if="!passOnly"><strong class="turnback-title">역 앞 회차선</strong>
   <p>상행·하행 각각 회차선 수와 역 접근 위치를 정합니다. 0은 회차선 없음이며 실제 회차 운행은 열차 설정에서 사용합니다.</p>
   <div v-for="direction in ['up','down']" :key="direction" class="station-track">
    <strong>{{STATION_DIRECTIONS[direction]}} 방향 회차선</strong>
@@ -36,7 +36,7 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
     <label v-if="layout.turnbacks[direction].count">역 앞 접근 구간<select :aria-label="STATION_DIRECTIONS[direction]+' 회차선 접근 구간'" :value="layout.turnbacks[direction].approach" @change="turnbackChange(direction,'approach',$event.target.value)"><option value="">미설정 / 노선 연장 예정</option><option v-for="a in approaches" :key="a.id" :value="a.id">{{a.name}} ↔ {{name}}</option></select></label>
    </div>
    <div v-if="layout.turnbacks[direction].count" class="connection-list"><span>연결 역내 선로</span><label v-for="t in layout.tracks" :key="t.id"><input type="checkbox" :aria-label="STATION_DIRECTIONS[direction]+' 회차선 '+t.id+'번 연결'" :checked="layout.turnbacks[direction].trackIds.includes(t.id)" @change="toggleTrack(direction,t.id,$event.target.checked)" />{{t.id}}번</label></div>
-  </div>
+  </div></template>
  </section>
 </template>
 <style scoped>
