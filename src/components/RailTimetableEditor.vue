@@ -1,13 +1,14 @@
 <script setup>
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
-import {allowedTimetableTracks,resolveRailTimetable,railTimetableConflicts,formatRailTime} from '../lib/rail-timetable.mjs'
+import {allowedTimetableTracks,resolveRailTimetable,railTimetableConflicts,formatRailTime,findRailTimetablePath,railTimetableCommonSections} from '../lib/rail-timetable.mjs'
 import {railStationCanStop} from '../lib/rail-preview-geometry.mjs'
 import {NODE_TYPES,stationApproaches,sectionKey} from '../lib/rail-network.mjs'
 const props=defineProps({routes:Array,network:Object,models:Array,timetables:Array,canEdit:Boolean,busy:Boolean,saveTimetable:Function,removeTimetable:Function})
 const blank=()=>({id:'',name:'',modelId:'',departure:'',enabled:true,path:[],legs:[],dwell:[],turnIndex:0,turnMinutes:2,turnMode:'station',turnTrack:1})
-const draft=ref(blank()),routeId=ref(''),from=ref(0),to=ref(1),extension=ref(''),original=ref(JSON.stringify(draft.value)),notice=ref(''),error=ref('')
-const route=computed(()=>props.routes.find(r=>r.id===routeId.value))
+const draft=ref(blank()),from=ref(''),to=ref(''),original=ref(JSON.stringify(draft.value)),notice=ref(''),error=ref('')
+const stationOptions=computed(()=>props.network.stations.filter(n=>n.type==='station'))
+const pathError=computed(()=>from.value&&to.value&&from.value!==to.value&&!draft.value.path.length?'연결된 공용구간이 없습니다. 노선 연결을 확인해 주세요.':'')
 const model=computed(()=>props.models.find(m=>m.id===draft.value.modelId))
 const outbound=computed(()=>draft.value.path.slice(0,draft.value.turnIndex+1))
 const basePath=computed(()=>draft.value.turnMode==='yard'?outbound.value.slice(0,-1):outbound.value)
@@ -15,21 +16,18 @@ const terminal=computed(()=>props.network.stations.find(n=>n.name===basePath.val
 const turnOptions=computed(()=>{
  const n=terminal.value;if(!n)return []
  const choices=n.type==='station'?[{id:'station',label:'종착역에서 회차'}]:[]
- for(const dir of ['up','down'])if(n.stationLayout?.turnbacks?.[dir]?.count)choices.push({id:dir,label:(dir==='up'?'상행':'하행')+' 역 앞 회차선'})
  for(const a of stationApproaches(props.network,n.name))if(props.network.stations.find(x=>x.name===a.name)?.type==='turnback'&&!basePath.value.includes(a.name))choices.push({id:'yard:'+a.name,label:a.name+'에서 회차'})
  if(n.type==='turnback')choices.push({id:'yard:'+n.name,label:n.name+'에서 회차'})
  return choices
 })
 const yardTracks=computed(()=>{const n=props.network.stations.find(n=>n.name===outbound.value.at(-1));return (n?.stationLayout?.tracks??[]).filter(t=>t.role==='turnback'&&(!t.approach||stationApproaches(props.network,n.name).some(a=>a.id===t.approach&&a.name===outbound.value.at(-2))))})
 const turnSelection=computed(()=>draft.value.turnMode==='yard'?'yard:'+outbound.value.at(-1):draft.value.turnMode)
-const neighbors=computed(()=>stationApproaches(props.network,basePath.value.at(-1)).filter(x=>!basePath.value.includes(x.name)&&props.network.stations.find(n=>n.name===x.name)?.type!=='turnback'))
+const commonSections=computed(()=>railTimetableCommonSections(props.network,basePath.value))
 const trackChoices=(i)=>allowedTimetableTracks(props.network,draft.value.path[i],draft.value.path[i+1],model.value)
-function resetLegs(path){draft.value.path=path;draft.value.legs=path.slice(1).map((n,i)=>({trackId:allowedTimetableTracks(props.network,path[i],n,model.value)[0]?.id??0,minutes:3}));draft.value.dwell=path.map(()=>0)}
-function setOutbound(path,mode='station',yard=''){const out=mode==='yard'&&yard&&path.at(-1)!==yard?[...path,yard]:path;draft.value.turnIndex=out.length-1;draft.value.turnMode=mode;draft.value.turnTrack=1;resetLegs([...out,...out.slice(0,-1).reverse()]);if(mode==='yard')draft.value.turnTrack=yardTracks.value[0]?.id??1;extension.value=''}
-function chooseRoute(id){routeId.value=id;from.value=0;to.value=Math.max(1,(route.value?.stations.length??2)-1)}
-function useRoute(){if(!route.value||from.value===to.value)return;const lo=Math.min(from.value,to.value),hi=Math.max(from.value,to.value);const path=route.value.stations.slice(lo,hi+1);if(from.value>to.value)path.reverse();setOutbound(path)}
-function extend(){if(extension.value)setOutbound([...basePath.value,extension.value])}
-function chooseTurn(value){const path=basePath.value;if(value.startsWith('yard:'))setOutbound(path,'yard',value.slice(5));else setOutbound(path,value)}
+function resetLegs(path,previous=null){const oldLegs=new Map(),oldStops=new Map();if(previous)for(let i=0;i<previous.path.length-1;i++){oldLegs.set(JSON.stringify([previous.path[i],previous.path[i+1]]),previous.legs[i]);oldStops.set(JSON.stringify([previous.path[i],previous.path[i+1]]),previous.dwell[i+1])}draft.value.path=path;draft.value.legs=path.slice(1).map((n,i)=>{const old=oldLegs.get(JSON.stringify([path[i],n])),choices=allowedTimetableTracks(props.network,path[i],n,model.value);return {trackId:choices.find(t=>t.id===old?.trackId)?.id??choices[0]?.id??0,minutes:old?.minutes??3}});draft.value.dwell=path.map((n,i)=>i>0&&i<path.length-1&&i!==draft.value.turnIndex?oldStops.get(JSON.stringify([path[i-1],n]))??0:0)}
+function setOutbound(path,mode='station',yard='',preserve=false){const previous=preserve?JSON.parse(JSON.stringify(draft.value)):null;const out=mode==='yard'&&yard&&path.at(-1)!==yard?[...path,yard]:path;draft.value.turnIndex=out.length-1;draft.value.turnMode=mode;draft.value.turnTrack=1;resetLegs([...out,...out.slice(0,-1).reverse()],previous);if(mode==='yard')draft.value.turnTrack=yardTracks.value[0]?.id??1}
+function selectEndpoint(key,value){if(key==='from')from.value=value;else to.value=value;const path=findRailTimetablePath(props.network,from.value,to.value);if(path.length>=2)setOutbound(path);else{draft.value.path=[];draft.value.legs=[];draft.value.dwell=[];draft.value.turnIndex=0}}
+function chooseTurn(value){const path=basePath.value;if(value.startsWith('yard:'))setOutbound(path,'yard',value.slice(5),true);else setOutbound(path,value,'',true)}
 function chooseModel(id){draft.value.modelId=id;draft.value.legs=draft.value.legs.map((l,i)=>({...l,trackId:trackChoices(i).find(t=>t.id===l.trackId)?.id??trackChoices(i)[0]?.id??0}));draft.value.dwell=draft.value.dwell.map((n,i)=>canStop(i)?n:0)}
 function canStop(i){if(!model.value||i<=0||i>=draft.value.path.length-1||i===draft.value.turnIndex)return false;const id=sectionKey(draft.value.path[i-1],draft.value.path[i]),edge=props.network.sections.find(e=>e.id===id),node=props.network.stations.find(n=>n.name===draft.value.path[i]);return !!edge&&railStationCanStop(node,model.value,{sectionId:id,trackId:draft.value.legs[i-1]?.trackId,trackCount:edge.trackCount,direction:i<=draft.value.turnIndex?'forward':'reverse'})}
 function changeTrack(i,value){draft.value.legs[i].trackId=Number(value);if(!canStop(i+1))draft.value.dwell[i+1]=0}
@@ -38,8 +36,8 @@ const plans=computed(()=>props.timetables.map(t=>resolveRailTimetable(t,props.ne
 const conflict=computed(()=>railTimetableConflicts(plan.value,plans.value))
 const dirty=computed(()=>props.canEdit&&JSON.stringify(draft.value)!==original.value)
 let release;watch(dirty,v=>{if(v&&!release)release=beginProtectedRequest();else if(!v&&release){release();release=null}});onUnmounted(()=>release?.())
-function reset(){draft.value=blank();original.value=JSON.stringify(draft.value);notice.value='';error.value='';routeId.value='';extension.value=''}
-function edit(t){if(dirty.value&&!confirm('편집 내용을 취소할까요?'))return;draft.value=JSON.parse(JSON.stringify(t));original.value=JSON.stringify(draft.value);notice.value='';error.value=''}
+function reset(){draft.value=blank();original.value=JSON.stringify(draft.value);notice.value='';error.value='';from.value='';to.value=''}
+function edit(t){if(dirty.value&&!confirm('편집 내용을 취소할까요?'))return;draft.value=JSON.parse(JSON.stringify(t));from.value=basePath.value[0]??'';to.value=basePath.value.at(-1)??'';original.value=JSON.stringify(draft.value);notice.value='';error.value=''}
 async function submit(){if(!props.canEdit||props.busy||plan.value.error||conflict.value)return;try{await props.saveTimetable({...draft.value,id:draft.value.id||crypto.randomUUID()});reset();notice.value='시간표 임시저장 완료 · 자정 발행 대기'}catch(e){error.value=e.message}}
 async function remove(t){if(!props.canEdit||props.busy||!confirm(t.name+' 시간표를 삭제할까요?'))return;try{await props.removeTimetable(t.id);if(draft.value.id===t.id)reset();notice.value='시간표 삭제 발행 예약 완료'}catch(e){error.value=e.message}}
 const routeLegs=(start,end)=>Array.from({length:Math.max(0,end-start)},(_,i)=>start+i)
@@ -50,17 +48,17 @@ const displayTime=(value,t)=>t.departure===''?value+'분':formatRailTime(value)
   <form v-if="canEdit" class="time-panel" @submit.prevent="submit" aria-label="왕복 운행 시간표 등록">
    <div class="heading"><strong>{{draft.id?'왕복 운행 수정':'새 왕복 운행'}}</strong><button v-if="dirty||draft.id" type="button" @click="reset">편집 취소</button></div>
    <p v-if="!models.length||!routes.length">노선과 열차를 먼저 등록하세요.</p>
-   <div class="fields"><label>운행명<input v-model="draft.name" placeholder="예: 서울~수원 완행" required /></label><label>등록 열차<select :value="draft.modelId" @change="chooseModel($event.target.value)"><option value="">열차 선택</option><option v-for="m in models" :key="m.id" :value="m.id">{{m.name}}</option></select></label></div>
-   <div class="fields"><label>출발 시각 (선택)<input v-model="draft.departure" type="time" /></label><label class="check"><input v-model="draft.enabled" type="checkbox" />운행 활성화</label></div>
-   <p>시각 미입력: 왕복 반복 운행 · 시각 입력: 매일 지정 시각에 왕복 출발</p>
-   <div class="fields"><label>공용구간<select :value="routeId" @change="chooseRoute($event.target.value)"><option value="">구간 선택</option><option v-for="r in routes" :key="r.id" :value="r.id">{{r.name}}</option></select></label></div>
-   <div v-if="route" class="fields"><label>출발역<select v-model.number="from"><option v-for="(n,i) in route.stations" :key="i" :value="i">{{n}}</option></select></label><label>종착역<select v-model.number="to"><option v-for="(n,i) in route.stations" :key="i" :value="i">{{n}}</option></select></label><button type="button" :disabled="from===to" @click="useRoute">운행구간 적용</button></div>
+   <div class="fields"><label>출발역<select :value="from" aria-label="시간표 출발역" @change="selectEndpoint('from',$event.target.value)"><option value="">출발역 선택</option><option v-for="n in stationOptions" :key="n.name" :value="n.name" :disabled="n.name===to">{{n.name}}</option></select></label><label>종착역<select :value="to" aria-label="시간표 종착역" @change="selectEndpoint('to',$event.target.value)"><option value="">종착역 선택</option><option v-for="n in stationOptions" :key="n.name" :value="n.name" :disabled="n.name===from">{{n.name}}</option></select></label></div>
+   <p v-if="pathError" class="error">{{pathError}}</p>
    <template v-if="outbound.length>=2">
-    <p class="route-path">{{basePath.join(' → ')}}</p>
-    <div class="fields" v-if="neighbors.length"><label>연결 구간 연장<select v-model="extension"><option value="">다음 위치 선택</option><option v-for="n in neighbors" :key="n.id" :value="n.name">{{n.name}}</option></select></label><button type="button" :disabled="!extension" @click="extend">추가</button></div>
+    <div class="route-path"><strong>자동 연결 공용구간</strong><p>{{commonSections.join(' · ')}}</p><p>{{basePath.join(' → ')}}</p></div>
+    <div class="fields"><label>등록 열차<select :value="draft.modelId" @change="chooseModel($event.target.value)"><option value="">열차 선택</option><option v-for="m in models" :key="m.id" :value="m.id">{{m.name}}</option></select></label><label>운행명<input v-model="draft.name" placeholder="예: 서울~수원 완행" required /></label></div>
+    <div v-if="model" class="fields"><label>출발 시각 (선택)<input v-model="draft.departure" type="time" /></label><label class="check"><input v-model="draft.enabled" type="checkbox" />운행 활성화</label></div>
+    <p v-if="model">시각 미입력: 왕복 반복 운행 · 시각 입력: 매일 지정 시각에 왕복 출발</p>
+    <template v-if="model">
     <div class="fields"><label>종착 회차<select :value="turnSelection" @change="chooseTurn($event.target.value)"><option v-for="o in turnOptions" :key="o.id" :value="o.id">{{o.label}}</option></select></label><label>회차 시간 (분)<input v-model.number="draft.turnMinutes" type="number" min="1" max="120" /></label>
     <label v-if="draft.turnMode==='yard'">회차유치선 번호<select v-model.number="draft.turnTrack"><option v-for="t in yardTracks" :key="t.id" :value="t.id">{{t.id}}번</option></select></label>
-    <label v-if="['up','down'].includes(draft.turnMode)">회차선 번호<select v-model.number="draft.turnTrack"><option v-for="n in terminal.stationLayout.turnbacks[draft.turnMode].count" :key="n" :value="n">{{n}}번</option></select></label></div>
+    </div>
     <section v-for="(group,index) in [{name:'순방향 운행',start:0,end:draft.turnIndex},{name:'역방향 운행',start:draft.turnIndex,end:draft.path.length-1}]" :key="index" class="direction-plan">
      <strong>{{group.name}}</strong>
      <div v-for="i in routeLegs(group.start,group.end)" :key="i" class="leg-row">
@@ -71,6 +69,7 @@ const displayTime=(value,t)=>t.departure===''?value+'분':formatRailTime(value)
     <p>중간역 정차 시간 0분은 통과. 웨이포인트·폐역·회차유치선은 여객 정차하지 않습니다.</p>
     <p v-if="!plan.error">왕복 {{plan.cycle}}분 · {{draft.departure?formatRailTime(plan.end)+' 복귀':'반복 운행'}}</p>
     <p v-if="plan.error" class="error">{{plan.error}}</p><p v-if="conflict" class="error">{{conflict}}</p>
+    </template>
    </template>
    <button class="save" type="submit" :disabled="busy||!!plan.error||!!conflict">시간표 저장</button><p v-if="error" class="error">{{error}}</p><p v-if="notice" class="notice">{{notice}}</p>
   </form>

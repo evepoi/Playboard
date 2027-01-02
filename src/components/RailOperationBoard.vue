@@ -34,7 +34,6 @@ const platformRows=computed(()=>station.value&&isStationType(station.value.type)
 const sidingRows=computed(()=>station.value&&isSidingType(station.value.type)?sidingAccessRows(props.network,station.value.name,station.value.sidingConnections??[]).filter(r=>r.enabled):[])
 const currentLayout=computed(()=>station.value?.stationLayout??null)
 const approaches=computed(()=>station.value?stationApproaches(props.network,station.value.name):[])
-function turnbackPositionLabel(position){if(position==='left')return '본선 좌측';if(position==='right')return '본선 우측';const i=Number(position.split(':')[1]);return Number.isInteger(i)?i+'·'+(i+1)+'번 사이':'기본 바깥쪽'}
 function approachLabel(id){return approaches.value.find(a=>a.id===id)?.name??'접근 구간 미설정'}
 function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return '좌측 '+TRACK_PLATFORM_TYPES[s.left]+' · 우측 '+TRACK_PLATFORM_TYPES[s.right]}
 const section=computed(()=>props.network.sections.find(s=>s.id===selectedSection.value))
@@ -90,10 +89,6 @@ const previewTrains=computed(()=>{
   const edge=edgeIndex.value.get(t.leg.sectionId);if(!edge)return null
   const overrides=t.leg.yard?new Map([[t.leg.yard,t.leg.yardTrack]]):null
   let position=railPointOnPath(railLegPoints(edge,t.leg,point,null,profiles.value,overrides),t.progress)
-  if(t.turn==='up'||t.turn==='down'){
-   const yard=stationDecorations.value.turnbacks.find(x=>x.id===t.leg.to+':'+t.turn+':'+(Math.min(t.turnTrack,8)-1))
-   if(yard){const outward=[position,...(yard.through?yard.points.slice(0,-1):yard.points)],path=[...outward,...outward.slice(0,-1).reverse()];position=railPointOnPath(path,t.dwellProgress)}
-  }
   return position?{...t,kindLabel:previewTrainKind(t.kind).label,...verticalRailMarker(position)}:null
  }).filter(Boolean)
  return preview.trains.filter(t=>t.wait!=='재출발 대기'&&!(preview.nodes.get(t.station)?.type==='junction'&&!t.leg&&t.wait==='출발 대기')).map(t=>{
@@ -124,7 +119,6 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
       <g class="station-geometry" aria-hidden="true">
        <path v-for="item in stationDecorations.fans" :key="item.id" :class="'station-role-'+item.role" :d="localPath(item.points)" />
        <path v-for="item in stationDecorations.tracks" :key="item.id" :class="'station-role-'+item.role" :d="localPath(item.points)" />
-       <path v-for="item in stationDecorations.turnbacks" :key="item.id" class="station-turnback-line" :d="localPath(item.points)" />
        <path v-for="item in stationDecorations.endStops" :key="item.id" class="station-end-stop" :d="localPath(item.points)" />
       </g>
       <g v-for="edge in network.sections" :key="edge.id" role="button" tabindex="0" :aria-label="edge.a+' ↔ '+edge.b+' 선로 정보'" @click="chooseSection(edge.id)" @keydown.enter.prevent="chooseSection(edge.id)" @keydown.space.prevent="chooseSection(edge.id)">
@@ -149,10 +143,6 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
        <template v-else-if="t.role==='passing'"><strong class="track-view">{{t.id}}번 · 통과선 · {{STATION_DIRECTIONS[t.direction]}}</strong><span class="platform-side">승강장 {{t.hasPlatform?'있음':'없음'}}<template v-if="t.hasPlatform"> · {{STATION_DIRECTIONS[t.platformDirection]}}</template></span></template>
        <template v-else><span class="platform-side">{{TRACK_PLATFORM_TYPES[t.left]}}</span><strong class="track-view">{{t.id}}번 · {{STATION_TRACK_ROLES[t.role]}} · {{STATION_DIRECTIONS[t.direction]}}</strong><span class="platform-side">{{TRACK_PLATFORM_TYPES[t.right]}}</span></template>
        <small v-if="station.type!=='turnback'&&t.role!=='passing'&&(t.direction==='up'||t.direction==='both')">상행 {{sideText(t,'up')}}</small><small v-if="station.type!=='turnback'&&t.role!=='passing'&&(t.direction==='down'||t.direction==='both')">하행 {{sideText(t,'down')}}</small>
-      </div>
-      <div class="turnback-view" v-for="direction in (['passing','turnback'].includes(station.type)?[]:['up','down'])" :key="direction">
-       <strong>{{STATION_DIRECTIONS[direction]}} 방향 역 앞 회차선</strong><span>{{currentLayout.turnbacks[direction].count?currentLayout.turnbacks[direction].count+'선':'없음'}}</span>
-       <span v-if="currentLayout.turnbacks[direction].count">{{approachLabel(currentLayout.turnbacks[direction].approach)}} · 연결 {{currentLayout.turnbacks[direction].trackIds.length?currentLayout.turnbacks[direction].trackIds.join(', ')+'번':'미설정'}}<template v-if="currentLayout.turnbacks[direction].positions?.length"> · {{currentLayout.turnbacks[direction].positions.map((p,i)=>(i+1)+'번 '+turnbackPositionLabel(p.position)+' ('+(p.end==='through'?'본선 연결':'종단')+')').join(' · ')}}</template></span>
       </div>
      </div><div v-if="!currentLayout && platformRows.length" class="platform-summary"><div v-for="row in platformRows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="track-detail"><strong>{{row.trackId}}번 선로</strong><span>{{row.label}}</span><span>좌측 {{TRACK_PLATFORM_TYPES[row.left]}} · 우측 {{TRACK_PLATFORM_TYPES[row.right]}}</span></div></div></div>
    <div v-if="section" class="station-info section-detail"><strong>{{section.a}} ↔ {{section.b}}</strong><span>{{TRACK_LABELS[section.trackCount]}} · {{section.routes.join(' · ')}}</span><div class="track-detail" v-for="track in section.tracks" :key="track.id"><strong>{{track.id}}번 선로</strong><span>{{directionLabel(track,section)}}</span><span>{{track.speed===null?'속도 미설정':track.speed+' km/h'}}</span><span>{{track.types.join(' · ')||'이용 열차 없음'}}</span></div></div>

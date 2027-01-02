@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {buildRailNetwork,sectionKey} from '../src/lib/rail-network.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
-import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime} from '../src/lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections} from '../src/lib/rail-timetable.mjs'
 const model={id:'train',name:'완행',kind:'metro-local',cars:6,maxSpeed:100,platform:'high',weight:3,enabled:true}
 const route={id:'route',name:'노선',stations:['A','W','B','Y']}
 const nodes={A:{type:'station',platform:'high'},W:{type:'junction'},B:{type:'station',platform:'high'},Y:{type:'turnback',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'turnback',approach:sectionKey('B','Y'),end:'terminal'}]}}}
@@ -28,4 +28,16 @@ test('roundtrip can use a configured terminal turnback yard and survives shared 
  const published=normalizeRailNetworkDraft({railRoutes:[route],railNodeSettings:nodes,railTrains:[model],railTimetables:[{...yard,private:'discard'}]})
  assert.deepEqual(published.railTimetables,[yard]);assert.equal(normalizeRailTimetable({...yard,turnIndex:2}),null)
  assert.equal(formatRailTime(1445),'+1일 00:05')
+})
+
+test('legacy attached station turnbacks migrate to ordinary station reversal',()=>{const old={...row,turnMode:'up',turnTrack:3};const normalized=normalizeRailTimetable(old);assert.equal(normalized.turnMode,'station');assert.equal(normalized.turnTrack,1);assert.equal(resolveRailTimetable(old,network,[model]).error,undefined)})
+
+test('start and destination stations automatically connect across common sections and waypoint branches',()=>{
+ const routes=[{name:'공용A',stations:['출발','분기','서쪽']},{name:'공용B',stations:['분기','중간','종착']},{name:'별도',stations:['독립A','독립B']}]
+ const net=buildRailNetwork(routes,{}, {'분기':{type:'junction'}})
+ const path=findRailTimetablePath(net,'출발','종착');assert.deepEqual(path,['출발','분기','중간','종착'])
+ assert.deepEqual(railTimetableCommonSections(net,path),['공용A','공용B'])
+ assert.deepEqual(findRailTimetablePath(net,'종착','출발'),[...path].reverse())
+ assert.deepEqual(findRailTimetablePath(net,'출발','독립A'),[])
+ assert.deepEqual(findRailTimetablePath(net,'분기','종착'),[])
 })

@@ -46,7 +46,7 @@ test('station main and loop tracks are drawn in order and share train arrival/de
  const ab={id:'AB',a:'A',b:'B',trackCount:1},bc={id:'BC',a:'B',b:'C',trackCount:1}
  const a={sectionId:'AB',trackId:1,trackCount:1,from:'A',to:'B'},b={sectionId:'BC',trackId:1,trackCount:1,from:'B',to:'C'}
  const network={sections:[ab,bc],stations:[{name:'A'},{name:'B',stationLayout:{tracks:[{id:1,role:'main',left:'none',right:'none'},{id:2,role:'loop',left:'high',right:'none'}],turnbacks:{up:{count:1,approach:'AB',trackIds:[1]}}}},{name:'C'}]}
- const profiles=railStationProfiles(network),geometry=railStationDecorations(network,profiles,point),edges=new Map([['AB',ab],['BC',bc]])
+ const profiles=railStationProfiles(network,{includeLegacyAttached:true}),geometry=railStationDecorations(network,profiles,point),edges=new Map([['AB',ab],['BC',bc]])
  assert.equal(geometry.tracks.length,2);assert.equal(geometry.fans.length,2);assert.equal(geometry.platforms[0].kind,'high');assert.equal(geometry.turnbacks.length,1)
  const main=railTrackPoints(ab,0,point,profiles).at(-1)
  const train={meeting:'B',direction:'forward',paths:{forward:[a,b]},leg:a,progress:1}
@@ -70,9 +70,16 @@ test('turnback terminal track has an end stop and only connects on its selected 
 
 test('central turnbacks widen the main tracks locally and only terminal tracks get end stops',()=>{
  const ab={id:'AB',a:'A',b:'B',trackCount:2},network={sections:[ab],stations:[{name:'A'},{name:'B',type:'station',stationLayout:{tracks:[{id:1,role:'main'},{id:2,role:'main'}],turnbacks:{up:{count:2,approach:'AB',trackIds:[1],positions:[{position:'between:1',order:1,end:'terminal'},{position:'between:1',order:2,end:'through'}]}}}}]}
- const profiles=railStationProfiles(network),layout=centralTurnbackLayout(profiles.get('B'),ab),g=railStationDecorations(network,profiles,point)
+ const profiles=railStationProfiles(network,{includeLegacyAttached:true}),layout=centralTurnbackLayout(profiles.get('B'),ab),g=railStationDecorations(network,profiles,point)
  assert.equal(g.turnbacks.length,2);assert.equal(g.endStops.length,1)
  assert.ok(layout.offsets[0]<layout.turnbacks.get('up:0')&&layout.turnbacks.get('up:1')<layout.offsets[1]);assert.equal(g.turnbacks[1].through,true)
  assert.ok(railTrackPoints(ab,-2,point,profiles).some(p=>p.y===point('B').y+layout.offsets[0]));assert.ok(railTrackPoints(ab,2,point,profiles).some(p=>p.y===point('B').y+layout.offsets[1]))
  assert.equal(g.turnbacks[1].points.at(-1).y,point('B').y-2)
+})
+
+test('ordinary stations no longer show attached turnbacks while separate yard tracks remain visible',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:2},bc={id:'BC',a:'B',b:'C',trackCount:2}
+ const network={sections:[ab,bc],stations:[{name:'A'},{name:'B',type:'station',stationLayout:{tracks:[{id:1,role:'main'},{id:2,role:'main'}],turnbacks:{up:{count:1,approach:'AB',trackIds:[1]}}}},{name:'C',type:'turnback',stationLayout:{tracks:[{id:1,role:'main',end:'through'},{id:2,role:'turnback',end:'terminal',approach:'BC'}]}}]}
+ const g=railStationDecorations(network,railStationProfiles(network),point)
+ assert.equal(g.turnbacks.length,0);assert.ok(g.tracks.some(t=>t.name==='C'&&t.role==='turnback'));assert.equal(g.endStops.length,1)
 })

@@ -1,12 +1,12 @@
 // One geometry source for the rendered tracks, moving markers and stationary markers.
 export const LOOP_HALF_WIDTH=40,LOOP_STRAIGHT_HALF=30,LOOP_OFFSET=-13
 export const STATION_HALF_LENGTH=21,STATION_FAN_LENGTH=40
-export function railStationProfiles(network){
+export function railStationProfiles(network,{includeLegacyAttached=false}={}){
  return new Map(network.stations.filter(n=>n.stationLayout?.tracks?.length).map(n=>{
   const count=n.stationLayout.tracks.length,spacing=Math.min(8,Math.max(2.5,100/Math.max(1,count-1)))
   const tracks=n.stationLayout.tracks.map((t,i)=>({...t,offset:(i-(count-1)/2)*spacing}))
   const extent=Math.max(0,...tracks.map(t=>Math.abs(t.offset)))
-  return [n.name,{name:n.name,type:n.type,tracks,extent,defaultApproach:network.sections.find(e=>e.a===n.name||e.b===n.name)?.id??'',turnbacks:n.stationLayout.turnbacks??{}}]
+  return [n.name,{name:n.name,type:n.type,tracks,extent,defaultApproach:network.sections.find(e=>e.a===n.name||e.b===n.name)?.id??'',turnbacks:includeLegacyAttached?n.stationLayout.turnbacks??{}:{}}]
  }))
 }
 function trackOffset(edge,index){return (index-(edge.trackCount-1)/2)*4}

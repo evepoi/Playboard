@@ -8,8 +8,6 @@ const roles=computed(()=>Object.fromEntries(Object.entries(STATION_TRACK_ROLES).
 const approaches=computed(()=>stationApproaches(props.network,props.name))
 function change(config){emit('update:modelValue',normalizeStationLayout(config,props.nodeType))}
 function trackChange(id,key,value){change({...layout.value,tracks:layout.value.tracks.map(t=>t.id===id?{...t,[key]:value,...(key==='role'&&value==='turnback'?{end:'terminal',approach:''}:{}),...(key==='role'&&value==='passing'?{hasPlatform:false,left:'none',right:'none'}:{})}:t)})}
-function turnbackChange(direction,key,value){const next={...layout.value.turnbacks[direction],[key]:value};change({...layout.value,turnbacks:{...layout.value.turnbacks,[direction]:next}})}
-function toggleTrack(direction,id,enabled){const ids=layout.value.turnbacks[direction].trackIds;turnbackChange(direction,'trackIds',enabled?[...ids,id]:ids.filter(x=>x!==id))}
 function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return '좌 '+TRACK_PLATFORM_TYPES[s.left]+' · 우 '+TRACK_PLATFORM_TYPES[s.right]}
 </script>
 <template>
@@ -31,16 +29,6 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
    <p v-if="!passOnly&&!turnbackOnly&&!['passing','siding'].includes(t.role)&&(t.direction==='up'||t.direction==='both')">상행 하차: {{sideText(t,'up')}}</p>
    <p v-if="!passOnly&&!turnbackOnly&&!['passing','siding'].includes(t.role)&&(t.direction==='down'||t.direction==='both')">하행 하차: {{sideText(t,'down')}}</p>
   </div>
-  <template v-if="!passOnly&&!turnbackOnly"><strong class="turnback-title">역 앞 회차선</strong>
-  <p>회차선의 방향과 연결 구간을 선택하세요. 선로 수·배치 순서·종단 여부는 아래 역 사이 선로 설정에서 정합니다.</p>
-  <div v-for="direction in ['up','down']" :key="direction" class="station-track">
-   <strong>{{STATION_DIRECTIONS[direction]}} 방향 회차선</strong>
-   <div class="turnback-fields">
-    <label>회차선 사용<select :value="layout.turnbacks[direction].count?'yes':'no'" @change="turnbackChange(direction,'count',$event.target.value==='yes'?Math.max(1,layout.turnbacks[direction].count):0)"><option value="no">없음</option><option value="yes">있음</option></select></label>
-    <label v-if="layout.turnbacks[direction].count">역 앞 접근 구간<select :aria-label="STATION_DIRECTIONS[direction]+' 회차선 접근 구간'" :value="layout.turnbacks[direction].approach" @change="turnbackChange(direction,'approach',$event.target.value)"><option value="">미설정 / 노선 연장 예정</option><option v-for="a in approaches" :key="a.id" :value="a.id">{{a.name}} ↔ {{name}}</option></select></label>
-   </div>
-   <div v-if="layout.turnbacks[direction].count" class="connection-list"><span>연결 역내 선로</span><label v-for="t in layout.tracks" :key="t.id"><input type="checkbox" :aria-label="STATION_DIRECTIONS[direction]+' 회차선 '+t.id+'번 연결'" :checked="layout.turnbacks[direction].trackIds.includes(t.id)" @change="toggleTrack(direction,t.id,$event.target.checked)" />{{t.id}}번</label></div>
-  </div></template>
  </section>
 </template>
 <style scoped>

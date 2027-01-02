@@ -11,8 +11,8 @@ export function normalizeRailTimetable(raw){
  if(!id||!name||!modelId||(raw.departure!==''&&parseRailTime(raw.departure)===null)||typeof raw.enabled!=='boolean'||!Array.isArray(raw.path)||raw.path.length<2||raw.path.length>500||!Array.isArray(raw.legs)||raw.legs.length!==raw.path.length-1||!Array.isArray(raw.dwell)||raw.dwell.length!==raw.path.length)return null
  const path=raw.path.map(n=>clean(n));if(path.some((n,i)=>!n||i>0&&n===path[i-1]))return null
  const legs=raw.legs.map(l=>({trackId:l?.trackId,minutes:l?.minutes}));if(legs.some(l=>!integer(l.trackId,1,4)||!integer(l.minutes,1,720))||raw.dwell.some((n,i)=>!integer(n,0,120)||((i===0||i===path.length-1)&&n!==0)))return null
- const turnIndex=raw.turnIndex,turnMinutes=raw.turnMinutes,turnMode=raw.turnMode,turnTrack=raw.turnTrack??1
- if(!integer(turnIndex,1,path.length-2)||path.length!==2*turnIndex+1||path.some((n,i)=>n!==path[path.length-1-i])||!integer(turnMinutes,1,120)||!['station','up','down','yard'].includes(turnMode)||!integer(turnTrack,1,64)||raw.dwell[turnIndex]!==0)return null
+ const turnIndex=raw.turnIndex,turnMinutes=raw.turnMinutes,turnMode=['up','down'].includes(raw.turnMode)?'station':raw.turnMode,turnTrack=turnMode==='station'?1:raw.turnTrack??1
+ if(!integer(turnIndex,1,path.length-2)||path.length!==2*turnIndex+1||path.some((n,i)=>n!==path[path.length-1-i])||!integer(turnMinutes,1,120)||!['station','yard'].includes(turnMode)||!integer(turnTrack,1,64)||raw.dwell[turnIndex]!==0)return null
  if(legs.reduce((s,l)=>s+l.minutes,0)+raw.dwell.reduce((s,n)=>s+n,0)+turnMinutes>=DAY)return null
  return {id,name,modelId,departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],turnIndex,turnMinutes,turnMode,turnTrack}
 }
@@ -21,6 +21,24 @@ export function normalizeRailTimetableList(rows=[]){
  const result=[],ids=new Set();for(const row of rows){const t=normalizeRailTimetable(row);if(!t||ids.has(t.id))return null;ids.add(t.id);result.push(t)}return result
 }
 export function readRailTimetables(source){return normalizeRailTimetableList(source?.railTimetables)??[]}
+// The user chooses two operating stations, not a saved route. Shared sections
+// form the graph; waypoints and ordinary stations can join separate line names.
+export function findRailTimetablePath(network,from,to){
+ if(!from||!to||from===to)return []
+ const nodes=new Map(network.stations.map(n=>[n.name,n]))
+ if(nodes.get(from)?.type!=='station'||nodes.get(to)?.type!=='station')return []
+ const eligible=n=>['station','closed','junction','passing'].includes(n?.type)||(n?.type==='turnback'&&n.stationLayout?.tracks?.some(t=>t.end==='through'))
+ const adj=new Map()
+ for(const e of network.sections){if(!eligible(nodes.get(e.a))||!eligible(nodes.get(e.b)))continue;for(const [a,b] of [[e.a,e.b],[e.b,e.a]]){const list=adj.get(a)??[];list.push(b);adj.set(a,list)}}
+ const prev=new Map([[from,null]]),queue=[from]
+ for(let i=0;i<queue.length;i++){const a=queue[i];if(a===to)break;for(const b of adj.get(a)??[])if(!prev.has(b)){prev.set(b,a);queue.push(b)}}
+ if(!prev.has(to))return []
+ const path=[];for(let a=to;a!==null;a=prev.get(a))path.unshift(a)
+ return path
+}
+export function railTimetableCommonSections(network,path){
+ const names=new Set();for(let i=1;i<path.length;i++){const e=network.sections.find(s=>s.id===sectionKey(path[i-1],path[i]));for(const r of e?.routes??[])names.add(r)}return [...names]
+}
 export function allowedTimetableTracks(network,from,to,model){
  const edge=network.sections.find(e=>e.id===sectionKey(from,to));if(!edge||!model)return []
  const direction=edge.a===from?'forward':'reverse',kind=previewTrainKind(model.kind)
@@ -33,7 +51,6 @@ export function resolveRailTimetable(raw,network,models){
  const turnNode=nodes.get(row.path[row.turnIndex])
  if(row.turnMode==='yard'&&(turnNode?.type!=='turnback'||!turnNode.stationLayout?.tracks?.some(t=>t.id===row.turnTrack&&t.role==='turnback'&&(!t.approach||t.approach===sectionKey(row.path[row.turnIndex-1],turnNode.name)))))return {error:'회차유치선을 확인해 주세요.'}
  if(row.turnMode==='station'&&turnNode?.type!=='station')return {error:'회차할 운영역을 선택해 주세요.'}
- if(['up','down'].includes(row.turnMode)&&(!(turnNode?.stationLayout?.turnbacks?.[row.turnMode]?.count>=row.turnTrack)))return {error:'역 앞 회차선 설정을 확인해 주세요.'}
  let at=parseRailTime(row.departure)??0;const origin=at;const intervals=[],calls=[{station:row.path[0],arrival:at,departure:at,stop:false}]
  for(let i=0;i<row.legs.length;i++){
   const from=row.path[i],to=row.path[i+1],edge=edges.get(sectionKey(from,to)),leg=row.legs[i],node=nodes.get(to),fromNode=nodes.get(from)
