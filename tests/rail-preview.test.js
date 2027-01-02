@@ -79,3 +79,10 @@ test('sample traffic mixes terminal turnbacks with fresh same-direction arrivals
  simulate(p,100,x=>{for(const t of x.trains){if(t.wait==='재출발 대기'||t.wait==='회차 대기')events.add(t.wait);if(t.leg)directions.add(t.direction)}})
  assert.ok(events.has('재출발 대기'));assert.ok(events.has('회차 대기'));assert.equal(directions.size,2)
 })
+
+test('random new services may depart at intermediate operating stations, never at closed stops or waypoints',()=>{
+ const routes=[{name:'중간역',stations:['A','B','C','D','E']}],network=buildRailNetwork(routes,{}, {B:{type:'closed'},C:{type:'station'},D:{type:'junction'}}),p=createRailPreview(routes,network,2027)
+ let appeared=false
+ simulate(p,300,x=>{for(const t of x.trains)if(t.wait==='중간역 출발 대기'){appeared=true;assert.equal(t.station,'C');assert.equal(t.lastLeg,null);assert.ok(t.index>0);assert.equal(t.leg,null)}})
+ assert.ok(appeared)
+})

@@ -154,6 +154,11 @@ export function advanceRailPreview(preview,seconds){
     if(train.plans.length>1)train.planIndex=(train.planIndex+1+Math.floor(random(preview)*(train.plans.length-1)))%train.plans.length
     const next=train.plans[train.planIndex]
     train.kind=next.kinds[train.direction];train.paths=next.paths
+    if(!turn&&!train.pairId&&random(preview)<.28){
+     const legs=train.paths[train.direction]
+     const middle=legs.map((leg,index)=>({leg,index})).filter(x=>x.index>0&&preview.nodes.get(x.leg.from)?.type==='station')
+     if(middle.length)train.index=middle[Math.floor(random(preview)*middle.length)].index
+    }
    }
    continue
   }
@@ -162,7 +167,10 @@ export function advanceRailPreview(preview,seconds){
    const other=preview.trains.find(t=>t.pairId===train.pairId&&t!==train)
    if(other&&other.meetRound<train.meetRound){train.wait='대피선 교행 대기';continue}
   }
-  if(train.wait==='재출발 대기'){train.station=train.paths[train.direction][train.index].from;train.lastLeg=null;train.lastDirection=null}
+  if(train.wait==='재출발 대기'){
+   train.station=train.paths[train.direction][train.index].from;train.lastLeg=null;train.lastDirection=null
+   train.wait=train.index>0?'중간역 출발 대기':'출발 대기';train.dwell=.7;continue
+  }
   if(!startLeg(preview,train))train.wait='폐색 예약 대기'
  }
  return preview
