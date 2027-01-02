@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railConsistLabelPosition,railConsistMarkers,railTurnbackPath,railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions,railStationLaneKey} from '../src/lib/rail-preview-geometry.mjs'
+import {railConsistLabelPosition,railConsistMarkers,railTurnbackPath,railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions,railStationLaneKey,railStationAccessibleTracks} from '../src/lib/rail-preview-geometry.mjs'
 const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
 const point=name=>positions[name]
 const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
@@ -231,4 +231,29 @@ test('formation label is centered beside the entire train and does not switch en
  assert.deepEqual(railConsistLabelPosition(reverse),railConsistLabelPosition(vertical))
  const horizontal=[{x:8,y:20,angle:0},{x:18,y:20,angle:0},{x:28,y:20,angle:0}]
  assert.deepEqual(railConsistLabelPosition(horizontal),{x:18,y:11,anchor:'middle'})
+})
+
+test('directional outer stopping lines and inner passing lines connect to the correct running direction',()=>{
+ const route={name:'월롱',stations:['파주','월롱','금촌']},tracks=[
+ {id:1,role:'main',direction:'up',left:'high',stopRule:{mode:'selected',trainIds:['local']},passRule:{mode:'none'}},
+ {id:2,role:'main',direction:'up',left:'high',stopRule:{mode:'none'}},
+ {id:3,role:'main',direction:'down',right:'high',stopRule:{mode:'none'}},
+ {id:4,role:'main',direction:'down',right:'high',stopRule:{mode:'selected',trainIds:['local']},passRule:{mode:'none'}}
+ ]
+ const network={stations:[{name:'파주',type:'station'},{name:'월롱',type:'station',stationLayout:{tracks}},{name:'금촌',type:'station'}],sections:[{id:'P-W',a:'파주',b:'월롱',topologyFrom:'파주',trackCount:2,tracks:[{id:1,direction:'forward'},{id:2,direction:'reverse'}]},{id:'W-G',a:'월롱',b:'금촌',topologyFrom:'월롱',trackCount:2,tracks:[{id:1,direction:'forward'},{id:2,direction:'reverse'}]}]}
+ const node=network.stations[1],local={id:'local',kind:'metro-local',platform:'high'}
+ for(const e of network.sections){
+  const down={sectionId:e.id,trackCount:2,trackId:1,from:e.a,to:e.b,travelDirection:'down'},up={...down,trackId:2,from:e.b,to:e.a,travelDirection:'up'}
+  assert.deepEqual(railStationTrackOptions(node,down,network.sections,local,true),[4])
+  assert.deepEqual(railStationTrackOptions(node,up,network.sections,local,true),[1])
+  assert.deepEqual(railStationAccessibleTracks(node,down,network.sections,local,'pass'),[3])
+  assert.deepEqual(railStationAccessibleTracks(node,up,network.sections,local,'pass'),[2])
+ }
+ const p=name=>({x:route.stations.indexOf(name)*142,y:50}),profiles=railStationProfiles(network)
+ const layout=railStationDecorations(network,profiles,p),station=profiles.get('월롱')
+ for(const e of network.sections)for(const offset of [-5,5]){
+  const path=railTrackPoints(e,offset,p,profiles),pointAtStation=e.a==='월롱'?path[0]:path.at(-1)
+  assert.ok((offset<0?station.tracks.slice(2):station.tracks.slice(0,2)).some(t=>pointAtStation.y===50+t.offset))
+ }
+ assert.ok(layout.fans.some(x=>x.name==='월롱'))
 })

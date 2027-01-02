@@ -25,6 +25,11 @@ export function defaultApproachTracks(mainCount,turnCount=1){
 export function directionalStationApproaches(network,name,direction){
  return network.sections.filter(s=>direction==='up'?(s.topologyTo??s.b)===name:(s.topologyFrom??s.a)===name).map(s=>({id:s.id,name:s.a===name?s.b:s.a,trackCount:s.trackCount}))
 }
+export function railStationDirectionLabel(network,name,direction){
+ if(direction==='both')return '양방향'
+ const names=[...new Set(directionalStationApproaches(network,name,direction).map(x=>x.name))]
+ return (direction==='up'?'↑ ':'↓ ')+(names.length?names.join(' / ')+' 방면':direction==='up'?'상행':'하행')
+}
 export function resolveTurnbackApproach(network,name,direction,saved=''){
  const choices=directionalStationApproaches(network,name,direction)
  return choices.find(a=>a.id===saved)?.id??choices[0]?.id??terminalTurnbackApproach(direction)

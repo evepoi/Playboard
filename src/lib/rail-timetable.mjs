@@ -184,7 +184,7 @@ export function resolveRailTimetable(raw,network,models){
   if(!explicit&&!(isTerminal&&row.dwell[i]>0&&node?.stationLayout?.tracks?.length))continue
   const choices=railTimetableStationChoices(row,network,model,i,needsPlatform)
   if(explicit){if(!choices.some(t=>t.id===explicit))return {error:row.path[i]+' : 지정한 '+explicit+'번 '+(needsPlatform?'승강장에 정차':'선로를 통과하거나 진출입')+'할 수 없습니다.'};selectedStationTracks.set(i,explicit)}
-  else if(choices.length){const incoming=timetableLegAt(row,network,model,i-1),base=stationTrackForLeg(node,incoming);if(!choices.some(t=>t.id===base?.id))selectedStationTracks.set(i,choices[0].id)}
+  else if(choices.length){const incoming=timetableLegAt(row,network,model,i-1),base=stationTrackForLeg(node,incoming,network.sections.find(e=>e.id===incoming?.sectionId));if(!choices.some(t=>t.id===base?.id))selectedStationTracks.set(i,choices[0].id)}
  }
  let at=parseRailTime(row.departure)??0;const origin=at;const intervals=[],resources=[],flexVisits=[],calls=[{station:row.path[0],arrival:at-row.dwell[0],departure:at,stop:row.dwell[0]>0}]
  for(let i=0;i<row.legs.length;i++){

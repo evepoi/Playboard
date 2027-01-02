@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildRailNetwork,sectionKey,resizeTrackConfig,defaultTrackConfig} from '../src/lib/rail-network.mjs'
+import {buildRailNetwork,sectionKey,resizeTrackConfig,defaultTrackConfig,railStationDirectionLabel} from '../src/lib/rail-network.mjs'
 import {railStationProfiles,railStationDecorations,railTurnbackPosition,transitionThroatKey} from '../src/lib/rail-preview-geometry.mjs'
 import {upsertRailRoute} from '../src/lib/rail-routes.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
@@ -288,4 +288,16 @@ test('automatic reallocation fits multiple services to subdivided blocks instead
  assert.equal(plans.length,5);assert.ok(plans.every(p=>!p.error&&p.headway<90))
  assert.ok(plans.every(p=>!railTimetableConflicts(p,plans.filter(q=>q!==p))))
  assert.deepEqual(result.source.railTimetables.map(r=>r.formationCars),rows.map(r=>r.formationCars))
+})
+
+test('Wollong-style outer local stopping tracks and inner through tracks give legal automatic visits',()=>{
+ const names=['파주','월롱','금촌'],routes=[{id:'w',name:'경의선',stations:names}]
+ const tracks=[{id:1,role:'main',direction:'up',left:'high',stopRule:{mode:'selected',trainIds:['train']},passRule:{mode:'none'}},{id:2,role:'main',direction:'up',left:'high',stopRule:{mode:'none'}},{id:3,role:'main',direction:'down',right:'high',stopRule:{mode:'none'}},{id:4,role:'main',direction:'down',right:'high',stopRule:{mode:'selected',trainIds:['train']},passRule:{mode:'none'}}]
+ const net=buildRailNetwork(routes,{}, {'월롱':{type:'station',stationLayout:{trackCount:4,tracks}}})
+ assert.equal(railStationDirectionLabel(net,'월롱','up'),'↑ 파주 방면');assert.equal(railStationDirectionLabel(net,'월롱','down'),'↓ 금촌 방면')
+ const service={...row,path:['파주','월롱','금촌','월롱','파주'],legs:Array.from({length:4},()=>({trackId:1,minutes:1,autoMinutes:true})),dwell:[0,1,0,1,0],turnIndex:2,turnMode:'station',autoRoute:true}
+ assert.deepEqual(automaticRailStationOptions(service,net,model,1),{pass:true,stop:true})
+ assert.deepEqual(automaticRailStationOptions(service,net,model,3),{pass:true,stop:true})
+ const plan=resolveRailTimetable(service,net,[model])
+ assert.equal(plan.error,undefined);assert.equal(plan.calls[1].platformTrack,4);assert.equal(plan.calls[3].platformTrack,1)
 })
