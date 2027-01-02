@@ -3,6 +3,7 @@ import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES,railTrackBlockRanges} from '../lib/rail-network.mjs'
 import {createRailPreview,reconcileRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
 import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,RAIL_TRACK_SPACING,railStationDecorations,railOperatingEndApproaches,railPointsPath,railPreviewPath,railTurnbackPath,railConsistMarkers,railConsistLabelPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
+import {railStationTileGeometry} from '../lib/rail-station-tiles.mjs'
 import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall,railRetiringTerminalNeeded} from '../lib/rail-timetable.mjs'
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
@@ -39,7 +40,20 @@ function approachLabel(id){return approaches.value.find(a=>a.id===id)?.name??'�
 function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return '좌측 '+TRACK_PLATFORM_TYPES[s.left]+' · 우측 '+TRACK_PLATFORM_TYPES[s.right]}
 function clickableStation(n){return n.type==='station'||(props.canEditStations&&n.type==='construction')}
 function selectStation(name){const n=props.network.stations.find(n=>n.name===name);if(!n||!clickableStation(n))return;if(n.type==='station'){selected.value=name;saveView();emit('select-station',name)}else emit('select-station',name)}
-const profiles=computed(()=>railStationProfiles(props.network,{includeLegacyAttached:true}))
+const profiles=computed(()=>{
+ const result=railStationProfiles(props.network,{includeLegacyAttached:true})
+ for(const node of props.network.stations){
+  const profile=result.get(node.name),geometry=railStationTileGeometry(node,props.network);if(!profile||!geometry)continue
+  const {frame,railPieces,platforms,routes}=geometry,center=(Math.min(...frame.station.map(t=>t.x))+Math.max(...frame.station.map(t=>t.x)))/2
+  const raw=[...railPieces.flatMap(t=>t.points),...routes.flatMap(t=>t.points)],longScale=Math.min(4,55/Math.max(1,...raw.map(p=>Math.abs(p.y-frame.origin.y)))),crossScale=Math.min(10,120/Math.max(1,...raw.map(p=>Math.abs(p.x-center))))
+  const project=p=>({x:(p.y-frame.origin.y)*longScale,y:(p.x-center)*crossScale})
+  const mappedRoutes=routes.map(r=>({...r,points:r.points.map(project)})),pieces=railPieces.map(r=>({...r,points:r.points.map(project)})),homes=platforms.map(r=>({...r,points:r.points.map(project)}))
+  profile.tracks=profile.tracks.map(t=>{const pos=frame.station.find(s=>s.id===t.id);return pos?{...t,offset:(pos.x-center)*crossScale}:t})
+  profile.extent=Math.max(profile.extent,...raw.map(p=>Math.abs(project(p).y)))
+  profile.tileProjection={routes:mappedRoutes,pieces,platforms:homes,explicit:!!node.stationLayout?.tileLayout?.editedSides?.length}
+ }
+ return result
+})
 const maxExtent=computed(()=>Math.max(0,...[...profiles.value.values()].map(p=>p.extent+Math.max(0,...Object.values(p.turnbacks).map(t=>t.count?10+(Math.min(t.count,8)-1)*3.5:0)))))
 const stepX=props.gridMode?160:142,padX=props.gridMode?80:78
 const stepY=computed(()=>{const v=Math.max(180,2*maxExtent.value+155);return props.gridMode?Math.ceil(v/16)*16:v})

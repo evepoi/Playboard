@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {parseStationLines,readRailRoutes,upsertRailRoute,removeRailRoute} from '../src/lib/rail-routes.mjs'
 import {buildRailNetwork,sectionKey,defaultTrackConfig,initialRailStationLayout,railStationDirectionLabel,normalizeStationLayout} from '../src/lib/rail-network.mjs'
-import {createRailStationTiles,editRailStationTile,placeRailStationTile,railStationTileFrame,resizeRailStationTileArea,moveRailApproachTile,editRailPlatformTile,railPlatformTiles,railTileConnections,applyRailStationTiles} from '../src/lib/rail-station-tiles.mjs'
+import {createRailStationTiles,editRailStationTile,placeRailStationTile,railStationTileFrame,resizeRailStationTileArea,moveRailApproachTile,editRailPlatformTile,railPlatformTiles,railTileConnections,railStationTileGeometry,applyRailStationTiles} from '../src/lib/rail-station-tiles.mjs'
 import {railStationProfiles,railStationDecorations} from '../src/lib/rail-preview-geometry.mjs'
 import {exportBoardSave,isPristineBoardSave} from '../src/lib/board-save.mjs'
 import {readFile} from 'node:fs/promises'
@@ -113,9 +113,9 @@ test('station grid imports existing approaches and saves only edited tile sides'
  assert.equal(railTileConnections(frame,draft).filter(c=>c.to.kind==='external').length,4)
  assert.equal(layout.tileLayout,undefined)
  const changed=editRailStationTile(frame,draft,frame.minX,frame.half+1,'EW')
- assert.deepEqual(changed.editedSides,[1]);assert.notEqual(changed,draft)
+ assert.deepEqual(changed.editedSides,[-1,1]);assert.notEqual(changed,draft)
  const applied=applyRailStationTiles(node,network,layout,changed)
- assert.equal(applied.approachLinks.length,1);assert.equal(applied.tileLayout.cells.length,changed.cells.length)
+ assert.equal(applied.approachLinks.length,2);assert.equal(applied.tileLayout.cells.length,changed.cells.length)
  assert.deepEqual(normalizeStationLayout(applied).tileLayout,applied.tileLayout)
  const erased={...draft,editedSides:[1],cells:draft.cells.filter(t=>t.y<0)}
  assert.throws(()=>applyRailStationTiles(node,network,layout,erased),/기존 본선 연결이 끊겼습니다/)
@@ -191,7 +191,7 @@ test('selecting a station rail highlights its stroke instead of covering the tra
 
 test('expanded station platform cells and movable approach groups keep the connected stations intact',()=>{
  const network=buildRailNetwork([{id:'r',name:'경의선',stations:['A','B','C']}],{},{}),node=network.stations.find(n=>n.name==='B'),layout=normalizeStationLayout({trackCount:2,tracks:[{id:1,role:'main',direction:'up'},{id:2,role:'main',direction:'down'}]})
- const initial=createRailStationTiles(node,network,layout),expanded=resizeRailStationTileArea(node,network,layout,initial.draft,11),frame=railStationTileFrame(node,network,{...layout,tileLayout:expanded})
+ const initial=createRailStationTiles(node,network,{...layout,tileLayout:{signature:'test',gridVersion:2,stationColumns:[1,3],stationLength:7,cells:[],editedSides:[]}}),expanded=resizeRailStationTileArea(node,network,layout,initial.draft,11),frame=railStationTileFrame(node,network,{...layout,tileLayout:expanded})
  assert.equal(frame.stationLength,11);assert.equal(railTileConnections(frame,expanded).length,railTileConnections(initial.frame,initial.draft).length)
  const placed=editRailPlatformTile(node,network,{...layout,tileLayout:expanded},expanded,2,0,'high')
  assert.equal(placed.layout.tracks[0].right,'high');assert.equal(placed.layout.tracks[1].left,'high')
@@ -211,6 +211,27 @@ test('station grid exposes platform tools, approach position edit and confirmati
 
 test('platform tool events reach grid instead of being intercepted by station lane labels',async()=>{
  const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
- assert.match(tile,/nodeSelectMode=\(\)=>!\['station','approach','erase','platform-high','platform-low'\]/)
+ assert.match(tile,/nodeSelectMode=\(\)=>mode.value==='select'/)
  assert.match(tile,/if\(event.button===0&&nodeSelectMode\(\)\)event.stopPropagation\(\)/)
+})
+
+test('compact grid puts platform-free rails in adjacent cells and expands only where edited',()=>{
+ const network=buildRailNetwork([{id:'r',name:'경의선',stations:['A','B','C']}],{},{}),node=network.stations.find(n=>n.name==='B'),layout=normalizeStationLayout({trackCount:3,tracks:[{id:1,role:'main'},{id:2,role:'main'},{id:3,role:'siding'}]})
+ const initial=createRailStationTiles(node,network,layout),f=initial.frame
+ assert.deepEqual(f.station.map(t=>t.x),[1,2,3])
+ assert.equal(f.gridVersion,2)
+ const edge=editRailStationTile(f,initial.draft,f.maxX,f.maxY,'EW'),grown=railStationTileFrame(node,network,{...layout,tileLayout:edge})
+ assert.ok(grown.maxX>f.maxX);assert.ok(grown.maxY>f.maxY)
+ const replaced=editRailStationTile(grown,edge,f.maxX,f.maxY,'NS'),joined=editRailStationTile(grown,replaced,f.maxX,f.maxY,'EW',true)
+ assert.deepEqual(replaced.cells.find(t=>t.x===f.maxX&&t.y===f.maxY).pieces,['NS'])
+ assert.deepEqual(joined.cells.find(t=>t.x===f.maxX&&t.y===f.maxY).pieces,['NS','EW'])
+ const geometry=railStationTileGeometry({...node,stationLayout:{...layout,tileLayout:initial.draft}},network)
+ assert.ok(geometry.railPieces.length);assert.ok(geometry.routes.every(r=>r.points.length>2))
+})
+test('world board uses the saved station tile geometry and railway paths share its projected connection',async()=>{
+ const board=await readFile(new URL('../src/components/RailOperationBoard.vue',import.meta.url),'utf8'),geometry=await readFile(new URL('../src/lib/rail-preview-geometry.mjs',import.meta.url),'utf8')
+ assert.match(board,/railStationTileGeometry\(node,props.network\)/)
+ assert.match(board,/profile.tileProjection=/)
+ assert.match(geometry,/const start=projectedTileRoute/)
+ assert.match(geometry,/tileProjection.pieces/)
 })

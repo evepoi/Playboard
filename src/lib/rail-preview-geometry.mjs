@@ -80,6 +80,11 @@ function stationEndpoint(p,mid,baseOffset,stationOffset,expanded=null){
  return [{x:p.x,y:p.y+stationOffset},{x:p.x+side*body,y:p.y+stationOffset},{x:p.x+side*fan,y:p.y+baseOffset}]
 }
 function disconnectedEndpoint(p,mid,offset){return [{x:p.x+Math.sign(mid-p.x)*Math.min(STATION_FAN_LENGTH,Math.abs(mid-p.x)),y:p.y+offset}]}
+function projectedTileRoute(profile,edge,offset,track,origin){
+ if(!profile?.tileProjection||!track)return null
+ const trackId=Math.round(offset/RAIL_TRACK_SPACING+(edge.trackCount-1)/2)+1,route=profile.tileProjection.routes.find(r=>r.from.id===track.id&&r.to.kind==='external'&&r.to.sectionId===edge.id&&r.to.trackId===trackId)
+ return route?.points?.map(p=>({x:origin.x+p.x,y:origin.y+p.y}))??null
+}
 export function railTrackPoints(edge,offset,point,profiles=null,overrides=null){
  const a=point(edge.a),b=point(edge.b),mid=(a.x+b.x)/2+offset
  const ta=mappedStationTrack(profiles?.get(edge.a),edge,offset,overrides?.get(edge.a))
@@ -87,9 +92,9 @@ export function railTrackPoints(edge,offset,point,profiles=null,overrides=null){
  const pa=profiles?.get(edge.a),pb=profiles?.get(edge.b),manualA=railExplicitApproach(pa,edge.id)!==null,manualB=railExplicitApproach(pb,edge.id)!==null
  // Keep explicit inner/outer lanes apart along each branch instead of merging
  // different approaches into the same default transverse offset.
- const aOffset=manualA?mappedStationTrack(pa,edge,offset)?.offset??offset:offset,bOffset=manualB?mappedStationTrack(pb,edge,offset)?.offset??offset:offset
- const start=ta?stationEndpoint(a,mid,aOffset,ta.offset,widenedOffset(pa,edge,offset)):(manualA||pa?.type==='turnback')?disconnectedEndpoint(a,mid,aOffset):[{x:a.x,y:a.y+aOffset}]
- const end=tb?stationEndpoint(b,mid,bOffset,tb.offset,widenedOffset(pb,edge,offset)).reverse():(manualB||pb?.type==='turnback')?disconnectedEndpoint(b,mid,bOffset):[{x:b.x,y:b.y+bOffset}]
+ const aOffset=pa?.tileProjection?offset:manualA?mappedStationTrack(pa,edge,offset)?.offset??offset:offset,bOffset=pb?.tileProjection?offset:manualB?mappedStationTrack(pb,edge,offset)?.offset??offset:offset
+ const start=projectedTileRoute(pa,edge,offset,ta,a)??(ta?stationEndpoint(a,mid,aOffset,ta.offset,widenedOffset(pa,edge,offset)):(manualA||pa?.type==='turnback')?disconnectedEndpoint(a,mid,aOffset):[{x:a.x,y:a.y+aOffset}])
+ const end=(projectedTileRoute(pb,edge,offset,tb,b)??(tb?stationEndpoint(b,mid,bOffset,tb.offset,widenedOffset(pb,edge,offset)):(manualB||pb?.type==='turnback')?disconnectedEndpoint(b,mid,bOffset):[{x:b.x,y:b.y+bOffset}])).reverse()
  return [...start,{x:mid,y:a.y+aOffset},{x:mid,y:b.y+bOffset},...end]
 }
 // Real physical end of a shared network section, not a timetable's
@@ -205,6 +210,15 @@ export function railStationDecorations(network,profiles,point,operatingEnds=null
  const tracks=[],fans=[],platforms=[],turnbacks=[],endStops=[],crossovers=[]
  for(const [name,profile] of profiles){
   const p=point(name),edges=sectionsByNode.get(name)??[]
+  if(profile.tileProjection){
+   const absolute=points=>points.map(q=>({x:p.x+q.x,y:p.y+q.y}))
+   for(const item of profile.tileProjection.pieces)tracks.push({...item,id:name+':tile:'+item.id,name,points:absolute(item.points)})
+   for(const item of profile.tileProjection.platforms)platforms.push({...item,id:name+':tile:'+item.id,name,points:absolute(item.points)})
+   const groups=new Map()
+   for(const route of profile.tileProjection.routes.filter(r=>r.to.kind==='turnback')){const key=route.to.direction+':'+route.to.index;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(route)}
+   for(const [key,rows] of groups){const first=rows[0],points=absolute(first.points),tip=points.at(-1),direction=first.to.direction,connections=rows.map(r=>({trackId:r.from.id,stationY:p.y+(profile.tracks.find(t=>t.id===r.from.id)?.offset??0),points:absolute(r.points)}));turnbacks.push({id:name+':'+key,name,direction,count:profile.turnbacks[direction]?.count??rows.length,through:false,points,connections});if(tip)endStops.push({id:name+':tile:'+key+':end',points:[{x:tip.x,y:tip.y-2.5},{x:tip.x,y:tip.y+2.5}]})}
+   continue
+  }
   for(const t of profile.tracks){
    const y=p.y+t.offset
    tracks.push({id:name+':'+t.id,name,role:profile.type==='turnback'?t.role:t.role==='siding'?'siding':'main',points:[{x:p.x-STATION_HALF_LENGTH,y},{x:p.x+STATION_HALF_LENGTH,y}]})
@@ -299,6 +313,7 @@ export function railStationDecorations(network,profiles,point,operatingEnds=null
   }
  }
  for(const node of network.stations){
+  if(profiles.get(node.name)?.tileProjection?.explicit)continue
   const edges=sectionsByNode.get(node.name)??[]
   for(const pair of stationTransitionPairs(node,edges)){const edge=edges.find(e=>e.id===pair.sectionId);for(const [a,b] of [[pair.a,pair.b],[pair.b,pair.a]]){const points=terminalCrossingGeometry(edge,node.name,a,b,point,profiles,true);if(points)crossovers.push({id:node.name+':transition:'+edge.id+':'+a+':'+b,name:node.name,transition:true,points})}}
   const physical=edges.length===1,approaches=new Set([...(physical&&operatingEnds===null?[edges[0]?.id]:[]),...(operatingEnds?.get(node.name)??[])].filter(Boolean))
@@ -430,16 +445,16 @@ export function railLegPoints(edge,leg,point,loopStation=null,profiles=null,stat
  let points=railTrackPoints(edge,offset,point,profiles,overrides)
  if(!profiles&&loopStation===edge.a&&edge.trackCount===1)points=[...loopEntry(point(edge.a),point(edge.b)),...points.slice(1)]
  if(!profiles&&loopStation===edge.b&&edge.trackCount===1)points=[...points.slice(0,-1),...loopEntry(point(edge.b),point(edge.a)).reverse()]
- if(points.length&&platform){const a=platformStopOffset(profiles?.get(edge.a),edge,offset,platform,overrides?.get(edge.a)),b=platformStopOffset(profiles?.get(edge.b),edge,offset,platform,overrides?.get(edge.b));if(a)points[0]={...points[0],x:points[0].x+a};if(b)points[points.length-1]={...points.at(-1),x:points.at(-1).x+b}}
+ if(points.length&&platform){const a=profiles?.get(edge.a)?.tileProjection?0:platformStopOffset(profiles?.get(edge.a),edge,offset,platform,overrides?.get(edge.a)),b=profiles?.get(edge.b)?.tileProjection?0:platformStopOffset(profiles?.get(edge.b),edge,offset,platform,overrides?.get(edge.b));if(a)points[0]={...points[0],x:points[0].x+a};if(b)points[points.length-1]={...points.at(-1),x:points.at(-1).x+b}}
  if(leg.from!==edge.a)points.reverse()
  if(!leg.skipTransition)for(const name of [leg.from,leg.to]){
-  const profile=profiles?.get(name),lane=transitionLane(profile,edge,leg.trackId,overrides.get(name)),switchX=lane?transitionSwitchPositions(edge,name,point):null
+  const profile=profiles?.get(name);if(profile?.tileProjection?.explicit)continue;const lane=transitionLane(profile,edge,leg.trackId,overrides.get(name)),switchX=lane?transitionSwitchPositions(edge,name,point):null
   if(!switchX)continue
   const alternate=railLegPoints(edge,{...leg,trackId:lane,skipTransition:true,terminalArrivalTrack:null},point,loopStation,profiles,stationOverrides,platform),outward=name===leg.from
   const a=splitTrackAtX(outward?alternate:[...alternate].reverse(),switchX.inner),b=splitTrackAtX(outward?points:[...points].reverse(),switchX.outer)
   if(a&&b){points=[...a.before,...b.after];if(!outward)points.reverse()}
  }
- if(leg.terminalArrivalTrack&&leg.terminalArrivalTrack!==leg.trackId){
+ if(leg.terminalArrivalTrack&&leg.terminalArrivalTrack!==leg.trackId&&!profiles?.get(leg.from)?.tileProjection?.explicit){
   const switchX=terminalSwitchPositions(edge,leg.from,point)
   if(switchX){const arrival=railLegPoints(edge,{...leg,trackId:leg.terminalArrivalTrack,terminalArrivalTrack:null},point,loopStation,profiles,stationOverrides,platform),a=splitTrackAtX(arrival,switchX.inner),b=splitTrackAtX(points,switchX.outer);if(a&&b)points=[...a.before,...b.after]}
  }
