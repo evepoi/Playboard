@@ -5,6 +5,7 @@ on:
     paths:
       - 'worker/**'
       - 'src/lib/rail-network.mjs'
+      - 'src/lib/rail-tile-data.mjs'
       - 'src/lib/rail-trains.mjs'
       - 'src/lib/rail-timetable.mjs'
       - 'src/lib/rail-preview-geometry.mjs'
