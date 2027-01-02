@@ -4,7 +4,7 @@ import {buildRailNetwork,sectionKey,resizeTrackConfig,defaultTrackConfig,railSta
 import {railStationProfiles,railStationDecorations,railTurnbackPosition,transitionThroatKey} from '../src/lib/rail-preview-geometry.mjs'
 import {upsertRailRoute} from '../src/lib/rail-routes.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
-import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes,railTimetableStationChoices,railTimetablePlatformChoices,automaticRailStationOptions,buildAutomaticRailLegs,automaticRailTurnback,registerAutomaticRailOperation,rebalanceRailOperations,railOperationStopChoice} from '../src/lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes,railTimetableStationChoices,railTimetablePlatformChoices,automaticRailStationOptions,buildAutomaticRailLegs,automaticRailTurnback,registerAutomaticRailOperation,rebalanceRailOperations,railOperationStopChoice,railRetiringTerminalNeeded} from '../src/lib/rail-timetable.mjs'
 const model={id:'train',name:'완행',kind:'metro-local',cars:6,maxSpeed:100,platform:'high',weight:3,enabled:true}
 const route={id:'route',name:'노선',stations:['A','W','B','Y']}
 const nodes={A:{type:'station',platform:'high'},W:{type:'junction'},B:{type:'station',platform:'high'},Y:{type:'turnback',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'turnback',approach:sectionKey('B','Y'),end:'terminal'}]}}}
@@ -422,4 +422,12 @@ test('a construction station inserted into an operating line is traversed withou
  const route={id:'r',name:'공용',stations:['A','B']},service={...row,path:['A','B','A'],legs:[{trackId:1,minutes:1},{trackId:2,minutes:1}],dwell:[0,0,0],turnIndex:1,autoRoute:true}
  const saved=upsertRailRoute({railRoutes:[route],railTimetables:[service]},{...route,stations:['A','X','B'],newStationsUnderConstruction:true}),net=buildRailNetwork(saved.railRoutes,saved.railSegmentSettings,saved.railNodeSettings),plan=resolveRailTimetable(saved.railTimetables[0],net,[model])
  assert.equal(plan.error,undefined);assert.equal(plan.calls[1].station,'X');assert.equal(plan.calls[1].stop,false);assert.deepEqual(automaticRailStationOptions(plan.row,net,model,1),{pass:true,stop:false})
+})
+
+test('former terminal crossover only stays until the last old outbound train clears the departure switch',()=>{
+ const routes=[{id:'r',name:'연장',stations:['A','B','C']}],net=buildRailNetwork(routes),old={...row,id:'old',departure:'09:00',path:['A','B','A'],legs:[{trackId:1,minutes:2},{trackId:2,minutes:2}],dwell:[0,0,0],turnIndex:1,turnMode:'station',turnMinutes:2}
+ const p=resolveRailTimetable(old,net,[model]),fake={row:{retiring:{row:old,cutoffAt:at(9,0,30),until:at(9,6)}},retiringPlan:p}
+ assert.equal(railRetiringTerminalNeeded(fake,at(9,1)),true)
+ assert.equal(railRetiringTerminalNeeded(fake,at(9,4,15)),true)
+ assert.equal(railRetiringTerminalNeeded(fake,at(9,5,30)),false)
 })

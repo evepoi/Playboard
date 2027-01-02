@@ -3,7 +3,7 @@ import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES,railTrackBlockRanges} from '../lib/rail-network.mjs'
 import {createRailPreview,reconcileRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
 import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,RAIL_TRACK_SPACING,railStationDecorations,railOperatingEndApproaches,railPointsPath,railPreviewPath,railTurnbackPath,railConsistMarkers,railConsistLabelPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
-import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall} from '../lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall,railRetiringTerminalNeeded} from '../lib/rail-timetable.mjs'
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
 const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true},trainModels:{type:Array,default:()=>[]},previewSettings:{type:Object,default:()=>({enabled:true,density:'normal'})},timetables:{type:Array,default:()=>[]},standardClock:{type:Function,default:()=>Date.now()}})
@@ -46,7 +46,7 @@ const mapSize=computed(()=>({width:width.value+'px',height:height.value+'px'}))
 function point(name){const p=layout.value.positions.get(name);return {x:padX+(p?.x??0)*stepX,y:padY.value+(p?.y??0)*stepY.value}}
 function boardPoint(name){return verticalRailPoint(point(name))}
 function path(edge,offset){return railPointsPath(railTrackPoints(edge,offset,point,profiles.value).map(verticalRailPoint))}
-const operatingEndKey=computed(()=>{frame.value;return JSON.stringify([...railOperatingEndApproaches(props.routes,props.timetables,props.network,props.standardClock())].map(([name,edges])=>[name,[...edges]]))})
+const operatingEndKey=computed(()=>{frame.value;const now=props.standardClock(),needed=new Set(timetablePlans.value.accepted.filter(p=>railRetiringTerminalNeeded(p,now)).map(p=>p.row.id));return JSON.stringify([...railOperatingEndApproaches(props.routes,props.timetables,props.network,now,needed)].map(([name,edges])=>[name,[...edges]]))})
 const operatingEnds=computed(()=>new Map(JSON.parse(operatingEndKey.value).map(([name,edges])=>[name,new Set(edges)])))
 const stationDecorations=computed(()=>railStationDecorations(props.network,profiles.value,point,operatingEnds.value))
 function clippedTrack(points,start,end){

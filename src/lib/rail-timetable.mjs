@@ -607,6 +607,18 @@ export function registerAutomaticRailOperation(source,draft,network,models,now){
  return {source:upsertRailTimetable(source,schedule,network,models),schedule}
 }
 export function removeRailTimetable(source,id){return {...source,railTimetables:readRailTimetables(source).filter(t=>t.id!==id)}}
+export function railRetiringTerminalNeeded(plan,now){
+ const old=plan?.retiringPlan,retiring=plan?.row?.retiring;if(!old||!retiring||now>=retiring.until||old.row.turnMode!=='station')return false
+ const reverse=old.intervals.find(i=>!i.dwell&&i.originVisit===old.row.turnIndex),clear=reverse?reverse.start+(reverse.end-reverse.start)*(reverse.blocks?.[0]?.end??1)*.5:old.end,local=localMinute(now),today=Math.floor(local/DAY),starts=old.departures??[]
+ for(let day=today-2;day<=today+1;day++)for(let index=lowerBound(starts,local-day*DAY-old.cycle-1e-8);index<starts.length&&day*DAY+starts[index]<=local+old.row.dwell[0]+1e-8;index++){
+  const began=day*DAY+starts[index],departureAt=Math.round((began-540)*60000)
+  if(began-old.row.dwell[0]>=localMinute(retiring.cutoffAt)||retiring.excludeDepartureAt!==undefined&&Math.abs(departureAt-retiring.excludeDepartureAt)<2)continue
+  if(old.row.anchorAt&&began-old.row.dwell[0]+1e-8<localMinute(old.row.anchorAt))continue
+  const at=local-began+old.origin
+  if(at>=old.origin-old.row.dwell[0]&&at<clear)return true
+ }
+ return false
+}
 function lowerBound(starts,value){let lo=0,hi=starts.length;while(lo<hi){const mid=(lo+hi)>>1;if(starts[mid]<value)lo=mid+1;else hi=mid}return lo}
 export function nextRailTimetableCall(plan,call,now){
  const local=localMinute(now),day=Math.floor(local/DAY),starts=plan.departures??railTimetableDepartures(plan).departures,offset=(call===plan.calls[0]?call.departure:call.arrival)-plan.origin;let next=Infinity,departureIndex=null

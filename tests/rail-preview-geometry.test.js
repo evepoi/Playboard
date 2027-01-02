@@ -278,3 +278,13 @@ test('automatic crossover at the former terminal disappears when the last retiri
  assert.ok(before.crossovers.some(c=>c.name==='B'&&c.terminal));assert.ok(!after.crossovers.some(c=>c.name==='B'&&c.terminal))
  assert.ok(after.crossovers.some(c=>c.name==='C'&&c.terminal))
 })
+
+test('retired roundtrip that is already clear of its turnaround no longer draws an automatic X',()=>{
+ const routes=[{id:'r',name:'연장',stations:['A','B','C']}],edge=(a,b)=>({id:JSON.stringify([a,b]),a,b,trackCount:2,tracks:[{id:1,direction:'forward',types:['전철']},{id:2,direction:'reverse',types:['전철']}]})
+ const network={stations:['A','B','C'].map(name=>({name,type:'station'})),sections:[edge('A','B'),edge('B','C')]}
+ const old={path:['A','B','A'],turnMode:'station',turnIndex:1,enabled:true},current={id:'s',path:['A','C','A'],turnMode:'station',turnIndex:1,enabled:true,retiring:{row:old,until:1000}}
+ const point=name=>({x:['A','B','C'].indexOf(name)*142,y:50}),profiles=railStationProfiles(network)
+ const active=railStationDecorations(network,profiles,point,railOperatingEndApproaches(routes,[current],network,99,new Set(['s'])))
+ const cleared=railStationDecorations(network,profiles,point,railOperatingEndApproaches(routes,[current],network,99,new Set()))
+ assert.ok(active.crossovers.some(c=>c.name==='B'&&c.terminal));assert.ok(!cleared.crossovers.some(c=>c.name==='B'&&c.terminal))
+})

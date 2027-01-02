@@ -175,13 +175,13 @@ export function stationPlatformBands(profile,track,side){
 // Automatically drawn terminal crossovers follow actual operating ends.
 // A retiring service retains its former crossover only for the duration of
 // its last in-flight trip; manually configured infrastructure is untouched.
-export function railOperatingEndApproaches(routes,timetables,network,now){
+export function railOperatingEndApproaches(routes,timetables,network,now,retiringNeeded=null){
  const result=new Map(),add=(name,other)=>{if(!name||!other)return;const edges=result.get(name)??new Set();edges.add(sectionKey(name,other));result.set(name,edges)}
  const service=t=>{if(!t?.path?.length)return;if(t.turnMode==='station')add(t.path[t.turnIndex],t.path[t.turnIndex-1]);add(t.path[0],t.path[1])}
  if(timetables.length){
   for(const t of timetables){
    if(t.enabled)service(t)
-   if(t.retiring?.row&&now<t.retiring.until)service(t.retiring.row)
+   if(t.retiring?.row&&now<t.retiring.until){if(retiringNeeded===null)service(t.retiring.row);else if(retiringNeeded.has(t.id)&&t.retiring.row.turnMode==='station'){const r=t.retiring.row;add(r.path[r.turnIndex],r.path[r.turnIndex-1])}}
    if(t.continuation?.row&&now<t.continuation.until)service(t.continuation.row)
   }
  }else{
@@ -190,7 +190,7 @@ export function railOperatingEndApproaches(routes,timetables,network,now){
  }
  return result
 }
-export function railStationDecorations(network,profiles,point,operatingEnds=new Map()){
+export function railStationDecorations(network,profiles,point,operatingEnds=null){
  const sectionsByNode=new Map()
  for(const edge of network.sections)for(const name of [edge.a,edge.b]){
   const list=sectionsByNode.get(name)??[];list.push(edge);sectionsByNode.set(name,list)
@@ -292,8 +292,12 @@ export function railStationDecorations(network,profiles,point,operatingEnds=new 
  for(const node of network.stations){
   const edges=sectionsByNode.get(node.name)??[]
   for(const pair of stationTransitionPairs(node,edges)){const edge=edges.find(e=>e.id===pair.sectionId);for(const [a,b] of [[pair.a,pair.b],[pair.b,pair.a]]){const points=terminalCrossingGeometry(edge,node.name,a,b,point,profiles,true);if(points)crossovers.push({id:node.name+':transition:'+edge.id+':'+a+':'+b,name:node.name,transition:true,points})}}
-  const physical=edges.length===1,approaches=new Set([...(physical?[edges[0]?.id]:[]),...(operatingEnds.get(node.name)??[])].filter(Boolean))
+  const physical=edges.length===1,approaches=new Set([...(physical&&operatingEnds===null?[edges[0]?.id]:[]),...(operatingEnds?.get(node.name)??[])].filter(Boolean))
   const p=point(node.name),profile=profiles.get(node.name),ends=new Set()
+  if(physical&&!approaches.has(edges[0].id)){
+   const edge=edges[0],other=point(edge.a===node.name?edge.b:edge.a),side=Math.sign(other.x-p.x)
+   for(const pair of terminalCrossoverPairs(node,edges,edge.id))for(const a of [pair.a,pair.b])if(!ends.has(a)){ends.add(a);const t=mappedStationTrack(profile,edge,trackOffset(edge,a-1)),y=p.y+(t?.offset??trackOffset(edge,a-1)),x=p.x-(t?side*STATION_HALF_LENGTH:0);endStops.push({id:node.name+':terminal:'+a+':end',points:[{x,y:y-3},{x,y:y+3}]})}
+  }
   for(const id of approaches){
    const edge=edges.find(e=>e.id===id);if(!edge)continue
    const pairs=terminalCrossoverPairs(node,edges,id),other=point(edge.a===node.name?edge.b:edge.a),side=Math.sign(other.x-p.x)
