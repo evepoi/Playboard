@@ -91,3 +91,18 @@ test('a passing signal can host a single-track meet without an ordinary passenge
 test('a later train cannot pass an earlier arrival waiting for the same next block',()=>{const routes=[{name:'복선',stations:['A','B','C']}],p=createRailPreview(routes,buildRailNetwork(routes),7),[a,b]=p.trains.filter(t=>t.direction==='forward');Object.assign(a,{station:'A',index:0,dwell:2,queueOrder:0});Object.assign(b,{station:'A',index:0,dwell:0,queueOrder:1});advanceRailPreview(p,.1);assert.equal(b.leg,null);assert.equal(b.wait,'선행 열차 대기');simulate(p,20)})
 
 test('a blocked reverse approach does not suppress legal reverse services on other multi-track sections',()=>{const routes=[{name:'부분 운행',stations:['A','B','C']}],oneWay=defaultTrackConfig(2);for(const t of oneWay.tracks)t.direction='forward';const net=buildRailNetwork(routes,{[sectionKey('A','B')]:oneWay}),p=createRailPreview(routes,net,1);assert.ok(p.trains.some(t=>t.paths.reverse.length&&t.paths.reverse.every(l=>l.from==='C'&&l.to==='B')));const w=p.warnings.find(w=>w.direction==='reverse');assert.deepEqual(w.blocked,['B → A']);assert.ok(w.partials>0);simulate(p,60)})
+
+test('configured train models control appearance, speed and preview density',()=>{
+ const routes=[{name:'관람',stations:['A','B','C','D','E','F']}],network=buildRailNetwork(routes)
+ const trains=[{id:'a',name:'완행 A',kind:'metro-local',cars:6,maxSpeed:80,platform:'high',weight:5,enabled:true},{id:'b',name:'미등장',kind:'high-speed',cars:8,maxSpeed:300,platform:'high',weight:1,enabled:false}]
+ const low=createRailPreview(routes,network,7,trains,{enabled:true,density:'low'}),high=createRailPreview(routes,network,7,trains,{enabled:true,density:'high'})
+ assert.ok(high.trains.length>low.trains.length)
+ assert.ok(high.trains.every(t=>t.model.modelName==='완행 A'&&t.kind==='metro-local'&&t.model.cars===6))
+ assert.ok(high.trains.every(t=>Object.values(t.paths).flat().every(l=>l.duration>4.6)))
+ assert.equal(createRailPreview(routes,network,7,trains,{enabled:false,density:'normal'}).trains.length,0)
+ assert.equal(createRailPreview(routes,network,7,trains.map(t=>({...t,enabled:false})),{enabled:true,density:'normal'}).trains.length,0)
+ simulate(high,30)
+ const snapshot=JSON.parse(JSON.stringify(captureRailPreview(high))),restored=restoreRailPreview(routes,network,snapshot,trains,{enabled:true,density:'high'})
+ assert.deepEqual(captureRailPreview(restored),snapshot)
+ assert.ok(restored.trains.every(t=>t.model.modelName==='완행 A'))
+})

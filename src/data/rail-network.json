@@ -3,5 +3,10 @@
   "savedAt": 0,
   "railRoutes": [],
   "railSegmentSettings": {},
-  "railNodeSettings": {}
+  "railNodeSettings": {},
+  "railTrains": [],
+  "railPreviewSettings": {
+    "enabled": true,
+    "density": "normal"
+  }
 }

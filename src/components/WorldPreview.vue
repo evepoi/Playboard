@@ -5,6 +5,8 @@ import projectEntries from '../data/project-entries.json'
 import LunaProjectCard from './LunaProjectCard.vue'
 import RailRouteEditor from './RailRouteEditor.vue'
 import RailOperationBoard from './RailOperationBoard.vue'
+import RailTrainEditor from './RailTrainEditor.vue'
+import {readRailTrains,readRailPreviewSettings,upsertRailTrain,removeRailTrain,updateRailPreviewSettings} from '../lib/rail-trains.mjs'
 import publishedRailNetwork from '../data/rail-network.json'
 import {readRailRoutes,upsertRailRoute,removeRailRoute} from '../lib/rail-routes.mjs'
 import {buildRailNetwork,updateTrackConfig,updateNodeConfig} from '../lib/rail-network.mjs'
@@ -34,6 +36,8 @@ const legacyRail=computed(()=>({railRoutes:readRailRoutes(world.value),railSegme
 const hasPublished=!!publishedRailNetwork.savedAt
 const railSource=computed(()=>props.railPublisher&&props.railDraft&&(!hasPublished||props.railDraft.savedAt>=publishedRailNetwork.savedAt)?props.railDraft:hasPublished?publishedRailNetwork:legacyRail.value)
 const railRoutes=computed(()=>readRailRoutes(railSource.value))
+const railTrains=computed(()=>readRailTrains(railSource.value))
+const railPreviewSettings=computed(()=>readRailPreviewSettings(railSource.value))
 const railNetwork=computed(()=>buildRailNetwork(railRoutes.value,railSource.value?.railSegmentSettings,railSource.value?.railNodeSettings))
 const canImportLegacy=computed(()=>props.railPublisher&&legacyRail.value.railRoutes.length>0&&!props.railDraft&&!hasPublished)
 const railStatus=computed(()=>props.railPublisher&&props.railDraft?(props.railDraft.publishedAt||hasPublished&&publishedRailNetwork.savedAt>=props.railDraft.savedAt?'공용 고정자료 · 발행 완료':'소유자 임시자료 · 자정 발행 대기'):hasPublished?'GitHub 공용 고정자료':'미발행 · 기존 기기 자료 미리보기')
@@ -43,6 +47,9 @@ async function saveNode(name,config){ensureRailEdit();if(!railNetwork.value.stat
 async function saveSection(id,config){ensureRailEdit();if(!railNetwork.value.sections.some(s=>s.id===id))throw Error('등록된 구간을 선택해 주세요.');await props.stageRailNetwork(updateTrackConfig(railSource.value,id,config))}
 async function saveRoute(draft){ensureRailEdit();await props.stageRailNetwork(upsertRailRoute(railSource.value,draft))}
 async function removeRoute(id){ensureRailEdit();await props.stageRailNetwork(removeRailRoute(railSource.value,id))}
+async function saveRailTrain(draft){ensureRailEdit();await props.stageRailNetwork(upsertRailTrain(railSource.value,draft))}
+async function deleteRailTrain(id){ensureRailEdit();await props.stageRailNetwork(removeRailTrain(railSource.value,id))}
+async function saveRailPreviewSettings(settings){ensureRailEdit();await props.stageRailNetwork(updateRailPreviewSettings(railSource.value,settings))}
 async function importLegacyRail(){try{ensureRailEdit();await props.stageRailNetwork(legacyRail.value);railImportError.value=''}catch(e){railImportError.value=e.message||'발행 예약 실패'}}
 const visibleProjects=computed(()=>visibleProjectQueue(projectEntries,now.value))
 const currentDialogue=computed(()=>resolveLunaDialogue(lunaDialogues,lunaNpcs,visibleProjects.value,now.value))
@@ -131,7 +138,8 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <section class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="railNotice">{{railNotice}}</span><span v-if="!railPublisher">편집·자정 발행은 소유자 계정으로 로그인하면 가능합니다.</span><button v-if="canImportLegacy" :disabled="railBusy||syncBusy" @click="importLegacyRail">기존 기기 노선 발행 예약</button><span v-if="railImportError" role="alert">{{railImportError}}</span></section>
       <RailRouteEditor v-if="railPublisher" :routes="railRoutes" :busy="syncBusy||railBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" :save-node="saveNode" />
     </template>
-    <template v-else-if="currentMenu==='rail'"><div class="rail-data-status"><strong>{{railStatus}}</strong></div><RailOperationBoard :routes="railRoutes" :network="railNetwork" /></template>
+    <template v-else-if="currentMenu==='rail-trains'"><div class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="!railPublisher">편집은 소유자 로그인 후 가능</span></div><RailTrainEditor :models="railTrains" :settings="railPreviewSettings" :can-edit="railPublisher" :busy="syncBusy||railBusy" :save-train="saveRailTrain" :remove-train="deleteRailTrain" :save-settings="saveRailPreviewSettings" /></template>
+    <template v-else-if="currentMenu==='rail'"><div class="rail-data-status"><strong>{{railStatus}}</strong></div><RailOperationBoard :routes="railRoutes" :network="railNetwork" :train-models="railTrains" :preview-settings="railPreviewSettings" /></template>
     <div v-else class="project-empty"><p>준비 중</p></div>
     </div>
    </section>

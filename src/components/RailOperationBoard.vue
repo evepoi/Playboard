@@ -4,7 +4,7 @@ import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_
 import {createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
 import {railTrackPoints,railLoopPoints,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
-const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true}})
+const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true},trainModels:{type:Array,default:()=>[]},previewSettings:{type:Object,default:()=>({enabled:true,density:'normal'})}})
 const layout=computed(()=>layoutRailNetwork(props.routes,props.network))
 const VIEW_KEY='playboard-rail-preview-view-v1'
 function loadView(){
@@ -47,7 +47,7 @@ function boardPoint(name){return verticalRailPoint(point(name))}
 function path(edge,offset){return railPointsPath(railTrackPoints(edge,offset,point).map(verticalRailPoint))}
 function loopPath(name){return railPointsPath(railLoopPoints(point(name)).map(verticalRailPoint))}
 const offsets=n=>Array.from({length:n},(_,i)=>(i-(n-1)/2)*4)
-let preview=restoreRailPreview(props.routes,props.network,savedView.preview),last=0,timer,lastSaved=0
+let preview=restoreRailPreview(props.routes,props.network,savedView.preview,props.trainModels,props.previewSettings),last=0,timer,lastSaved=0
 const frame=ref(0)
 function saveView(){
  try{
@@ -55,8 +55,8 @@ function saveView(){
   sessionStorage.setItem(VIEW_KEY,JSON.stringify({selected:selected.value,selectedSection:selectedSection.value,top:scroll?.scrollTop??0,left:scroll?.scrollLeft??0,preview:captureRailPreview(preview)}))
  }catch{}
 }
-watch([()=>props.routes,()=>props.network],()=>{
- if(preview.signature!==railPreviewSignature(props.routes,props.network)){preview=createRailPreview(props.routes,props.network);frame.value++;saveView()}
+watch([()=>props.routes,()=>props.network,()=>props.trainModels,()=>props.previewSettings],()=>{
+ if(preview.signature!==railPreviewSignature(props.routes,props.network,props.trainModels,props.previewSettings)){preview=createRailPreview(props.routes,props.network,undefined,props.trainModels,props.previewSettings);frame.value++;saveView()}
 })
 onMounted(()=>{
  nextTick(()=>requestAnimationFrame(()=>{const scroll=networkScroll.value;if(scroll){scroll.scrollTop=Number(savedView.top)||0;scroll.scrollLeft=Number(savedView.left)||0}}))
@@ -73,7 +73,7 @@ const previewTrains=computed(()=>{
  frame.value
  return preview.trains.filter(t=>t.wait!=='재출발 대기').map(t=>{
   const position=railPreviewPosition(t,edgeIndex.value,point)
-  return position?{id:t.id,route:t.route,kind:t.kind,kindLabel:previewTrainKind(t.kind).label,wait:t.leg?'운행 중':t.wait,...verticalRailMarker(position)}:null
+  return position?{id:t.id,route:t.route,kind:t.kind,kindLabel:previewTrainKind(t.kind).label,modelName:t.model?.modelName??previewTrainKind(t.kind).label,cars:t.model?.cars,maxSpeed:t.model?.maxSpeed,wait:t.leg?'운행 중':t.wait,...verticalRailMarker(position)}:null
  }).filter(Boolean)
 })
 const directionWarnings=computed(()=>{frame.value;return preview.warnings})
@@ -88,7 +88,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
   <template v-else>
    <div class="network-head"><strong>철도망</strong><span>{{routes.length}}개 공용구간 · {{network.stations.filter(n=>isStationType(n.type)).length}}개 역 · {{network.stations.filter(n=>n.type==='depot').length}}개 차고지 · {{network.stations.filter(n=>isSidingType(n.type)).length}}개 유치시설 · {{network.sections.length}}개 선로 구간</span></div>
    <div class="route-index" aria-label="공용구간 목록"><span v-for="r in routes" :key="r.id">{{r.name}}</span></div>
-   <div class="preview-status" aria-label="시범 운행 현황"><span class="preview-dot"></span><strong>시범 운행</strong><span>시간표 미설정 · {{previewTrains.length}}편성 · 대기/정차 {{waitingCount}}</span><span>↓ 순방향 {{directionCounts.forward}} · ↑ 역방향 {{directionCounts.reverse}}</span></div>
+   <div class="preview-status" aria-label="시범 운행 현황"><span class="preview-dot"></span><strong>{{previewSettings.enabled?'시범 운행':'시범 운행 중지'}}</strong><span>시간표 미설정 · {{previewTrains.length}}편성 · 대기/정차 {{waitingCount}}</span><span>↓ 순방향 {{directionCounts.forward}} · ↑ 역방향 {{directionCounts.reverse}}</span></div>
    <div v-if="directionWarnings.length" class="direction-warnings" aria-label="운행 방향 제한"><div v-for="(w,i) in directionWarnings" :key="w.route+w.direction+i"><strong>{{w.route}} · {{w.reason??((w.direction==='forward'?'순방향':'역방향')+' '+(w.partials?'부분 운행':'운행 불가'))}}</strong><span v-if="!w.reason">{{w.blocked.length?w.blocked.join(' · '):'전 구간 공통 허용 열차 종류 없음'}}</span></div><small>노선 설정의 선로별 통행 방향과 허용 열차를 확인하세요.</small></div>
    <div class="train-kind-legend" aria-label="열차 도식 종류"><span v-for="kind in PREVIEW_TRAIN_KINDS" :key="kind.id"><svg width="36" height="16" viewBox="-18 -8 36 16" :style="{width:'36px',height:'16px'}" aria-hidden="true"><RailPreviewGlyph :kind="kind.id" /></svg>{{kind.label}}</span></div>
    <div class="network-legend"><span>○ 운영역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>▱ 대피신호장</span><span>□ 차고지</span><span>▤ 유치선</span><span>⇄ 회차유치선</span><span>금색: 공용구간</span><span>청록: 시범 폐색 예약</span></div>
@@ -103,8 +103,8 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
       <path v-for="n in passingStations" :key="'loop:'+n.name" class="passing-loop" :d="loopPath(n.name)" />
      </svg>
      <svg class="train-overlay" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="mapSize" aria-label="시범 열차">
-      <g v-for="t in previewTrains" :key="t.id" class="preview-train" :class="{waiting:t.wait!=='운행 중'}" :transform="'translate('+t.x+' '+t.y+') rotate('+t.angle+')'" :aria-label="t.route+' · '+t.kindLabel+' · '+t.wait">
-       <title>{{t.route}} · {{t.kindLabel}} · {{t.wait}}</title><RailPreviewGlyph :kind="t.kind" :waiting="t.wait!=='운행 중'" />
+      <g v-for="t in previewTrains" :key="t.id" class="preview-train" :class="{waiting:t.wait!=='운행 중'}" :transform="'translate('+t.x+' '+t.y+') rotate('+t.angle+')'" :aria-label="t.route+' · '+t.modelName+' · '+t.wait">
+       <title>{{t.route}} · {{t.modelName}} · {{t.kindLabel}}{{t.cars?' · '+t.cars+'량':''}}{{t.maxSpeed?' · '+t.maxSpeed+'km/h':''}} · {{t.wait}}</title><RailPreviewGlyph :kind="t.kind" :waiting="t.wait!=='운행 중'" />
       </g>
      </svg>
      <button v-for="n in network.stations" :key="n.name" type="button" class="station" :class="{transfer:n.routes.length>1,chosen:selected===n.name,closed:n.type==='closed',junction:n.type==='junction',passing:n.type==='passing',depot:n.type==='depot',siding:n.type==='siding',turnback:n.type==='turnback'}" :style="{left:boardPoint(n.name).x+'px',top:boardPoint(n.name).y+'px'}" :data-station-name="n.name" :aria-pressed="selected===n.name" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}<small v-if="isSidingType(n.type)" class="siding-count">{{n.sidingCount}}선</small></span></button>

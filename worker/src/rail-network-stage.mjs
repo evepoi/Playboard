@@ -1,3 +1,4 @@
+import {normalizeRailTrainList,normalizeRailPreviewSettings} from '../../src/lib/rail-trains.mjs'
 import {sectionKey,normalizeTrackConfig,normalizeNodeConfig} from '../../src/lib/rail-network.mjs'
 // A single, public, versioned railway snapshot. No account data is accepted.
 export const RAIL_NETWORK_RECORD='rail-network'
@@ -36,5 +37,7 @@ export function normalizeRailNetworkDraft(input){
   }
   return [name,node]
  }))
- return {recordType:RAIL_NETWORK_RECORD,railRoutes:routes,railSegmentSettings,railNodeSettings}
+ const railTrains=normalizeRailTrainList(input.railTrains),railPreviewSettings=normalizeRailPreviewSettings(input.railPreviewSettings)
+ if(!railTrains||!railPreviewSettings)return null
+ return {recordType:RAIL_NETWORK_RECORD,railRoutes:routes,railSegmentSettings,railNodeSettings,railTrains,railPreviewSettings}
 }
