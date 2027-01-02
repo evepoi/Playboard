@@ -21,6 +21,7 @@ function directionLabel(track,s){return track.direction==='both'?'양방향':tra
 const stepX=104,stepY=180,padX=44,padY=42
 const width=computed(()=>Math.max(320,(layout.value.height-1)*stepY+padY+166))
 const height=computed(()=>Math.max(160,(layout.value.width-1)*stepX+2*padX))
+const mapSize=computed(()=>({width:width.value+'px',height:height.value+'px'}))
 function point(name){const p=layout.value.positions.get(name);return {x:padX+(p?.x??0)*stepX,y:padY+(p?.y??0)*stepY}}
 function boardPoint(name){return verticalRailPoint(point(name))}
 function path(edge,offset){return railPointsPath(railTrackPoints(edge,offset,point).map(verticalRailPoint))}
@@ -54,8 +55,8 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
    <div class="preview-status" aria-label="시범 운행 현황"><span class="preview-dot"></span><strong>시범 운행</strong><span>시간표 미설정 · {{previewTrains.length}}편성 · 대기/정차 {{waitingCount}}</span></div>
    <div class="network-legend"><span>○ 운영역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>□ 차고지</span><span>▤ 유치선</span><span>⇄ 회차유치선</span><span>금색: 공용구간</span><span>청록: 시범 폐색 예약</span></div>
    <div class="network-scroll" aria-label="공용 철도망">
-    <div class="network-plane" :style="{width:width+'px',height:height+'px'}">
-     <svg class="track-map" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="{width:width+'px',height:height+'px'}" aria-label="철도 선로">
+    <div class="network-plane" :style="mapSize">
+     <svg class="track-map" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="mapSize" aria-label="철도 선로">
       <g v-for="edge in network.sections" :key="edge.id" role="button" tabindex="0" :aria-label="edge.a+' ↔ '+edge.b+' 선로 정보'" @click="chooseSection(edge.id)" @keydown.enter.prevent="chooseSection(edge.id)" @keydown.space.prevent="chooseSection(edge.id)">
        <title>{{edge.a}} ↔ {{edge.b}} · {{TRACK_LABELS[edge.trackCount]}} · {{edge.routes.join(', ')}}</title>
        <path class="hit-track" :d="path(edge,0)" />
@@ -63,7 +64,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
       </g>
       <path v-for="n in passingStations" :key="'loop:'+n.name" class="passing-loop" :d="loopPath(n.name)" />
      </svg>
-     <svg class="train-overlay" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" aria-label="시범 열차">
+     <svg class="train-overlay" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="mapSize" aria-label="시범 열차">
       <g v-for="t in previewTrains" :key="t.id" class="preview-train" :class="{waiting:t.wait!=='운행 중'}" :transform="'translate('+t.x+' '+t.y+') rotate('+t.angle+')'" :aria-label="t.route+' 시범 열차 · '+t.wait">
        <title>{{t.route}} · {{t.wait}}</title><rect x="-9" y="-4" width="16" height="8" rx="3"/><polygon points="7,-4 12,0 7,4"/>
       </g>
