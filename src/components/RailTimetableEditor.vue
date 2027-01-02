@@ -1,25 +1,30 @@
 <script setup>
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
-import {findRailTimetablePath,railTimetableCommonSections,automaticRailTurnback,automaticRailStationOptions,buildAutomaticRailLegs,resolveRailTimetable,formatRailTime} from '../lib/rail-timetable.mjs'
+import {findRailTimetablePath,railTimetableCommonSections,automaticRailTurnback,automaticRailStationOptions,buildAutomaticRailLegs,resolveRailTimetable,formatRailTime,railOperationFormationList} from '../lib/rail-timetable.mjs'
 const props=defineProps({routes:Array,network:Object,models:Array,timetables:Array,canEdit:Boolean,busy:Boolean,saveTimetable:Function,removeTimetable:Function,standardClock:{type:Function,default:()=>Date.now()}})
-const blank=()=>({id:'',from:'',to:'',modelId:'',enabled:true,stops:{}})
+const blank=()=>({id:'',from:'',to:'',modelId:'',enabled:true,stops:{},formationCars:[6]})
 const draft=ref(blank()),original=ref(JSON.stringify(draft.value)),notice=ref(''),error=ref('')
 const stations=computed(()=>props.network.stations.filter(n=>n.type==='station'))
 const model=computed(()=>props.models.find(m=>m.id===draft.value.modelId))
+const sortedModels=computed(()=>[...props.models].sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true})))
+function chooseModel(event){draft.value.modelId=event.target.value;draft.value.formationCars=[props.models.find(m=>m.id===event.target.value)?.cars??6]}
+function addFormation(){if(draft.value.formationCars.length<120)draft.value.formationCars.push(6)}
+function removeFormation(i){if(draft.value.formationCars.length>1)draft.value.formationCars.splice(i,1)}
 const outbound=computed(()=>findRailTimetablePath(props.network,draft.value.from,draft.value.to,model.value))
 const path=computed(()=>outbound.value.length>=2?[...outbound.value,...outbound.value.slice(0,-1).reverse()]:[])
 const common=computed(()=>railTimetableCommonSections(props.network,outbound.value))
 const keyFor=(names,turnIndex,i)=>(i<=turnIndex?'out:':'back:')+names[i]
 const base=computed(()=>{
  if(!model.value||path.value.length<3)return null
- return {id:draft.value.id||'draft',name:draft.value.from+' ↔ '+draft.value.to,modelId:model.value.id,departure:'',enabled:draft.value.enabled,path:path.value,legs:path.value.slice(1).map(()=>({trackId:1,minutes:1,autoMinutes:true})),dwell:path.value.map(()=>0),turnIndex:outbound.value.length-1,...automaticRailTurnback(props.network,outbound.value,model.value),autoRoute:true,autoFleet:true,autoDispatch:true}
+ return {id:draft.value.id||'draft',name:draft.value.from+' ↔ '+draft.value.to,modelId:model.value.id,formationCars:[...draft.value.formationCars],departure:'',enabled:draft.value.enabled,path:path.value,legs:path.value.slice(1).map(()=>({trackId:1,minutes:1,autoMinutes:true})),dwell:path.value.map(()=>0),turnIndex:outbound.value.length-1,...automaticRailTurnback(props.network,outbound.value,model.value),autoRoute:true,autoFleet:true,autoDispatch:true}
 })
 const options=computed(()=>base.value?path.value.map((n,i)=>automaticRailStationOptions(base.value,props.network,model.value,i)):[])
 function selected(i){if(i===0||i===path.value.length-1)return false;const opt=options.value[i];return draft.value.stops[keyFor(path.value,outbound.value.length-1,i)]??Boolean(opt?.stop&&!opt?.pass)}
 function toggleStop(i,value){draft.value.stops={...draft.value.stops,[keyFor(path.value,outbound.value.length-1,i)]:value==='stop'}}
 const operation=computed(()=>{
  if(!base.value)return null
+ if(!draft.value.formationCars.length||draft.value.formationCars.some(n=>!Number.isInteger(n)||n<1||n>200))return {error:'편성 량수는 1~200량으로 지정하세요.'}
  const row={...base.value,dwell:path.value.map((name,i)=>selected(i)?props.network.stations.find(n=>n.name===name)?.stopMinutes??1:0)}
  const result=buildAutomaticRailLegs(row,props.network,model.value)
  if(result.error)return result
@@ -33,7 +38,7 @@ function reset(){draft.value=blank();original.value=JSON.stringify(draft.value);
 function edit(t){
  if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return
  const stops={};t.path.forEach((name,i)=>{if(i>0&&i<t.path.length-1&&name)stops[keyFor(t.path,t.turnIndex,i)]=t.dwell[i]>0})
- draft.value={id:t.id,from:t.path[0],to:t.path[t.turnMode==='yard'?t.turnIndex-1:t.turnIndex],modelId:t.modelId,enabled:t.enabled,stops};original.value=JSON.stringify(draft.value);notice.value='';error.value=''
+ draft.value={id:t.id,from:t.path[0],to:t.path[t.turnMode==='yard'?t.turnIndex-1:t.turnIndex],modelId:t.modelId,enabled:t.enabled,stops,formationCars:railOperationFormationList(t,props.models.find(m=>m.id===t.modelId))};original.value=JSON.stringify(draft.value);notice.value='';error.value=''
 }
 async function submit(){
  if(!props.canEdit||props.busy||plan.value.error)return
@@ -50,8 +55,9 @@ const groups=computed(()=>base.value?[{title:draft.value.to+'행',indices:Array.
    <div class="fields">
     <label>출발역<select v-model="draft.from" aria-label="운행 출발역"><option value="">출발역 선택</option><option v-for="n in stations" :key="n.name" :value="n.name" :disabled="n.name===draft.to">{{n.name}}</option></select></label>
     <label>종착역<select v-model="draft.to" aria-label="운행 종착역"><option value="">종착역 선택</option><option v-for="n in stations" :key="n.name" :value="n.name" :disabled="n.name===draft.from">{{n.name}}</option></select></label>
-    <label>운행할 열차<select v-model="draft.modelId" aria-label="운행 열차"><option value="">열차 선택</option><option v-for="m in models" :key="m.id" :value="m.id">{{m.name}}</option></select></label>
+    <label>운행할 열차 종류<select :value="draft.modelId" @change="chooseModel" aria-label="운행 열차"><option value="">열차 선택</option><option v-for="m in sortedModels" :key="m.id" :value="m.id">{{m.name}}</option></select></label>
    </div>
+   <section v-if="model" class="formation-options"><div class="heading"><strong>운행 편성 량수</strong><button type="button" :disabled="busy||draft.formationCars.length>=120" @click="addFormation">+ 편성 후보</button></div><div class="formation-list"><label v-for="(cars,i) in draft.formationCars" :key="i"><input v-model.number="draft.formationCars[i]" type="number" min="1" max="200" :aria-label="(i+1)+'번 편성 량수'"/>량<button type="button" :disabled="busy||draft.formationCars.length===1" :aria-label="(i+1)+'번 편성 제거'" @click="removeFormation(i)">×</button></label></div><p>등록한 량수 후보를 자동 배차에 순서대로 반복 배정합니다.</p></section>
    <p v-if="draft.from&&draft.to&&!outbound.length" class="error">연결 가능한 운행 구간이 없습니다. 철도망 통행 방향과 열차 허용을 확인하세요.</p>
    <template v-if="base">
     <div class="route-path"><strong>자동 연결 공용구간</strong><p>{{common.join(' · ')}}</p><p>{{outbound.join(' → ')}}</p></div>
@@ -71,7 +77,7 @@ const groups=computed(()=>base.value?[{title:draft.value.to+'행',indices:Array.
    <button type="submit" class="save" :disabled="busy||!!plan.error">운행 등록</button><p v-if="notice" class="notice">{{notice}}</p><p v-if="error" class="error">{{error}}</p>
   </form>
   <section class="operation-panel"><div class="heading"><strong>등록 운행</strong><span>{{timetables.length}}개</span></div><p v-if="!timetables.length">등록 운행이 없으면 시범 운행을 표시합니다.</p>
-   <article v-for="(t,i) in timetables" :key="t.id" class="saved"><div class="heading"><strong>{{t.path[0]}} ↔ {{t.path[t.turnMode==='yard'?t.turnIndex-1:t.turnIndex]}}</strong><span>{{t.enabled?'운행 허용':'중지'}}</span></div><p>{{models.find(m=>m.id===t.modelId)?.name??'열차 없음'}}<template v-if="!plans[i].error"> · {{plans[i].headway===null?'하루 1회':'배차 '+plans[i].headway+'분'}} · {{plans[i].headway===null?1:Math.ceil(plans[i].cycle/plans[i].headway)}}편성</template></p>
+   <article v-for="(t,i) in timetables" :key="t.id" class="saved"><div class="heading"><strong>{{t.path[0]}} ↔ {{t.path[t.turnMode==='yard'?t.turnIndex-1:t.turnIndex]}}</strong><span>{{t.enabled?'운행 허용':'중지'}}</span></div><p>{{models.find(m=>m.id===t.modelId)?.name??'열차 없음'}} · {{railOperationFormationList(t,models.find(m=>m.id===t.modelId)).join('·')}}량<template v-if="!plans[i].error"> · {{plans[i].headway===null?'하루 1회':'배차 '+plans[i].headway+'분'}} · {{plans[i].headway===null?1:Math.ceil(plans[i].cycle/plans[i].headway)}}편성</template></p>
     <p v-if="plans[i].error" class="error">{{plans[i].error}}</p><details v-else><summary>정차·통과 목록</summary><div v-for="(c,j) in plans[i].calls" :key="j" class="call-row"><span>{{c.station}}</span><span>{{j===0?'출발':j===plans[i].calls.length-1?'복귀':c.turn?'회차':c.stop?'정차':'통과'}}</span></div></details>
     <div v-if="canEdit" class="heading"><button type="button" @click="edit(t)">수정</button><button type="button" :disabled="busy" @click="remove(t)">삭제</button></div>
    </article>
@@ -80,4 +86,5 @@ const groups=computed(()=>base.value?[{title:draft.value.to+'행',indices:Array.
 </template>
 <style scoped>
 .operation-editor{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px;align-items:start}.operation-panel{display:grid;gap:12px;padding:16px;background:#172131;border:1px solid #344154;border-radius:10px;min-width:0}.heading,.fields{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}.heading strong{color:#f2e3c2;font-size:15px}.heading span,p,.muted,.call-row,small{font:12px/1.5 system-ui;color:#aab8ca;margin:0}.fields label{flex:1 1 125px;display:grid;gap:4px;font:600 12px system-ui;color:#b9c7d8;min-width:0}.operation-panel select{min-height:36px;min-width:0;color:#e8edf5;background:#101722;border:1px solid #45546a;border-radius:6px;padding:7px;font:13px system-ui}.fields select{width:100%}.operation-panel button{width:auto;min-height:34px;white-space:nowrap;background:#253347;color:#e8edf5;border:1px solid #45546a;border-radius:6px;padding:6px 10px;font:600 12px system-ui}.operation-panel button.save{background:#d8b97e;color:#172131}.operation-panel button:disabled{opacity:.45}.direction{display:grid;gap:6px}.direction>strong,.saved summary{font-size:13px;color:#d8b97e}.station-row,.call-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;background:#101722;border-radius:6px;font-size:13px;color:#e8edf5}.station-row>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.station-row select{width:94px;min-height:32px}.route-path{overflow-wrap:anywhere}.saved{display:grid;gap:8px;border-top:1px solid #344154;padding-top:10px}.saved summary{cursor:pointer}.error{color:#eda6a6}.notice{color:#a6ddbc}@media(max-width:900px){.operation-editor{grid-template-columns:minmax(0,1fr)}}
+.formation-options{display:grid;gap:7px}.formation-list{display:flex;gap:7px;flex-wrap:wrap}.formation-list label{display:flex;gap:4px;align-items:center;color:#b9c7d8;font:12px system-ui}.formation-list input{width:58px;min-height:34px;box-sizing:border-box;color:#e8edf5;background:#101722;border:1px solid #45546a;border-radius:6px;padding:5px}.formation-list button{padding:4px 7px}
 </style>

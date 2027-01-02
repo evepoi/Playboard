@@ -30,3 +30,11 @@ test('a new four-car subway express survives the same owner-stage normalization 
  assert.ok(saved);assert.deepEqual(saved.railTrains,[train,express])
  assert.equal(readRailTrains(upsertRailTrain(saved,{...express,cars:6})).find(t=>t.id==='express4').cars,6)
 })
+
+test('train category templates support a formation type without a car count',()=>{
+ for(const formation of ['fixed','locomotive']){
+  const t={id:formation,name:formation,kind:'metro-local',formation,maxSpeed:110,platform:'high',weight:3,enabled:true}
+  assert.deepEqual(normalizeRailTrain(t),t)
+  assert.deepEqual(normalizeRailNetworkDraft({railRoutes:[],railTrains:[t]}).railTrains,[t])
+ }
+})

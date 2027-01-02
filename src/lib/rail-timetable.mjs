@@ -8,6 +8,8 @@ export function parseRailTime(value){if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(value?
 export function formatRailTime(value){const n=Math.floor(value),day=Math.floor(n/DAY),m=((n%DAY)+DAY)%DAY;return (day!==0?(day>0?'+':'')+day+'일 ':'')+String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
 export function normalizeRailTimetable(raw){
  const id=clean(raw?.id),name=clean(raw?.name),modelId=clean(raw?.modelId)
+ const formationCars=raw?.formationCars
+ if(formationCars!==undefined&&(!Array.isArray(formationCars)||!formationCars.length||formationCars.length>120||formationCars.some(n=>!integer(n,1,200))))return null
  if(!id||!name||!modelId||(raw.departure!==''&&parseRailTime(raw.departure)===null)||typeof raw.enabled!=='boolean'||!Array.isArray(raw.path)||raw.path.length<2||raw.path.length>500||!Array.isArray(raw.legs)||raw.legs.length!==raw.path.length-1||!Array.isArray(raw.dwell)||raw.dwell.length!==raw.path.length)return null
  const path=raw.path.map(n=>clean(n));if(path.some((n,i)=>!n||i>0&&n===path[i-1]))return null
  const legs=raw.legs.map(l=>({trackId:l?.trackId,minutes:l?.minutes,...(l?.autoMinutes===true?{autoMinutes:true}:{})}));if(legs.some(l=>!integer(l.trackId,1,4)||!integer(l.minutes,1,720))||raw.dwell.some((n,i)=>!integer(n,0,120)||(i===path.length-1&&n!==0)))return null
@@ -26,7 +28,7 @@ export function normalizeRailTimetable(raw){
  const lastDeparture=raw.lastDeparture??'';if(lastDeparture!==''&&((headway===null&&fleetSize===null&&!autoDispatch)||raw.departure===''||parseRailTime(lastDeparture)===null))return null
  const anchorAt=raw.departure===''&&Number.isSafeInteger(raw.anchorAt)&&raw.anchorAt>0?raw.anchorAt:null
  const retiring=raw.retiring&&Number.isSafeInteger(raw.retiring.cutoffAt)&&Number.isSafeInteger(raw.retiring.until)&&raw.retiring.until>raw.retiring.cutoffAt&&raw.retiring.until-raw.retiring.cutoffAt<2*DAY*60000?normalizeRailTimetable({...raw.retiring.row,retiring:null}):null
- return {id,name,modelId,departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],...(stationTracks.some(Boolean)?{stationTracks:[...stationTracks]}:{}),turnIndex,turnMinutes,turnMode,turnTrack,...(headway===null?{}:{headway}),...(fleetSize===null?{}:{fleetSize}),...(autoDispatch?{autoDispatch:true}:{}),...(autoHeadway===null?{}:{autoHeadway}),...(integer(raw.stationDwell,1,120)?{stationDwell:raw.stationDwell}:{}),...(turnWaitOnly?{turnWaitOnly:true}:{}),...(raw.autoRoute===true?{autoRoute:true}:{}),...(raw.autoFleet===true?{autoFleet:true}:{}),...(retiring?{retiring:{row:retiring,cutoffAt:raw.retiring.cutoffAt,until:raw.retiring.until}}:{}),...(lastDeparture?{lastDeparture}:{}),...(anchorAt?{anchorAt}:{})}
+ return {id,name,modelId,...(formationCars?{formationCars:[...formationCars]}:{}),departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],...(stationTracks.some(Boolean)?{stationTracks:[...stationTracks]}:{}),turnIndex,turnMinutes,turnMode,turnTrack,...(headway===null?{}:{headway}),...(fleetSize===null?{}:{fleetSize}),...(autoDispatch?{autoDispatch:true}:{}),...(autoHeadway===null?{}:{autoHeadway}),...(integer(raw.stationDwell,1,120)?{stationDwell:raw.stationDwell}:{}),...(turnWaitOnly?{turnWaitOnly:true}:{}),...(raw.autoRoute===true?{autoRoute:true}:{}),...(raw.autoFleet===true?{autoFleet:true}:{}),...(retiring?{retiring:{row:retiring,cutoffAt:raw.retiring.cutoffAt,until:raw.retiring.until}}:{}),...(lastDeparture?{lastDeparture}:{}),...(anchorAt?{anchorAt}:{})}
 }
 export function normalizeRailTimetableList(rows=[]){
  if(!Array.isArray(rows)||rows.length>2000)return null
@@ -159,9 +161,11 @@ export function buildAutomaticRailLegs(row,network,model){
  const best=states.filter(x=>automaticVisitAllowed(row,network,model,row.path.length-1,x.last,null,false)).sort((a,b)=>a.cost-b.cost)[0]
  return best?{legs:best.legs}:{error:row.path.at(-1)+' : 진입 가능한 선로가 없습니다.'}
 }
+export function railOperationFormationList(row,model){return row?.formationCars?.length?[...row.formationCars]:[model?.cars??6]}
 export function resolveRailTimetable(raw,network,models){
  const row=normalizeRailTimetable(raw);if(!row)return {error:'시간표 형식을 확인해 주세요.'}
- const model=models.find(t=>t.id===row.modelId);if(!model)return {error:'등록 열차가 삭제되었거나 없습니다.'}
+ const registered=models.find(t=>t.id===row.modelId);if(!registered)return {error:'등록 열차가 삭제되었거나 없습니다.'}
+ const model=row.formationCars?{...registered,cars:Math.max(...row.formationCars)}:registered
  const nodes=new Map(network.stations.map(n=>[n.name,n])),edges=new Map(network.sections.map(e=>[e.id,e]))
  if(row.autoRoute){row.dwell=row.dwell.map((n,i)=>n>0?nodes.get(row.path[i])?.stopMinutes??1:0);row.turnMinutes=nodes.get(row.path[row.turnIndex])?.turnMinutes??2;const automatic=buildAutomaticRailLegs(row,network,model);if(automatic.error)return automatic;row.legs=automatic.legs;delete row.stationTracks}
  const trackChanges=[]
@@ -506,8 +510,9 @@ export function activeRailTimetables(plans,now,allocated=null){
    const nextLeg=i.turn?legFor(plan.intervals.find(l=>!l.dwell&&l.start>=i.end&&l.from===i.station)):null
    const previousLeg=legFor(plan.intervals.find(l=>!l.dwell&&l.arrivalVisit===i.originVisit&&l.direction===i.direction)),followingLeg=legFor(plan.intervals.find(l=>!l.dwell&&l.originVisit===i.arrivalVisit&&l.direction===i.direction))
    const fleet=plan.row.autoFleet?Math.max(1,Math.min(starts.length,Math.ceil(plan.cycle/(plan.headway??plan.cycle)))):0,slot=fleet?((day*starts.length+index)%fleet+fleet)%fleet:0
-   const occupiedBlocks=i.dwell?[block]:railIntervalOccupancy(i,plan.model).filter(w=>t>=w.start&&t<w.end).map(w=>w.key)
-   result.push({nextLeg,previousLeg,followingLeg,occupiedBlocks,id:fleet?plan.row.id+':fleet:'+slot:plan.row.id+':'+day+':'+index,serviceId:plan.row.id,route:plan.row.name,destination:(i.direction==='forward'?(plan.row.turnMode==='yard'?plan.row.path[plan.row.turnIndex-1]:plan.row.path[plan.row.turnIndex]):plan.row.path[0])+'행',kind:plan.model.kind,modelName:plan.model.name,platform:plan.model.platform,cars:plan.model.cars,maxSpeed:plan.model.maxSpeed,departureAt:(began-540)*60000,wait:i.turnPhase==='enter'?'회차선 진입':i.turnPhase==='exit'?'회차선 출발':i.turn?'회차 대기':i.originHold?'출발 대기':i.dwell?'정차':'운행 중',leg:i,progress,direction:i.direction,turn:i.turn,turnPhase:i.turnPhase,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
+   const choices=railOperationFormationList(plan.row,plan.model),formationSlot=fleet?slot:((day*starts.length+index)%choices.length+choices.length)%choices.length,cars=choices[formationSlot%choices.length]
+   const occupiedBlocks=i.dwell?[block]:railIntervalOccupancy(i,{...plan.model,cars}).filter(w=>t>=w.start&&t<w.end).map(w=>w.key)
+   result.push({nextLeg,previousLeg,followingLeg,occupiedBlocks,id:fleet?plan.row.id+':fleet:'+slot:plan.row.id+':'+day+':'+index,serviceId:plan.row.id,route:plan.row.name,destination:(i.direction==='forward'?(plan.row.turnMode==='yard'?plan.row.path[plan.row.turnIndex-1]:plan.row.path[plan.row.turnIndex]):plan.row.path[0])+'행',kind:plan.model.kind,modelName:plan.model.name,platform:plan.model.platform,cars,maxSpeed:plan.model.maxSpeed,departureAt:(began-540)*60000,wait:i.turnPhase==='enter'?'회차선 진입':i.turnPhase==='exit'?'회차선 출발':i.turn?'회차 대기':i.originHold?'출발 대기':i.dwell?'정차':'운행 중',leg:i,progress,direction:i.direction,turn:i.turn,turnPhase:i.turnPhase,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
   }
  }
  return result

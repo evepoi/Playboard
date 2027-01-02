@@ -267,3 +267,15 @@ test('ten kilometre double track allows scheduled trains in separate blocks',()=
  const one=resolveRailTimetable({...service,legs:[{trackId:1,minutes:10},{trackId:1,minutes:10}]},single,[model])
  assert.equal(one.error,undefined);assert.ok(railTimetableConflicts(one,[]))
 })
+
+test('an operation owns multiple car-count candidates and keeps the selected count for a whole run',()=>{
+ const service={...row,formationCars:[4,6,5],headway:20,lastDeparture:'10:00'}
+ const plan=resolveRailTimetable(service,network,[model])
+ assert.equal(plan.error,undefined);assert.deepEqual(plan.row.formationCars,[4,6,5]);assert.equal(plan.model.cars,6)
+ const a=activeRailTimetables([plan],at(9,1))[0],b=activeRailTimetables([plan],at(9,11))[0],c=activeRailTimetables([plan],at(9,21))[0],d=activeRailTimetables([plan],at(9,41))[0]
+ assert.equal(a.cars,b.cars);assert.equal(new Set([a.cars,c.cars,d.cars]).size,3)
+ assert.ok([4,6,5].includes(a.cars))
+ assert.equal(normalizeRailTimetable({...service,formationCars:[0]}),null)
+ const staged=normalizeRailNetworkDraft({railRoutes:[route],railTrains:[model],railTimetables:[service]})
+ assert.deepEqual(staged.railTimetables[0].formationCars,[4,6,5])
+})
