@@ -157,3 +157,9 @@ test('approach turnout slots can insert turnback tracks between main tracks and 
  assert.equal(n.sections[0].trackCount,2);assert.equal(layout.count,2)
  assert.deepEqual(layout.positions.map(t=>[t.position,t.end]),[['between:1','through'],['between:1','terminal']])
 })
+
+test('station platform order is stored independently from per-track platform sides',()=>{
+ const routes=[{name:'혼용역',stations:['A','B']}],layout={trackCount:2,platformSequence:'low-high',tracks:[{id:1,role:'main',left:'high'},{id:2,role:'secondary',right:'low'}]}
+ const save=updateNodeConfig({},'B',{type:'station',stationLayout:layout}),n=buildRailNetwork(routes,{},save.railNodeSettings).stations[1]
+ assert.equal(n.stationLayout.platformSequence,'low-high');assert.equal(n.stationLayout.tracks[0].left,'high');assert.equal(n.stationLayout.tracks[1].right,'low');assert.equal(normalizeStationLayout({...layout,platformSequence:'invalid'}).platformSequence,undefined)
+})

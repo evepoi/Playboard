@@ -1,6 +1,6 @@
 <script setup>
 import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 'vue'
-import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches} from '../lib/rail-network.mjs'
+import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES} from '../lib/rail-network.mjs'
 import {createRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
 import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,railStationCanStop,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
 import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,formatRailTime} from '../lib/rail-timetable.mjs'
@@ -159,7 +159,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
    </div>
    <section v-if="station" class="station-info stopping-trains" aria-label="역 정차 열차">
     <div class="network-head"><strong>{{station.name}} · 정차 열차</strong><span>{{timetableMode?'등록 시간표':'시범 운행 기준'}}</span></div>
-    <span>이용 공용구간: {{station.routes.join(' · ')}}</span>
+    <span>이용 공용구간: {{station.routes.join(' · ')}}<template v-if="station.stationLayout?.platformSequence&&station.stationLayout.platformSequence!=='parallel'"> · 승강장 {{STATION_PLATFORM_SEQUENCES[station.stationLayout.platformSequence]}}</template></span>
     <div v-if="!stationCalls.length" class="empty">정차 예정 열차가 없습니다.</div>
     <div v-for="call in stationCalls" :key="call.id" class="station-call"><svg width="36" height="16" viewBox="-18 -8 36 16" aria-hidden="true"><RailPreviewGlyph :kind="call.kind" /></svg><strong>{{call.name}}</strong><span v-if="call.service">{{call.service}}</span><span>{{call.label}}</span><span v-if="call.time">{{call.time}}</span></div>
    </section>

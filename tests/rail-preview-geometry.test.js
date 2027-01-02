@@ -91,3 +91,20 @@ test('mixed station platform is drawn as consecutive high and low sections with 
  const a=railLegPoints(edge,leg,point,null,profiles,null,'high').at(-1),b=railLegPoints(edge,leg,point,null,profiles,null,'low').at(-1)
  assert.ok(a.x<b.x);assert.equal(a.y,b.y)
 })
+
+test('station-wide high/low ordering aligns different tracks and exact arrival/departure markers',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:2},bc={id:'BC',a:'B',b:'C',trackCount:2},edges=new Map([['AB',ab],['BC',bc]])
+ const build=sequence=>({sections:[ab,bc],stations:[{name:'A'},{name:'B',type:'station',stationLayout:{platformSequence:sequence,tracks:[{id:1,role:'main',left:'high',right:'none'},{id:2,role:'main',left:'none',right:'low'}]}},{name:'C'}]})
+ const high={sectionId:'AB',trackId:1,trackCount:2,from:'A',to:'B'},low={...high,trackId:2},next={sectionId:'BC',trackId:1,trackCount:2,from:'B',to:'C'}
+ for(const sequence of ['high-low','low-high']){
+  const network=build(sequence),profiles=railStationProfiles(network),geometry=railStationDecorations(network,profiles,point)
+  const highBand=geometry.platforms.find(p=>p.kind==='high'),lowBand=geometry.platforms.find(p=>p.kind==='low')
+  const train={leg:high,progress:1,direction:'forward',paths:{forward:[high,next]},model:{platform:'high'}}
+  const arrived=railPreviewPosition(train,edges,point,profiles),waiting=railPreviewPosition({...train,leg:null,lastLeg:high,lastDirection:'forward'},edges,point,profiles),departed=railPreviewPosition({...train,leg:next,progress:0},edges,point,profiles)
+  const lowArrived=railPreviewPosition({...train,leg:low,paths:{forward:[low]},model:{platform:'low'}},edges,point,profiles)
+  assert.equal(arrived.x,(highBand.points[0].x+highBand.points[1].x)/2);assert.equal(lowArrived.x,(lowBand.points[0].x+lowBand.points[1].x)/2)
+  assert.deepEqual(waiting,arrived);assert.equal(departed.x,arrived.x);assert.equal(departed.y,arrived.y)
+  assert.equal(arrived.x<lowArrived.x,sequence==='high-low')
+ }
+ const parallel=railStationProfiles(build('parallel'));assert.equal(railLegPoints(ab,high,point,null,parallel,null,'high').at(-1).x,point('B').x)
+})

@@ -6,7 +6,7 @@ export function railStationProfiles(network,{includeLegacyAttached=false}={}){
   const count=n.stationLayout.tracks.length,spacing=Math.min(RAIL_TRACK_SPACING,Math.max(3,150/Math.max(1,count-1)))
   const tracks=n.stationLayout.tracks.map((t,i)=>({...t,offset:(i-(count-1)/2)*spacing}))
   const extent=Math.max(0,...tracks.map(t=>Math.abs(t.offset)))
-  return [n.name,{name:n.name,type:n.type,tracks,extent,defaultApproach:network.sections.find(e=>e.a===n.name||e.b===n.name)?.id??'',turnbacks:includeLegacyAttached?n.stationLayout.turnbacks??{}:{}}]
+  return [n.name,{name:n.name,type:n.type,tracks,extent,platformSequence:n.stationLayout.platformSequence??'parallel',defaultApproach:network.sections.find(e=>e.a===n.name||e.b===n.name)?.id??'',turnbacks:includeLegacyAttached?n.stationLayout.turnbacks??{}:{}}]
  }))
 }
 function trackOffset(edge,index){return (index-(edge.trackCount-1)/2)*RAIL_TRACK_SPACING}
@@ -68,6 +68,17 @@ export function railTrackPoints(edge,offset,point,profiles=null,overrides=null){
 }
 // Drawing geometry uses the declared station track order; connection fans are
 // schematic because detailed switch positions are not part of the route data.
+// One physical platform geometry drives both the drawn bands and marker stops.
+export function stationPlatformBands(profile,track,side){
+ const kind=track?.[side]
+ if(!['high','low','mixed'].includes(kind))return []
+ const global=profile?.platformSequence,sequence=['high-low','low-high'].includes(global)?global:null
+ if(sequence||kind==='mixed'){
+  const order=(sequence??track[side+'Order']??'high-low')==='low-high'?['low','high']:['high','low']
+  return order.flatMap((k,i)=>kind==='mixed'||k===kind?[{kind:k,start:i===0?-20:2,end:i===0?-2:20}]:[])
+ }
+ return [{kind,start:-16,end:16}]
+}
 export function railStationDecorations(network,profiles,point){
  const sectionsByNode=new Map()
  for(const edge of network.sections)for(const name of [edge.a,edge.b]){
@@ -84,9 +95,8 @@ export function railStationDecorations(network,profiles,point){
     const incoming=edges.find(e=>e.id===(t.approach||profile.defaultApproach));const other=incoming&&(incoming.a===name?incoming.b:incoming.a);const side=other?Math.sign(point(other).x-p.x)||-1:-1;const x=p.x-side*STATION_HALF_LENGTH
     endStops.push({id:name+':'+t.id+':end',points:[{x,y:y-3},{x,y:y+3}]})
    }
-   for(const [side,offset] of [['left',-2.8],['right',2.8]])if(['high','low','mixed'].includes(t[side])){
-    if(t[side]==='mixed'){const order=t[side+'Order']==='low-high'?['low','high']:['high','low'];platforms.push({id:name+':'+t.id+':'+side+':0',kind:order[0],points:[{x:p.x-20,y:y+offset},{x:p.x-2,y:y+offset}]},{id:name+':'+t.id+':'+side+':1',kind:order[1],points:[{x:p.x+2,y:y+offset},{x:p.x+20,y:y+offset}]})}
-    else platforms.push({id:name+':'+t.id+':'+side,kind:t[side],points:[{x:p.x-16,y:y+offset},{x:p.x+16,y:y+offset}]})
+   for(const [side,offset] of [['left',-2.8],['right',2.8]])for(const [i,band] of stationPlatformBands(profile,t,side).entries()){
+    platforms.push({id:name+':'+t.id+':'+side+':'+i,kind:band.kind,points:[{x:p.x+band.start,y:y+offset},{x:p.x+band.end,y:y+offset}]})
    }
   }
   const approaches=new Map()
@@ -184,13 +194,15 @@ export function railStationCanStop(node,model,leg,{loop=false}={}){
  return !height&& !track // Unregistered illustrative defaults retain their old demo behavior.
 }
 function platformStopOffset(profile,edge,trackOffset,platform,override){
- if(profile?.type!=='station'||!['high','low'].includes(platform))return 0
- const t=mappedStationTrack(profile,edge,trackOffset,override)
- if(!t||t.left===platform||t.right===platform)return 0
- const side=['left','right'].find(k=>t[k]==='mixed')
- if(!side)return 0
- const highFirst=t[side+'Order']!=='low-high'
- return (platform==='high')===highFirst?-10:10
+ if(profile?.type!=='station'||platform==='none')return 0
+ const t=mappedStationTrack(profile,edge,trackOffset,override);if(!t)return 0
+ const bands=['left','right'].flatMap(side=>stationPlatformBands(profile,t,side))
+ const matches=bands.filter(b=>!platform||platform==='unspecified'||platform==='mixed'||b.kind===platform)
+ if(!matches.length)return 0
+ // Prefer a full-length compatible platform; otherwise use the first assigned
+ // compatible band in the visual order, not the midpoint between platforms.
+ const band=matches.sort((a,b)=>(b.end-b.start)-(a.end-a.start)||a.start-b.start)[0]
+ return (band.start+band.end)/2
 }
 export function railLegPoints(edge,leg,point,loopStation=null,profiles=null,stationOverrides=null,platform=null){
  const offset=(leg.trackId-1-(edge.trackCount-1)/2)*RAIL_TRACK_SPACING
@@ -225,7 +237,7 @@ export function railPreviewPosition(train,edges,point,profiles=null){
  const direction=train.leg?train.direction:train.lastLeg?train.lastDirection:train.direction
  const progress=train.leg?train.progress:train.lastLeg?1:0
  const explicitLoop=profiles&&direction==='forward'&&train.meeting&&profiles.get(train.meeting)?.tracks.some(t=>t.role==='loop')&&leg.trackCount===1?train.meeting:null
- return railPointOnPath(railLegPoints(edge,leg,point,explicitLoop??trainLoopStation(train,direction,point),profiles,null,train.model?.platform),progress)
+ return railPointOnPath(railLegPoints(edge,leg,point,explicitLoop??trainLoopStation(train,direction,point),profiles,null,train.model?.platform??'unspecified'),progress)
 }
 
 // The topology is arranged in a logical left-to-right plane. Transpose the

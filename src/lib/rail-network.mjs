@@ -10,6 +10,7 @@ export const isSidingType=type=>type==='siding'||type==='turnback'
 export const STATION_TRACK_ROLES={unspecified:'미설정',main:'본선',secondary:'부본선',passing:'통과선',loop:'대피선',siding:'유치선',turnback:'회차선'}
 export const STATION_DIRECTIONS={unspecified:'미설정',up:'상행',down:'하행',both:'양방향'}
 export const STATION_TRACK_MAX=64
+export const STATION_PLATFORM_SEQUENCES={parallel:'나란히 / 선로별 배치','high-low':'고상홈 → 저상홈','low-high':'저상홈 → 고상홈'}
 export function normalizeStationLayout(input,type='station'){
  if(!input||typeof input!=='object'||Array.isArray(input))return null
  const count=Number(input.trackCount)
@@ -32,7 +33,7 @@ export function normalizeStationLayout(input,type='station'){
   const count=Number.isSafeInteger(n)&&n>0?Math.min(STATION_TRACK_MAX,n):0
   turnbacks[direction]={count,approach:count&&typeof raw?.approach==='string'?raw.approach:'',trackIds:count&&Array.isArray(raw?.trackIds)?[...new Set(raw.trackIds.filter(id=>Number.isInteger(id)&&id>=1&&id<=trackCount))].sort((a,b)=>a-b):[],...(count&&/^(left|right|between:[1-3])$/.test(raw?.position??'')?{position:raw.position}:{})}
  }
- return {trackCount,tracks,turnbacks}
+ return {trackCount,tracks,turnbacks,...(isStationType(type)&&Object.hasOwn(STATION_PLATFORM_SEQUENCES,input.platformSequence)?{platformSequence:input.platformSequence}:{})}
 }
 // Side orientation is fixed from the up-direction view; reverse the sides for down trains.
 export function stationTrackPlatforms(track,direction){
