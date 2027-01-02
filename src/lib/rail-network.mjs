@@ -6,6 +6,32 @@ export const PLATFORM_TYPES={unspecified:'미설정',high:'고상홈',low:'저�
 export const TRACK_PLATFORM_TYPES={unspecified:'미설정',high:'고상홈',low:'저상홈',mixed:'고상·저상홈',none:'승강장 없음'}
 export const isStationType=type=>type==='station'||type==='closed'
 export const isSidingType=type=>type==='siding'||type==='turnback'
+export const STATION_TRACK_ROLES={unspecified:'미설정',main:'본선',secondary:'부본선',passing:'통과선',loop:'대피선',siding:'유치선'}
+export const STATION_DIRECTIONS={unspecified:'미설정',up:'상행',down:'하행',both:'양방향'}
+export const STATION_TRACK_MAX=64
+export function normalizeStationLayout(input){
+ if(!input||typeof input!=='object'||Array.isArray(input))return null
+ const count=Number(input.trackCount)
+ const trackCount=Number.isSafeInteger(count)&&count>=1?Math.min(STATION_TRACK_MAX,count):2
+ const tracks=Array.from({length:trackCount},(_,i)=>{
+  const t=Array.isArray(input.tracks)?input.tracks.find(x=>x?.id===i+1):null
+  return {id:i+1,role:Object.hasOwn(STATION_TRACK_ROLES,t?.role)?t.role:'unspecified',direction:Object.hasOwn(STATION_DIRECTIONS,t?.direction)?t.direction:'unspecified',left:Object.hasOwn(TRACK_PLATFORM_TYPES,t?.left)?t.left:'unspecified',right:Object.hasOwn(TRACK_PLATFORM_TYPES,t?.right)?t.right:'unspecified'}
+ })
+ const turnbacks={}
+ for(const direction of ['up','down']){
+  const raw=input.turnbacks?.[direction],n=Number(raw?.count)
+  const count=Number.isSafeInteger(n)&&n>0?Math.min(STATION_TRACK_MAX,n):0
+  turnbacks[direction]={count,approach:count&&typeof raw?.approach==='string'?raw.approach:'',trackIds:count&&Array.isArray(raw?.trackIds)?[...new Set(raw.trackIds.filter(id=>Number.isInteger(id)&&id>=1&&id<=trackCount))].sort((a,b)=>a-b):[]}
+ }
+ return {trackCount,tracks,turnbacks}
+}
+// Side orientation is fixed from the up-direction view; reverse the sides for down trains.
+export function stationTrackPlatforms(track,direction){
+ return direction==='down'?{left:track.right,right:track.left}:{left:track.left,right:track.right}
+}
+export function stationApproaches(network,name){
+ return network.sections.filter(s=>s.a===name||s.b===name).map(s=>({id:s.id,name:s.a===name?s.b:s.a}))
+}
 export function sectionKey(a,b){return JSON.stringify([a,b].sort())}
 export function trackGroup(count,index){return count===4?(index===0||index===3?'outer':'inner'):'main'}
 export function defaultTrackConfig(count=2){
@@ -48,6 +74,7 @@ export function normalizeNodeConfig(input){
    if(index<0)platformTracks.push(item);else platformTracks[index]=item
   }
  }
+ const stationLayout=isStationType(type)?normalizeStationLayout(input?.stationLayout):null
  const sidingCount=Number(input?.sidingCount)
  const sidingConnections=[]
  if(isSidingType(type)&&Array.isArray(input?.sidingConnections)){
@@ -56,7 +83,7 @@ export function normalizeNodeConfig(input){
    if(!sidingConnections.some(x=>x.sectionId===c.sectionId&&x.trackId===c.trackId&&x.direction===c.direction))sidingConnections.push({sectionId:c.sectionId,trackId:c.trackId,direction:c.direction})
   }
  }
- return {type,platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{}),...(isSidingType(type)?{sidingCount:Number.isSafeInteger(sidingCount)&&sidingCount>=1?sidingCount:1,sidingConnections}:{})}
+ return {type,platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{}),...(stationLayout?{stationLayout}:{}),...(isSidingType(type)?{sidingCount:Number.isSafeInteger(sidingCount)&&sidingCount>=1?sidingCount:1,sidingConnections}:{})}
 }
 export function buildRailNetwork(routes,settings={},nodeSettings={}){
  const stations=new Map(),sections=new Map()

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows,sidingAccessRows} from '../src/lib/rail-network.mjs'
+import {buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows,sidingAccessRows,normalizeStationLayout,stationTrackPlatforms,stationApproaches} from '../src/lib/rail-network.mjs'
 import {exportBoardSave} from '../src/lib/board-save.mjs'
 const routes=[{id:'a',name:'경부선',stations:['서울','용산','구로','수원']},{id:'b',name:'경인선',stations:['용산','서울','구로','인천']},{id:'c',name:'지선',stations:['구로','용산','서울','인천']}]
 test('shared station and reverse segment are deduplicated, unrelated edges remain distinct',()=>{
@@ -110,4 +110,25 @@ test('holding and turnback sidings are separate ordered nodes with independent c
  assert.equal(other.type,'siding');assert.equal(other.sidingCount,3);assert.equal(other.platformCount,null)
  const reverse=buildRailNetwork([{name:'본선',stations:['회차유치선','종착','A']},routes[1]],save.railSegmentSettings,save.railNodeSettings)
  assert.deepEqual(sidingAccessRows(reverse,node.name,node.sidingConnections),sidingAccessRows(net,node.name,node.sidingConnections))
+})
+
+test('station interior track arrangement is independent of mainline and turnback approaches are directional',()=>{
+ const routes=[{name:'본선',stations:['A','역','B']}],a=sectionKey('A','역'),b=sectionKey('역','B')
+ const layout=normalizeStationLayout({trackCount:6,tracks:[
+  {id:1,role:'loop',direction:'up',left:'high',right:'none'},
+  {id:2,role:'main',direction:'both',left:'low',right:'high'},
+  {id:3,role:'passing',direction:'down',left:'none',right:'none'},
+  {id:6,role:'secondary',direction:'down',left:'high',right:'low'},
+ ],turnbacks:{up:{count:1,approach:a,trackIds:[1,2]},down:{count:2,approach:b,trackIds:[2,6]}}})
+ const save=exportBoardSave(updateNodeConfig({timeModel:'server-standard-v1'},'역',{type:'station',platform:'mixed',platformCount:4,stationLayout:layout}),Date.now())
+ const network=buildRailNetwork(routes,{},save.railNodeSettings),station=network.stations.find(n=>n.name==='역')
+ assert.equal(station.stationLayout.trackCount,6)
+ assert.deepEqual(network.sections.map(s=>s.trackCount),[2,2])
+ assert.deepEqual(station.stationLayout.tracks.map(t=>t.id),[1,2,3,4,5,6])
+ assert.deepEqual(station.stationLayout.turnbacks,{up:{count:1,approach:a,trackIds:[1,2]},down:{count:2,approach:b,trackIds:[2,6]}})
+ assert.deepEqual(stationTrackPlatforms(station.stationLayout.tracks[1],'down'),{left:'high',right:'low'})
+ assert.deepEqual(stationApproaches(network,'역'),[{id:a,name:'A'},{id:b,name:'B'}])
+ assert.deepEqual(normalizeStationLayout({...layout,trackCount:3}).turnbacks.down.trackIds,[2])
+ assert.equal(normalizeStationLayout({...layout,turnbacks:{up:{count:0,approach:a,trackIds:[1]}}}).turnbacks.up.approach,'')
+ assert.equal(normalizeStationLayout({trackCount:999}).trackCount,64)
 })

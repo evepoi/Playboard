@@ -1,8 +1,9 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
-import {normalizeNodeConfig,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows} from '../lib/rail-network.mjs'
+import {normalizeNodeConfig,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,normalizeStationLayout} from '../lib/rail-network.mjs'
+import RailStationLayoutEditor from './RailStationLayoutEditor.vue'
 const props=defineProps({nodes:{type:Array,required:true},network:{type:Object,required:true},busy:Boolean,saveNode:{type:Function,required:true}})
-const selected=ref(''),type=ref('station'),platform=ref('unspecified'),platformCount=ref(null),platformTracks=ref([]),sidingCount=ref(1),sidingConnections=ref([]),notice=ref(''),error=ref('')
+const selected=ref(''),type=ref('station'),platform=ref('unspecified'),platformCount=ref(null),platformTracks=ref([]),stationLayout=ref(normalizeStationLayout({trackCount:2})),sidingCount=ref(1),sidingConnections=ref([]),notice=ref(''),error=ref('')
 const rows=computed(()=>nodePlatformRows(props.network,selected.value,platformTracks.value))
 const stationType=computed(()=>isStationType(type.value))
 const sidingType=computed(()=>isSidingType(type.value))
@@ -18,8 +19,8 @@ function setPlatform(row,side,value){
 }
 const node=computed(()=>props.nodes.find(n=>n.name===selected.value))
 watch(()=>props.nodes,nodes=>{if(!nodes.some(n=>n.name===selected.value))selected.value=nodes[0]?.name??''},{immediate:true})
-watch(node,(value,previous)=>{const data=normalizeNodeConfig(value);type.value=data.type;platform.value=data.platform;platformCount.value=data.platformCount;platformTracks.value=data.platformTracks??[];sidingCount.value=data.sidingCount??1;sidingConnections.value=data.sidingConnections??[];if(value?.name!==previous?.name){notice.value='';error.value=''}},{immediate:true})
-function save(){if(!node.value||props.busy)return;try{if(stationType.value&&platformCount.value!==null&&platformCount.value!==''&&(!Number.isSafeInteger(Number(platformCount.value))||Number(platformCount.value)<(type.value==='closed'?0:1)))throw Error('승강장 수는 올바른 정수로 입력해 주세요.');if(sidingType.value&&(!Number.isSafeInteger(Number(sidingCount.value))||Number(sidingCount.value)<1))throw Error('유치선 수를 1 이상의 정수로 입력해 주세요.');props.saveNode(node.value.name,{type:type.value,platform:platform.value,platformCount:platformCount.value,platformTracks:platformTracks.value,sidingCount:sidingCount.value,sidingConnections:sidingConnections.value});notice.value='위치 설정을 저장했습니다.';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
+watch(node,(value,previous)=>{const data=normalizeNodeConfig(value);type.value=data.type;platform.value=data.platform;platformCount.value=data.platformCount;platformTracks.value=data.platformTracks??[];stationLayout.value=data.stationLayout??normalizeStationLayout({trackCount:Math.max(1,...props.network.sections.filter(s=>s.a===value?.name||s.b===value?.name).map(s=>s.trackCount))});sidingCount.value=data.sidingCount??1;sidingConnections.value=data.sidingConnections??[];if(value?.name!==previous?.name){notice.value='';error.value=''}},{immediate:true})
+function save(){if(!node.value||props.busy)return;try{if(stationType.value&&platformCount.value!==null&&platformCount.value!==''&&(!Number.isSafeInteger(Number(platformCount.value))||Number(platformCount.value)<(type.value==='closed'?0:1)))throw Error('승강장 수는 올바른 정수로 입력해 주세요.');if(sidingType.value&&(!Number.isSafeInteger(Number(sidingCount.value))||Number(sidingCount.value)<1))throw Error('유치선 수를 1 이상의 정수로 입력해 주세요.');props.saveNode(node.value.name,{type:type.value,platform:platform.value,platformCount:platformCount.value,platformTracks:platformTracks.value,stationLayout:stationLayout.value,sidingCount:sidingCount.value,sidingConnections:sidingConnections.value});notice.value='위치 설정을 저장했습니다.';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
 </script>
 <template>
  <section v-if="nodes.length" class="node-editor" aria-label="역·차고지·유치선·웨이포인트 설정">
@@ -41,7 +42,8 @@ function save(){if(!node.value||props.busy)return;try{if(stationType.value&&plat
     <p>실제 연결된 인접 구간의 선로와 진입·출고 방향을 선택하세요. 본선 최대 4선과는 별도입니다.</p>
     <label v-for="row in sidingRows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="siding-option"><input type="checkbox" :checked="row.enabled" @change="toggleSiding(row,$event.target.checked)" /><span>{{row.direction==='toward'?'진입':'출고'}} · {{row.trackId}}번 선로 · {{row.label}}</span></label>
    </div>
-   <div v-if="stationType && rows.length" class="platform-tracks">
+   <RailStationLayoutEditor v-if="stationType" v-model="stationLayout" :network="network" :name="node.name" />
+   <details v-if="stationType && rows.length && platformTracks.length" class="platform-tracks legacy-platforms"><summary>기존 구간별 승강장 정보</summary>
     <strong>선로·방향별 승강장</strong>
     <p>인접 구간의 선로 번호와 열차 진행 방향 기준으로 좌·우 하차 승강장을 설정하세요.</p>
     <div v-for="row in rows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="platform-row">
@@ -50,7 +52,7 @@ function save(){if(!node.value||props.busy)return;try{if(stationType.value&&plat
       <option v-for="(label,key) in TRACK_PLATFORM_TYPES" :key="key" :value="key">{{label}}</option>
      </select></label>
     </div>
-   </div>
+   </details>
    <div class="node-footer"><span v-if="notice" role="status">{{notice}}</span><span v-if="error" class="error" role="alert">{{error}}</span><button type="button" :disabled="busy" @click="save">위치 저장</button></div>
   </template>
  </section>
@@ -62,4 +64,5 @@ button{appearance:none;width:auto;min-width:0;min-height:36px;padding:7px 12px;b
 .platform-tracks{display:grid;gap:8px;border-top:1px solid #344154;padding-top:12px;min-width:0}.platform-tracks>strong{font:600 13px system-ui;color:#e8edf5}.platform-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(90px,150px));gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #344154}.platform-row>span{font:12px/1.45 system-ui;color:#b9c7d8;overflow-wrap:anywhere}
 @media(max-width:450px){.platform-row{grid-template-columns:repeat(2,minmax(0,1fr))}.platform-row>span{grid-column:1/-1}}
 .siding-settings>label:not(.siding-option){max-width:180px}.siding-option{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #344154}.siding-option input{appearance:auto;width:16px;height:16px;min-height:0;flex:none;margin:0;padding:0;accent-color:#d8b97e}.siding-option span{overflow-wrap:anywhere}
+.legacy-platforms summary{cursor:pointer;color:#aab8ca;font:600 12px system-ui}.legacy-platforms[open] summary{margin-bottom:9px}
 </style>
