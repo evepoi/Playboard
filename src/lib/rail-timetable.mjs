@@ -146,7 +146,7 @@ function automaticLegChoices(row,network,model,i){
 function automaticVisitAllowed(row,network,model,i,incoming,outgoing,stop){
  const node=network.stations.find(n=>n.name===row.path[i]),terminal=i===row.turnIndex,either=i===0||i===row.path.length-1||terminal
  if(!node)return false
- if(!node.stationLayout?.tracks?.length)return !stop||railStationCanStop(node,model,incoming??outgoing)
+ if(!node.stationLayout?.tracks?.length)return !stop||railStationCanStop(node,model,incoming??outgoing,{allowUnconfigured:true})
  if(!['station','passing'].includes(node.type))return !stop
  const options=leg=>stop?railStationTrackOptions(node,leg,network.sections,model,true):railStationAccessibleTracks(node,leg,network.sections,model,either?'either':'pass')
  const a=incoming?options(incoming):null,b=outgoing?options(outgoing):null
@@ -234,7 +234,7 @@ export function resolveRailTimetable(raw,network,models){
   if(i===0&&row.dwell[0])intervals.splice(0,0,{...move,start:at-leg.minutes-row.dwell[0],end:at-leg.minutes,station:from,dwell:true,originHold:true,stationVisit:i,key:JSON.stringify(['station',originSlot])})
   if(arrivalSlot)resources.push({key:JSON.stringify(['station',arrivalSlot]),start:move.end-leg.minutes*(1-move.blocks.at(-1).start)*.25,end:move.end,visit:i+1})
   const turn=i+1===row.turnIndex,stopDuration=row.dwell[i+1],turnDuration=turn?row.turnMinutes:0,attached=turn&&['up','down'].includes(row.turnMode),duration=stopDuration+turnDuration+(attached&&row.turnWaitOnly?1:0)
-  if(stopDuration>0&&!(move.arrivalStationTrack?railStationCanStop(node,model,move,{override:move.arrivalStationTrack}):node.stationLayout?.tracks?.length&&!turn?railStationTrackOptions(node,move,network.sections,model,true).length:railStationCanStop(node,model,move)))return {error:to+' : 여객 정차를 설정할 수 없는 위치입니다.'}
+  if(stopDuration>0&&!(move.arrivalStationTrack?railStationCanStop(node,model,move,{override:move.arrivalStationTrack}):node.stationLayout?.tracks?.length&&!turn?railStationTrackOptions(node,move,network.sections,model,true).length:railStationCanStop(node,model,move,{allowUnconfigured:true})))return {error:to+' : 여객 정차를 설정할 수 없는 위치입니다.'}
   calls.push({station:to,arrival:at,departure:at+duration,stop:stopDuration>0,turn})
   if(stopDuration)intervals.push({...move,start:at,end:at+stopDuration,station:to,dwell:true,turn:null,turnTrack:row.turnTrack,stationVisit:i+1,...(arrivalSlot?{key:JSON.stringify(['station',arrivalSlot])}:{})})
   if(attached){

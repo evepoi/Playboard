@@ -346,3 +346,27 @@ test('shared mixed corridor can retain single-track spacing while increasing a d
  assert.ok(plans[2].headway<60||plans[3].headway<60)
  assert.ok(plans.every(p=>!railTimetableConflicts(p,plans.filter(q=>q!==p))))
 })
+
+test('route names alone are sufficient for a passenger service from origin to destination and return',()=>{
+ const route={id:'simple',name:'기본 철도망',stations:['A','B','C','D']},net=buildRailNetwork([route])
+ for(const platform of ['high','low']){
+  const stock={...model,platform}
+  const outward=findRailTimetablePath(net,'A','D',stock),path=[...outward,...outward.slice(0,-1).reverse()]
+  assert.deepEqual(outward,route.stations)
+  const service={...row,path,legs:path.slice(1).map(()=>({trackId:1,minutes:1,autoMinutes:true})),dwell:path.map((_,i)=>i>0&&i<path.length-1?1:0),turnIndex:outward.length-1,turnMode:'station',turnTrack:1,autoRoute:true}
+  for(let i=1;i<path.length-1;i++)assert.equal(automaticRailStationOptions(service,net,stock,i).stop,true)
+  const plan=resolveRailTimetable(service,net,[stock]);assert.equal(plan.error,undefined)
+  assert.ok(plan.row.legs.every(l=>l.minutes===1));assert.equal(plan.calls[plan.row.turnIndex].station,'D')
+  assert.ok(plan.calls.slice(1,-1).every(c=>c.stop))
+  assert.equal(activeRailTimetables([plan],at(9,1,30))[0].leg.to,'B')
+  assert.equal(activeRailTimetables([plan],at(9,5,30))[0].leg.to,'D')
+  assert.equal(activeRailTimetables([plan],at(9,9,30))[0].direction,'reverse')
+ }
+})
+test('setting an explicit incompatible or absent platform still prevents a stop',()=>{
+ const route={id:'simple',name:'명시 설정',stations:['A','B','C']},stock={...model,platform:'high'}
+ const service={...row,path:['A','B','C','B','A'],legs:Array.from({length:4},()=>({trackId:1,minutes:1,autoMinutes:true})),dwell:[0,1,0,1,0],turnIndex:2,autoRoute:true}
+ const noPlatform=buildRailNetwork([route],{}, {B:{type:'station',stationLayout:{trackCount:2,tracks:[1,2].map(id=>({id,role:'main',left:'none',right:'none'}))}}})
+ const low=buildRailNetwork([route],{}, {B:{type:'station',platform:'low'}})
+ for(const net of [noPlatform,low]){assert.equal(automaticRailStationOptions(service,net,stock,1).stop,false);assert.ok(resolveRailTimetable(service,net,[stock]).error)}
+})

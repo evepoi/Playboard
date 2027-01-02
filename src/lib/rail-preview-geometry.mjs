@@ -338,7 +338,7 @@ export function railStationLaneKey(node,leg,{loop=false,override=null}={}){
  const offset=(leg.trackId-1-(leg.trackCount-1)/2)*RAIL_TRACK_SPACING
  return JSON.stringify([node.name,track?'station:'+track.id:'offset:'+offset])
 }
-export function railStationCanStop(node,model,leg,{loop=false,override=null}={}){
+export function railStationCanStop(node,model,leg,{loop=false,override=null,allowUnconfigured=false}={}){
  if(node?.type!=='station'||model?.kind==='freight'||model?.platform==='none')return false
  const height=model?.platform,known=v=>['high','low','mixed'].includes(v),match=v=>known(v)&&(!height||height==='unspecified'||height==='mixed'||v==='mixed'||v===height)
  const track=override?node.stationLayout?.tracks?.find(t=>t.id===override):loop?node.stationLayout?.tracks?.find(t=>t.role==='loop'):stationTrackForLeg(node,leg)
@@ -358,6 +358,8 @@ export function railStationCanStop(node,model,leg,{loop=false,override=null}={})
  if(legacy){if(known(legacy.left)||known(legacy.right))return match(legacy.left)||match(legacy.right);if(legacy.left==='none'&&legacy.right==='none')return false}
  // Legacy overall station platform is usable only if no specific side is defined.
  if(known(node.platform))return match(node.platform)
+ // In a registered operation, a station added by name alone has a provisional compatible platform.
+ if(allowUnconfigured&&!node.platformTracks?.length&&(node.platform===undefined||node.platform==='unspecified'))return true
  return !height&& !track // Unregistered illustrative defaults retain their old demo behavior.
 }
 function platformStopOffset(profile,edge,trackOffset,platform,override){
