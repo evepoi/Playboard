@@ -204,3 +204,9 @@ test('a storage siding alone is not a usable opposing-train meeting lane',()=>{
  const preview=createRailPreview(routes,buildRailNetwork(routes,settings,nodes),12)
  assert.equal(preview.trains.length,1);assert.ok(preview.warnings.some(w=>w.reason?.includes('한 편성 왕복')))
 })
+
+test('unscheduled preview runs through passenger platforms without dwelling',()=>{
+ const route={name:'관람',stations:['A','B','C']},net=buildRailNetwork([route],{}, {B:{type:'station',stationLayout:{trackCount:2,tracks:[{id:1,role:'main',left:'high'},{id:2,role:'main',left:'high'}]}}}),preview=createRailPreview([route],net,168);let seen=false
+ simulate(preview,120,p=>{for(const t of p.trains){if(t.lastLeg?.to==='B')seen=true;assert.notEqual(t.wait,'정차')}})
+ assert.ok(seen)
+})

@@ -2,7 +2,7 @@
 import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 'vue'
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES} from '../lib/rail-network.mjs'
 import {createRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
-import {railTrackPoints,railLegPoints,railPointOnPath,railTurnbackPosition,railStationProfiles,railStationCanStop,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLegPoints,railPointOnPath,railTurnbackPosition,railStationProfiles,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
 import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall} from '../lib/rail-timetable.mjs'
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
@@ -114,18 +114,12 @@ const stationCalls=computed(()=>{
     const terminal=p.row.turnMode==='yard'&&(i===p.row.turnIndex-1||i===p.row.turnIndex+1)
     if(!c.stop&&!c.turn&&!first&&!last&&!terminal)continue
     const label=first?'출발':last?'복귀':c.turn?'회차':terminal?'종착·회차 이동':'정차'
-    const next=nextRailTimetableCall(p,c,stationClockMinute.value*60000);rows.push({id:p.row.id+':'+i,name:p.model.name,kind:p.model.kind,service:p.row.name,label,time:next?'다음 '+next.time:'운행 없음',headway:p.headway===null?'하루 1회':'배차 '+p.headway+'분',at:next?.at??Infinity})
+    const next=nextRailTimetableCall(p,c,stationClockMinute.value*60000),track=c.platformTrack??(next?timetablePlans.value.allocation.assignments.get(p.row.id)?.get(next.departureIndex+':s:'+i)?.track:null);rows.push({id:p.row.id+':'+i,platformTrack:track,name:p.model.name,kind:p.model.kind,service:p.row.name,label,time:next?'다음 '+next.time:'운행 없음',headway:p.headway===null?'하루 1회':'배차 '+p.headway+'분',at:next?.at??Infinity})
    }
   }
   return rows.sort((a,b)=>a.at-b.at)
  }
- return railPreviewLegend(props.trainModels,props.previewSettings).filter(m=>props.network.sections.some(e=>{
-  if(e.a!==n.name&&e.b!==n.name)return false
-  return e.tracks.some(t=>{
-   const direction=e.b===n.name?'forward':'reverse'
-   return (t.direction==='both'||t.direction===direction)&&t.types.includes(m.trackType)&&railStationCanStop(n,{kind:m.id,platform:m.platform},{sectionId:e.id,trackId:t.id,trackCount:e.trackCount,direction})
-  })
- })).map(m=>({id:m.modelId??m.id,name:m.modelName,kind:m.id,label:'시범 정차 가능'}))
+ return [] // Preview traffic passes stations unless a timetable requests a stop.
 })
 const waitingCount=computed(()=>previewTrains.value.filter(t=>t.wait!=='운행 중').length)
 const directionCounts=computed(()=>{frame.value;if(timetableMode.value)return {forward:scheduled.value.filter(t=>t.wait==='운행 중'&&t.direction==='forward').length,reverse:scheduled.value.filter(t=>t.wait==='운행 중'&&t.direction==='reverse').length};return {forward:preview.trains.filter(t=>t.leg&&t.direction==='forward').length,reverse:preview.trains.filter(t=>t.leg&&t.direction==='reverse').length}})
@@ -167,10 +161,10 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
     </div>
    </div>
    <section v-if="station" class="station-info stopping-trains" aria-label="역 정차 열차">
-    <div class="network-head"><strong>{{station.name}}{{(station.transfer??station.routes.length>1)?' · 환승역':''}} · 정차 열차</strong><span>{{timetableMode?'등록 시간표':'시범 운행 기준'}}</span></div>
+    <div class="network-head"><strong>{{station.name}}{{(station.transfer??station.routes.length>1)?' · 환승역':''}} · 정차 열차</strong><span>{{timetableMode?'등록 시간표':'시간표 미설정 · 통과'}}</span></div>
     <span>이용 공용구간: {{station.routes.join(' · ')}}<template v-if="station.stationLayout?.platformSequence&&station.stationLayout.platformSequence!=='parallel'"> · 승강장 {{STATION_PLATFORM_SEQUENCES[station.stationLayout.platformSequence]}}</template></span>
     <div v-if="!stationCalls.length" class="empty">정차 예정 열차가 없습니다.</div>
-    <div v-for="call in stationCalls" :key="call.id" class="station-call"><svg width="36" height="16" viewBox="-18 -8 36 16" aria-hidden="true"><RailPreviewGlyph :kind="call.kind" /></svg><strong>{{call.name}}</strong><span v-if="call.service">{{call.service}}</span><span>{{call.label}}</span><span v-if="call.time">{{call.time}}</span><span v-if="call.headway">{{call.headway}}</span></div>
+    <div v-for="call in stationCalls" :key="call.id" class="station-call"><svg width="36" height="16" viewBox="-18 -8 36 16" aria-hidden="true"><RailPreviewGlyph :kind="call.kind" /></svg><strong>{{call.name}}</strong><span v-if="call.service">{{call.service}}</span><span>{{call.label}}</span><span v-if="call.platformTrack">{{call.platformTrack}}번 선로</span><span v-if="call.time">{{call.time}}</span><span v-if="call.headway">{{call.headway}}</span></div>
    </section>
   </template>
  </section>

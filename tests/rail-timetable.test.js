@@ -4,7 +4,7 @@ import {buildRailNetwork,sectionKey,resizeTrackConfig,defaultTrackConfig} from '
 import {railStationProfiles,railStationDecorations,railTurnbackPosition,transitionThroatKey} from '../src/lib/rail-preview-geometry.mjs'
 import {upsertRailRoute} from '../src/lib/rail-routes.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
-import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes} from '../src/lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes,railTimetableStationChoices,railTimetablePlatformChoices} from '../src/lib/rail-timetable.mjs'
 const model={id:'train',name:'완행',kind:'metro-local',cars:6,maxSpeed:100,platform:'high',weight:3,enabled:true}
 const route={id:'route',name:'노선',stations:['A','W','B','Y']}
 const nodes={A:{type:'station',platform:'high'},W:{type:'junction'},B:{type:'station',platform:'high'},Y:{type:'turnback',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'turnback',approach:sectionKey('B','Y'),end:'terminal'}]}}}
@@ -44,7 +44,7 @@ test('start and destination stations automatically connect across common section
  assert.deepEqual(findRailTimetablePath(net,'분기','종착'),[])
 })
 
-test('metro local defaults to a stop only on a compatible station lane',()=>{const node={type:'station',name:'역',platform:'high'},leg={sectionId:'a',trackCount:2,trackId:1,direction:'forward'};assert.equal(defaultRailDwell(node,model,leg),1);assert.equal(defaultRailDwell({...node,platform:'low'},model,leg),0);assert.equal(defaultRailDwell({...node,type:'junction'},model,leg),0);assert.equal(defaultRailDwell(node,{...model,kind:'metro-express'},leg),0)})
+test('passenger stop is opt-in even for metro local services',()=>{const node={type:'station',name:'역',platform:'high'},leg={sectionId:'a',trackCount:2,trackId:1,direction:'forward'};assert.equal(defaultRailDwell(node,model,leg),0);assert.equal(defaultRailDwell({...node,platform:'low'},model,leg),0);assert.equal(defaultRailDwell({...node,type:'junction'},model,leg),0);assert.equal(defaultRailDwell(node,{...model,kind:'metro-express'},leg),0)})
 
 test('scheduled turnback includes the actual departure leg for the reversing marker',()=>{const p=resolveRailTimetable(row,network,[model]),train=activeRailTimetables([p],at(9,8))[0];assert.equal(train.wait,'회차 대기');assert.equal(train.nextLeg.from,'B');assert.equal(train.nextLeg.to,'W');assert.equal(train.nextLeg.trackId,2)})
 
@@ -207,4 +207,31 @@ test('ordinary station tracks are selected by compatible platform and physical c
  const plan=resolveRailTimetable(service,net,[model]);assert.equal(plan.error,undefined)
  const train=activeRailTimetables([plan],at(9,2,30))[0];assert.equal(train.leg.arrivalStationTrack,2)
  const next=activeRailTimetables([plan],at(9,3))[0];assert.equal(next.leg.originStationTrack,2)
+})
+
+test('per-direction selected platform and passing track persist and control marker routing',()=>{
+ const route={id:'s',name:'선로선택',stations:['A','B','C']},ab=sectionKey('A','B'),bc=sectionKey('B','C'),nodes={A:{type:'station',platform:'high'},B:{type:'station',stationLayout:{trackCount:4,tracks:[{id:1,role:'main',left:'low'},{id:2,role:'main',left:'high'},{id:3,role:'main',left:'high'},{id:4,role:'main',left:'none'}]}},C:{type:'station',platform:'high'}}
+ const net=buildRailNetwork([route],{[ab]:defaultTrackConfig(1),[bc]:defaultTrackConfig(1)},nodes),service={...row,path:['A','B','C','B','A'],legs:Array.from({length:4},()=>({trackId:1,minutes:2})),dwell:[0,1,0,0,0],stationTracks:[0,3,0,4,0],turnIndex:2,turnMinutes:1}
+ assert.deepEqual(railTimetablePlatformChoices(service,net,model,1).map(t=>t.id).sort(),[2,3])
+ assert.deepEqual(railTimetableStationChoices(service,net,model,3,false).map(t=>t.id).sort(),[1,2,3,4])
+ const plan=resolveRailTimetable(service,net,[model]);assert.equal(plan.error,undefined);assert.equal(plan.calls[1].platformTrack,3);assert.equal(plan.calls[3].platformTrack,4)
+ assert.equal(activeRailTimetables([plan],at(9,2,30))[0].leg.arrivalStationTrack,3)
+ assert.equal(activeRailTimetables([plan],at(9,3))[0].leg.originStationTrack,3)
+ assert.equal(activeRailTimetables([plan],at(9,7))[0].leg.arrivalStationTrack,4)
+ assert.ok(resolveRailTimetable({...service,stationTracks:[0,4,0,4,0]},net,[model]).error.includes('승강장'))
+ assert.deepEqual(normalizeRailNetworkDraft({railRoutes:[route],railNodeSettings:nodes,railTrains:[model],railTimetables:[service]}).railTimetables[0].stationTracks,service.stationTracks)
+})
+test('a specified platform is reserved exclusively rather than silently switching to a different one',()=>{
+ const route={name:'복선',stations:['A','B','C']},nodes={A:{type:'station',platform:'high'},B:{type:'station',stationLayout:{trackCount:4,tracks:[1,2,3,4].map(id=>({id,role:'main',left:'high'}))}},C:{type:'station',platform:'high'}},net=buildRailNetwork([route],{},nodes)
+ const first={...row,path:['A','B','C','B','A'],legs:[{trackId:1,minutes:2},{trackId:1,minutes:2},{trackId:2,minutes:2},{trackId:2,minutes:2}],dwell:[0,6,0,6,0],stationTracks:[0,1,0,4,0],turnIndex:2,turnMinutes:1}
+ const a=resolveRailTimetable(first,net,[model]),b=resolveRailTimetable({...first,id:'other',departure:'09:04'},net,[model]);assert.equal(a.error,undefined);assert.equal(b.error,undefined);assert.ok(railTimetableConflicts(b,[a]).includes('역내 선로'))
+ const c=resolveRailTimetable({...first,id:'other',departure:'09:04',stationTracks:[0,2,0,3,0]},net,[model]);assert.equal(c.error,undefined);assert.equal(railTimetableConflicts(c,[a]),null)
+})
+
+test('the selected terminal platform is used before the configured approach turnback',()=>{
+ const route={name:'회차',stations:['A','B']},nodes={A:{type:'station',platform:'high'},B:{type:'station',stationLayout:{trackCount:3,tracks:[1,2,3].map(id=>({id,role:'main',left:'high'})),turnbacks:{down:{count:1,approach:'@terminal:down',trackIds:[1,2]}}}}}
+ const net=buildRailNetwork([route],{[sectionKey('A','B')]:defaultTrackConfig(1)},nodes),service={...row,path:['A','B','A'],legs:[{trackId:1,minutes:2},{trackId:1,minutes:2}],turnIndex:1,turnMode:'down',turnWaitOnly:true,dwell:[0,1,0],stationTracks:[0,2,0]}
+ assert.deepEqual(railTimetablePlatformChoices(service,net,model,1).map(t=>t.id).sort(),[1,2])
+ const p=resolveRailTimetable(service,net,[model]);assert.equal(p.error,undefined);assert.equal(activeRailTimetables([p],at(9,2,30))[0].leg.arrivalStationTrack,2);assert.equal(activeRailTimetables([p],at(9,3,10))[0].turnPhase,'enter')
+ assert.ok(resolveRailTimetable({...service,stationTracks:[0,3,0]},net,[model]).error)
 })

@@ -1,6 +1,6 @@
 import {previewTrainKind} from './rail-trains.mjs'
 import {sectionKey} from './rail-network.mjs'
-import {railStationCanStop,railStationLaneKey,terminalCrossoverTrack,railStationTrackOptions,transitionThroatKey} from './rail-preview-geometry.mjs'
+import {railStationCanStop,railStationLaneKey,terminalCrossoverTrack,railStationTrackOptions,railStationAccessibleTracks,stationTrackForLeg,transitionThroatKey} from './rail-preview-geometry.mjs'
 const DAY=1440
 const clean=(v,max=120)=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=max&&!/[\x00-\x1f\x7f]/.test(v)?v.trim():null
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max
@@ -11,6 +11,8 @@ export function normalizeRailTimetable(raw){
  if(!id||!name||!modelId||(raw.departure!==''&&parseRailTime(raw.departure)===null)||typeof raw.enabled!=='boolean'||!Array.isArray(raw.path)||raw.path.length<2||raw.path.length>500||!Array.isArray(raw.legs)||raw.legs.length!==raw.path.length-1||!Array.isArray(raw.dwell)||raw.dwell.length!==raw.path.length)return null
  const path=raw.path.map(n=>clean(n));if(path.some((n,i)=>!n||i>0&&n===path[i-1]))return null
  const legs=raw.legs.map(l=>({trackId:l?.trackId,minutes:l?.minutes,...(l?.autoMinutes===true?{autoMinutes:true}:{})}));if(legs.some(l=>!integer(l.trackId,1,4)||!integer(l.minutes,1,720))||raw.dwell.some((n,i)=>!integer(n,0,120)||(i===path.length-1&&n!==0)))return null
+ const stationTracks=raw.stationTracks===undefined?Array(path.length).fill(0):raw.stationTracks
+ if(!Array.isArray(stationTracks)||stationTracks.length!==path.length||stationTracks.some(v=>!integer(v,0,64)))return null
  const turnIndex=raw.turnIndex,turnMinutes=raw.turnMinutes,turnMode=raw.turnMode,turnTrack=turnMode==='station'?1:raw.turnTrack??1
  if(!integer(turnIndex,1,path.length-2)||path.length!==2*turnIndex+1||path.some((n,i)=>n!==path[path.length-1-i])||!integer(turnMinutes,1,120)||!['station','up','down','yard'].includes(turnMode)||!integer(turnTrack,1,64))return null
  const turnWaitOnly=raw.turnWaitOnly===true,turnTransit=turnWaitOnly&&['up','down'].includes(turnMode)?1:0,totalCycle=legs.reduce((s,l)=>s+l.minutes,0)+raw.dwell.reduce((s,n)=>s+n,0)+turnMinutes+turnTransit
@@ -23,7 +25,7 @@ export function normalizeRailTimetable(raw){
  const autoHeadway=autoDispatch&&integer(raw.autoHeadway,totalCycle,DAY)?raw.autoHeadway:null
  const lastDeparture=raw.lastDeparture??'';if(lastDeparture!==''&&((headway===null&&fleetSize===null&&!autoDispatch)||raw.departure===''||parseRailTime(lastDeparture)===null))return null
  const anchorAt=raw.departure===''&&Number.isSafeInteger(raw.anchorAt)&&raw.anchorAt>0?raw.anchorAt:null
- return {id,name,modelId,departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],turnIndex,turnMinutes,turnMode,turnTrack,...(headway===null?{}:{headway}),...(fleetSize===null?{}:{fleetSize}),...(autoDispatch?{autoDispatch:true}:{}),...(autoHeadway===null?{}:{autoHeadway}),...(integer(raw.stationDwell,1,120)?{stationDwell:raw.stationDwell}:{}),...(turnWaitOnly?{turnWaitOnly:true}:{}),...(lastDeparture?{lastDeparture}:{}),...(anchorAt?{anchorAt}:{})}
+ return {id,name,modelId,departure:raw.departure,enabled:raw.enabled,path,legs,dwell:[...raw.dwell],...(stationTracks.some(Boolean)?{stationTracks:[...stationTracks]}:{}),turnIndex,turnMinutes,turnMode,turnTrack,...(headway===null?{}:{headway}),...(fleetSize===null?{}:{fleetSize}),...(autoDispatch?{autoDispatch:true}:{}),...(autoHeadway===null?{}:{autoHeadway}),...(integer(raw.stationDwell,1,120)?{stationDwell:raw.stationDwell}:{}),...(turnWaitOnly?{turnWaitOnly:true}:{}),...(lastDeparture?{lastDeparture}:{}),...(anchorAt?{anchorAt}:{})}
 }
 export function normalizeRailTimetableList(rows=[]){
  if(!Array.isArray(rows)||rows.length>2000)return null
@@ -68,7 +70,36 @@ export function defaultRailTravelMinutes(edge,trackId,model){
  const km=Number(edge?.distanceKm),track=edge?.tracks?.find(t=>t.id===trackId),speeds=[model?.maxSpeed,track?.speed].filter(v=>Number.isFinite(v)&&v>0)
  return Number.isFinite(km)&&km>0&&speeds.length?Math.max(1,Math.ceil(km*60/Math.min(...speeds)-1e-8)):1
 }
-export function defaultRailDwell(node,model,leg){return model?.kind==='metro-local'&&railStationCanStop(node,model,leg)?1:0}
+// Passenger dwell is opt-in in the timetable, even for local trains.
+export function defaultRailDwell(){return 0}
+function timetableLegAt(row,network,model,i){
+ if(i<0||i>=row.legs.length)return null
+ const from=row.path[i],to=row.path[i+1],edge=network.sections.find(e=>e.id===sectionKey(from,to)),options=allowedTimetableTracks(network,from,to,model)
+ if(!edge)return null
+ const trackId=options.find(t=>t.id===row.legs[i]?.trackId)?.id??(options.length===1?options[0].id:null)
+ if(!trackId)return null
+ return {sectionId:edge.id,trackId,trackCount:edge.trackCount,from,to,direction:i<row.turnIndex?'forward':'reverse'}
+}
+function turnbackStationTracks(node,mode){
+ const cfg=node?.stationLayout?.turnbacks?.[mode],tracks=(node?.stationLayout?.tracks??[]).filter(t=>!['siding','turnback'].includes(t.role))
+ if(!cfg?.count||!tracks.length)return []
+ const connected=tracks.filter(t=>cfg.trackIds?.includes(t.id));if(!connected.length)connected.push(tracks[0])
+ if(cfg.connection==='crossover'&&connected.length<2){const other=tracks.find(t=>!connected.includes(t));if(other)connected.push(other)}
+ return connected.map(t=>t.id)
+}
+export function railTimetableStationChoices(row,network,model,i,requirePlatform=false){
+ const node=network.stations.find(n=>n.name===row.path[i]),tracks=node?.stationLayout?.tracks
+ if(!model||!['station','passing'].includes(node?.type)||!tracks?.length||requirePlatform&&(node.type!=='station'||model.kind==='freight'||model.platform==='none'))return []
+ const incoming=timetableLegAt(row,network,model,i-1),outgoing=timetableLegAt(row,network,model,i)
+ const options=leg=>requirePlatform?railStationTrackOptions(node,leg,network.sections,model,true):railStationAccessibleTracks(node,leg,network.sections)
+ const a=incoming?options(incoming):null,b=outgoing?options(outgoing):null
+ let ids
+ if(i===row.turnIndex&&['up','down'].includes(row.turnMode))ids=(a??[]).filter(id=>turnbackStationTracks(node,row.turnMode).includes(id))
+ else if(i===row.turnIndex&&row.turnMode==='station'&&terminalCrossoverTrack(node,network.sections,incoming,outgoing))ids=a??[]
+ else ids=a&&b?a.filter(id=>b.includes(id)):a??b??[]
+ return ids.map(id=>tracks.find(t=>t.id===id)).filter(Boolean)
+}
+export function railTimetablePlatformChoices(row,network,model,i){return railTimetableStationChoices(row,network,model,i,true)}
 export function resolveRailTimetable(raw,network,models){
  const row=normalizeRailTimetable(raw);if(!row)return {error:'시간표 형식을 확인해 주세요.'}
  const model=models.find(t=>t.id===row.modelId);if(!model)return {error:'등록 열차가 삭제되었거나 없습니다.'}
@@ -83,27 +114,35 @@ export function resolveRailTimetable(raw,network,models){
  if(row.turnMode==='yard'&&(turnNode?.type!=='turnback'||!turnNode.stationLayout?.tracks?.some(t=>t.id===row.turnTrack&&t.role==='turnback'&&(!t.approach||t.approach===sectionKey(row.path[row.turnIndex-1],turnNode.name)))))return {error:'회차유치선을 확인해 주세요.'}
  if(row.turnMode==='station'&&turnNode?.type!=='station')return {error:'회차할 운영역을 선택해 주세요.'}
  if(['up','down'].includes(row.turnMode)&&(!(turnNode?.stationLayout?.turnbacks?.[row.turnMode]?.count>=row.turnTrack)))return {error:'역 접근 회차선 설정을 확인해 주세요.'}
+ const selectedStationTracks=new Map()
+ for(let i=0;i<row.path.length;i++){
+  const explicit=row.stationTracks?.[i]??0,node=nodes.get(row.path[i]),isTerminal=i===row.turnIndex,needsPlatform=i===0?row.dwell[i]>0&&model.kind!=='freight'&&model.platform!=='none':row.dwell[i]>0
+  if(!explicit&&!(isTerminal&&row.dwell[i]>0&&node?.stationLayout?.tracks?.length))continue
+  const choices=railTimetableStationChoices(row,network,model,i,needsPlatform)
+  if(explicit){if(!choices.some(t=>t.id===explicit))return {error:row.path[i]+' : 지정한 '+explicit+'번 '+(needsPlatform?'승강장에 정차':'선로를 통과하거나 진출입')+'할 수 없습니다.'};selectedStationTracks.set(i,explicit)}
+  else if(choices.length){const incoming=timetableLegAt(row,network,model,i-1),base=stationTrackForLeg(node,incoming);if(!choices.some(t=>t.id===base?.id))selectedStationTracks.set(i,choices[0].id)}
+ }
  let at=parseRailTime(row.departure)??0;const origin=at;const intervals=[],resources=[],flexVisits=[],calls=[{station:row.path[0],arrival:at-row.dwell[0],departure:at,stop:row.dwell[0]>0}]
  for(let i=0;i<row.legs.length;i++){
   const from=row.path[i],to=row.path[i+1],edge=edges.get(sectionKey(from,to)),leg=row.legs[i],node=nodes.get(to),fromNode=nodes.get(from)
   if(!edge||!node||!fromNode||!allowedTimetableTracks(network,from,to,model).some(t=>t.id===leg.trackId))return {error:railTimetableTrackError(network,from,to,model,leg.trackId)}
   if(i>0&&i!==row.turnIndex&&fromNode.type==='turnback'&&!fromNode.stationLayout?.tracks?.some(t=>t.end==='through'))return {error:from+' : 종단 회차유치선은 통과할 수 없습니다.'}
-  const move={sectionId:edge.id,trackId:leg.trackId,trackCount:edge.trackCount,from,to,start:at,end:at+leg.minutes,direction:i<row.turnIndex?'forward':'reverse',originVisit:i,arrivalVisit:i+1}
+  const move={sectionId:edge.id,trackId:leg.trackId,trackCount:edge.trackCount,from,to,start:at,end:at+leg.minutes,direction:i<row.turnIndex?'forward':'reverse',originVisit:i,arrivalVisit:i+1,...(selectedStationTracks.has(i)&&!(i===row.turnIndex&&['up','down'].includes(row.turnMode))?{originStationTrack:selectedStationTracks.get(i)}:{}),...(selectedStationTracks.has(i+1)?{arrivalStationTrack:selectedStationTracks.get(i+1)}:{})}
   if(i===row.turnIndex&&row.turnMode==='station'){
    const previous=intervals.findLast(l=>!l.dwell),track=terminalCrossoverTrack(fromNode,network.sections,previous,move)
-   if(track){move.terminalArrivalTrack=track;for(let crossed=Math.min(track,leg.trackId);crossed<=Math.max(track,leg.trackId);crossed++)if(crossed!==leg.trackId)resources.push({key:JSON.stringify([edge.id,crossed]),start:move.start,end:move.start+leg.minutes*.5});const slot=railStationLaneKey(fromNode,previous);if(slot)resources.push({key:JSON.stringify(['station',slot]),start:move.start,end:move.start+leg.minutes*.5})}
+   if(track){move.terminalArrivalTrack=track;for(let crossed=Math.min(track,leg.trackId);crossed<=Math.max(track,leg.trackId);crossed++)if(crossed!==leg.trackId)resources.push({key:JSON.stringify([edge.id,crossed]),start:move.start,end:move.start+leg.minutes*.5});const slot=railStationLaneKey(fromNode,previous,{override:previous?.arrivalStationTrack});if(slot)resources.push({key:JSON.stringify(['station',slot]),start:move.start,end:move.start+leg.minutes*.5})}
   }
   if(row.turnMode==='yard'&&(i+1===row.turnIndex||i===row.turnIndex)){move.yard=row.path[row.turnIndex];move.yardTrack=row.turnTrack}
   const fromThroat=transitionThroatKey(fromNode,network.sections,move),toThroat=transitionThroatKey(node,network.sections,move)
   if(fromThroat)resources.push({key:fromThroat,start:move.start,end:move.start+leg.minutes*.5})
   if(toThroat)resources.push({key:toThroat,start:move.end-leg.minutes*.5,end:move.end})
   intervals.push(move);at=move.end
-  const originSlot=railStationLaneKey(fromNode,move,{override:move.yard===from?move.yardTrack:null}),arrivalSlot=railStationLaneKey(node,move,{override:move.yard===to?move.yardTrack:null})
+  const originSlot=railStationLaneKey(fromNode,move,{override:move.yard===from?move.yardTrack:move.originStationTrack??null}),arrivalSlot=railStationLaneKey(node,move,{override:move.yard===to?move.yardTrack:move.arrivalStationTrack??null})
   if(originSlot)resources.push({key:JSON.stringify(['station',originSlot]),start:move.start-(i===0?row.dwell[0]:0),end:move.start+leg.minutes*.25,visit:i})
   if(i===0&&row.dwell[0])intervals.splice(0,0,{...move,start:at-leg.minutes-row.dwell[0],end:at-leg.minutes,station:from,dwell:true,originHold:true,stationVisit:i,key:JSON.stringify(['station',originSlot])})
   if(arrivalSlot)resources.push({key:JSON.stringify(['station',arrivalSlot]),start:move.end-leg.minutes*.25,end:move.end,visit:i+1})
   const turn=i+1===row.turnIndex,stopDuration=row.dwell[i+1],turnDuration=turn?row.turnMinutes:0,attached=turn&&['up','down'].includes(row.turnMode),duration=stopDuration+turnDuration+(attached&&row.turnWaitOnly?1:0)
-  if(stopDuration>0&&!(node.stationLayout?.tracks?.length&&!turn?railStationTrackOptions(node,move,network.sections,model,true).length:railStationCanStop(node,model,move)))return {error:to+' : 여객 정차를 설정할 수 없는 위치입니다.'}
+  if(stopDuration>0&&!(move.arrivalStationTrack?railStationCanStop(node,model,move,{override:move.arrivalStationTrack}):node.stationLayout?.tracks?.length&&!turn?railStationTrackOptions(node,move,network.sections,model,true).length:railStationCanStop(node,model,move)))return {error:to+' : 여객 정차를 설정할 수 없는 위치입니다.'}
   calls.push({station:to,arrival:at,departure:at+duration,stop:stopDuration>0,turn})
   if(stopDuration)intervals.push({...move,start:at,end:at+stopDuration,station:to,dwell:true,turn:null,turnTrack:row.turnTrack,stationVisit:i+1,...(arrivalSlot?{key:JSON.stringify(['station',arrivalSlot])}:{})})
   if(attached){
@@ -120,8 +159,9 @@ export function resolveRailTimetable(raw,network,models){
  const moves=intervals.filter(l=>!l.dwell),flexStation=new Set(),fixedStation=new Map()
  for(let i=0;i<row.path.length;i++){
   const node=nodes.get(row.path[i]),incoming=moves[i-1],outgoing=moves[i]
-  if(node?.type!=='station'||i===row.turnIndex&&(row.turnMode!=='station'||outgoing?.terminalArrivalTrack))continue
-  const stop=i>0&&row.dwell[i]>0,a=incoming?railStationTrackOptions(node,incoming,network.sections,model,stop):null,b=outgoing?railStationTrackOptions(node,outgoing,network.sections,model,stop):null,ids=a&&b?a.filter(id=>b.includes(id)):a??b??[]
+  if(!['station','passing'].includes(node?.type)||i===row.turnIndex&&(row.turnMode!=='station'||outgoing?.terminalArrivalTrack))continue
+  if(selectedStationTracks.has(i)){fixedStation.set(i,selectedStationTracks.get(i));continue}
+  const stop=i>0&&row.dwell[i]>0,options=leg=>stop?railStationTrackOptions(node,leg,network.sections,model,true):railStationAccessibleTracks(node,leg,network.sections),a=incoming?options(incoming):null,b=outgoing?options(outgoing):null,ids=a&&b?a.filter(id=>b.includes(id)):a??b??[]
   if(stop&&node.stationLayout?.tracks?.length&&!ids.length)return {error:node.name+' : 정차 후 연결할 수 있는 승강장 선로가 없습니다.'}
   if(ids.length===1){fixedStation.set(i,ids[0]);continue}
   if(ids.length<2)continue
@@ -129,7 +169,7 @@ export function resolveRailTimetable(raw,network,models){
   flexStation.add(i);flexVisits.push({id:'s:'+i,name:node.name,start:Math.min(...ranges.map(r=>r.start)),end:Math.max(...ranges.map(r=>r.end)),candidates:ids.map(track=>({track,key:JSON.stringify(['station',JSON.stringify([node.name,'station:'+track])])}))})
  }
  const fixedKey=i=>JSON.stringify(['station',JSON.stringify([row.path[i],'station:'+fixedStation.get(i)])])
- const plan={row,model,calls,trackChanges,intervals:intervals.map(l=>({...l,...(fixedStation.has(l.originVisit)?{originStationTrack:fixedStation.get(l.originVisit)}:{}),...(fixedStation.has(l.arrivalVisit)?{arrivalStationTrack:fixedStation.get(l.arrivalVisit)}:{}),...(l.dwell&&fixedStation.has(l.stationVisit)?{key:fixedKey(l.stationVisit)}:{}),...(l.dwell&&flexStation.has(l.stationVisit)?{flex:true}:{})})),resources:resources.filter(r=>!flexStation.has(r.visit)).map(r=>fixedStation.has(r.visit)?{...r,key:fixedKey(r.visit)}:r),flexVisits,end:at,origin,cycle:at-origin+row.dwell[0]};const departures=railTimetableDepartures(plan)
+ const plan={row,model,calls:calls.map((c,i)=>({...c,...(selectedStationTracks.has(i)||fixedStation.has(i)?{platformTrack:selectedStationTracks.get(i)??fixedStation.get(i)}:{})})),trackChanges,intervals:intervals.map(l=>({...l,...(fixedStation.has(l.originVisit)?{originStationTrack:fixedStation.get(l.originVisit)}:{}),...(fixedStation.has(l.arrivalVisit)?{arrivalStationTrack:fixedStation.get(l.arrivalVisit)}:{}),...(l.dwell&&fixedStation.has(l.stationVisit)?{key:fixedKey(l.stationVisit)}:{}),...(l.dwell&&flexStation.has(l.stationVisit)?{flex:true}:{})})),resources:resources.filter(r=>!flexStation.has(r.visit)).map(r=>fixedStation.has(r.visit)?{...r,key:fixedKey(r.visit)}:r),flexVisits,end:at,origin,cycle:at-origin+row.dwell[0]};const departures=railTimetableDepartures(plan)
  return {...plan,...departures}
 }
 const localMinute=ms=>ms/60000+540
@@ -324,10 +364,10 @@ export function upsertRailTimetable(source,draft,network,models){
 export function removeRailTimetable(source,id){return {...source,railTimetables:readRailTimetables(source).filter(t=>t.id!==id)}}
 function lowerBound(starts,value){let lo=0,hi=starts.length;while(lo<hi){const mid=(lo+hi)>>1;if(starts[mid]<value)lo=mid+1;else hi=mid}return lo}
 export function nextRailTimetableCall(plan,call,now){
- const local=localMinute(now),day=Math.floor(local/DAY),starts=plan.departures??railTimetableDepartures(plan).departures,offset=(call===plan.calls[0]?call.departure:call.arrival)-plan.origin;let next=Infinity
- for(let d=day-2;d<=day+1;d++){const base=d*DAY,limit=Math.max(local-offset,plan.row.anchorAt?localMinute(plan.row.anchorAt)+plan.row.dwell[0]:-Infinity),i=lowerBound(starts,limit-base-1e-8);if(i<starts.length){const start=base+starts[i];next=Math.min(next,start+offset)}}
+ const local=localMinute(now),day=Math.floor(local/DAY),starts=plan.departures??railTimetableDepartures(plan).departures,offset=(call===plan.calls[0]?call.departure:call.arrival)-plan.origin;let next=Infinity,departureIndex=null
+ for(let d=day-2;d<=day+1;d++){const base=d*DAY,limit=Math.max(local-offset,plan.row.anchorAt?localMinute(plan.row.anchorAt)+plan.row.dwell[0]:-Infinity),i=lowerBound(starts,limit-base-1e-8);if(i<starts.length){const start=base+starts[i];if(start+offset<next){next=start+offset;departureIndex=i}}}
  if(!Number.isFinite(next))return null
- return {time:formatRailTime(next-day*DAY),at:next}
+ return {time:formatRailTime(next-day*DAY),at:next,departureIndex}
 }
 export function activeRailTimetables(plans,now,allocated=null){
  const allocation=allocated??allocateRailFlexibleLanes(plans),local=localMinute(now),today=Math.floor(local/DAY),result=[],blocks=new Set()

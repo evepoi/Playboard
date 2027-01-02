@@ -182,7 +182,7 @@ function freeStationLane(preview,train,leg,name,origin=false){
  accessible.sort((a,b)=>{
   const aLoop=byId.get(a)?.role==='loop',bLoop=byId.get(b)?.role==='loop'
   if(meeting&&aLoop!==bLoop)return train.direction==='forward'?Number(bLoop)-Number(aLoop):Number(aLoop)-Number(bLoop)
-  return Number(canStop(b))-Number(canStop(a))||Number(preferred.includes(b))-Number(preferred.includes(a))||((preferred.indexOf(a)<0?100:preferred.indexOf(a))-(preferred.indexOf(b)<0?100:preferred.indexOf(b)))
+  return Number(preferred.includes(b))-Number(preferred.includes(a))||Number(canStop(b))-Number(canStop(a))||((preferred.indexOf(a)<0?100:preferred.indexOf(a))-(preferred.indexOf(b)<0?100:preferred.indexOf(b)))
  })
  const rows=accessible.map(track=>({track,slot:stationLane(preview,train,leg,name,track)}))
  return rows.find(r=>!r.slot||!preview.stationSlots.has(r.slot)||preview.stationSlots.get(r.slot)===train.id)??null
@@ -260,9 +260,9 @@ export function advanceRailPreview(preview,seconds){
    if(train.index>=train.heldThrough)release(preview,train)
    const reachedMeeting=train.meeting===train.station
    if(reachedMeeting)train.meetRound++
-   const passengerStop=previewPassengerStop(preview.nodes.get(train.station),train,reachedMeeting)
-   train.dwell=passengerStop ? .55 : 0
-   train.wait=passengerStop?'정차':'진행 대기'
+   const passengerStop=false // No passenger dwell without a registered timetable.
+   train.dwell=0
+   train.wait='진행 대기'
    train.index++
    if(train.index>=train.paths[train.direction].length){
     const reverse=train.direction==='forward'?'reverse':'forward'
