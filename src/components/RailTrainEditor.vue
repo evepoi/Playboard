@@ -4,7 +4,7 @@ import {PREVIEW_TRAIN_KINDS,TRAIN_PLATFORM_LABELS,PREVIEW_DENSITY_LABELS,preview
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
 const props=defineProps({models:{type:Array,required:true},settings:{type:Object,required:true},canEdit:Boolean,busy:Boolean,saveTrain:{type:Function,required:true},removeTrain:{type:Function,required:true},saveSettings:{type:Function,required:true}})
-const defaults=()=>({id:'',name:'',kind:'metro-local',cars:6,maxSpeed:110,platform:'high',weight:3,enabled:true})
+const defaults=()=>({id:'',name:'',kind:'metro-local',maxSpeed:110,platform:'high',weight:3,enabled:true})
 const draft=ref(defaults()),original=ref(JSON.stringify(draft.value)),settingsDraft=ref({...props.settings}),notice=ref(''),error=ref('')
 const dirty=computed(()=>props.canEdit&&(JSON.stringify(draft.value)!==original.value||JSON.stringify(settingsDraft.value)!==JSON.stringify(props.settings)))
 let release
@@ -28,9 +28,9 @@ async function applySettings(){if(!props.canEdit||props.busy)return;try{await pr
    <div class="heading"><strong>{{draft.id?'열차 수정':'새 열차 등록'}}</strong><button v-if="dirty" type="button" :disabled="busy" @click="cancelEdits">편집 취소</button><button v-else-if="draft.id" type="button" @click="reset">새 열차</button></div>
    <label>열차명<input v-model="draft.name" aria-label="열차명" placeholder="예: KTX-이음" required /></label>
    <label>열차 종류<select :value="draft.kind" aria-label="열차 종류" @change="changeKind($event.target.value)"><option v-for="kind in PREVIEW_TRAIN_KINDS" :key="kind.id" :value="kind.id">{{kind.label}}</option></select></label>
-   <div class="fields"><label>편성량 (량)<input v-model.number="draft.cars" type="number" min="1" max="200" required aria-label="편성량" /></label><label>최고속도 (km/h)<input v-model.number="draft.maxSpeed" type="number" min="10" max="600" required aria-label="열차 최고속도" /></label></div>
+   <div class="fields"><label>최고속도 (km/h)<input v-model.number="draft.maxSpeed" type="number" min="10" max="600" required aria-label="열차 최고속도" /></label></div>
    <div class="fields"><label>승강장 호환<select v-model="draft.platform" :disabled="draft.kind==='freight'" aria-label="열차 승강장 호환"><option v-for="(label,key) in TRAIN_PLATFORM_LABELS" :key="key" :value="key">{{label}}</option></select></label><label>등장 빈도<select v-model.number="draft.weight" aria-label="열차 등장 빈도"><option v-for="weight in 5" :key="weight" :value="weight">{{weight}}단계</option></select></label></div>
-   <div class="preview-line"><svg viewBox="-18 -8 36 16" width="60" height="28" :style="{width:'60px',height:'28px'}" aria-hidden="true"><RailPreviewGlyph :kind="draft.kind" /></svg><span>{{previewTrainKind(draft.kind).label}} · {{draft.cars}}량</span></div>
+   <div class="preview-line"><svg viewBox="-18 -8 36 16" width="60" height="28" :style="{width:'60px',height:'28px'}" aria-hidden="true"><RailPreviewGlyph :kind="draft.kind" /></svg><span>{{previewTrainKind(draft.kind).label}}</span></div>
    <label class="check"><input v-model="draft.enabled" type="checkbox" />시범 관람 등장 허용</label>
    <div class="heading"><span class="hint">정차·통과역은 시간표에서 설정</span><button type="submit" class="save" :disabled="busy||!draft.name.trim()">열차 저장</button></div>
   </form>
@@ -40,7 +40,7 @@ async function applySettings(){if(!props.canEdit||props.busy)return;try{await pr
    <div v-if="!models.length" class="default-kinds"><div v-for="kind in PREVIEW_TRAIN_KINDS" :key="kind.id"><svg width="36" height="16" viewBox="-18 -8 36 16" :style="{width:'36px',height:'16px'}" aria-hidden="true"><RailPreviewGlyph :kind="kind.id" /></svg>{{kind.label}}</div></div>
    <div v-for="t in models" :key="t.id" class="saved-train">
     <svg width="38" height="18" viewBox="-18 -8 36 16" :style="{width:'38px',height:'18px'}" aria-hidden="true"><RailPreviewGlyph :kind="t.kind" /></svg>
-    <div class="train-meta"><strong>{{t.name}}</strong><small>{{previewTrainKind(t.kind).label}} · {{t.cars}}량 · {{t.maxSpeed}}km/h · {{t.enabled?'등장 허용':'등장 제외'}}</small></div>
+    <div class="train-meta"><strong>{{t.name}}</strong><small>{{previewTrainKind(t.kind).label}} · {{t.maxSpeed}}km/h · {{t.enabled?'등장 허용':'등장 제외'}}</small></div>
     <button v-if="canEdit" type="button" :disabled="busy" @click="edit(t)">수정</button><button v-if="canEdit" type="button" :disabled="busy" @click="remove(t)">삭제</button>
    </div>
   </section>

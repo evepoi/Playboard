@@ -30,7 +30,7 @@ export function normalizeStationLayout(input,type='station'){
  for(const direction of ['up','down']){
   const raw=input.turnbacks?.[direction],n=Number(raw?.count)
   const count=Number.isSafeInteger(n)&&n>0?Math.min(STATION_TRACK_MAX,n):0
-  turnbacks[direction]={count,approach:count&&typeof raw?.approach==='string'?raw.approach:'',trackIds:count&&Array.isArray(raw?.trackIds)?[...new Set(raw.trackIds.filter(id=>Number.isInteger(id)&&id>=1&&id<=trackCount))].sort((a,b)=>a-b):[]}
+  turnbacks[direction]={count,approach:count&&typeof raw?.approach==='string'?raw.approach:'',trackIds:count&&Array.isArray(raw?.trackIds)?[...new Set(raw.trackIds.filter(id=>Number.isInteger(id)&&id>=1&&id<=trackCount))].sort((a,b)=>a-b):[],...(count&&/^(left|right|between:[1-3])$/.test(raw?.position??'')?{position:raw.position}:{})}
  }
  return {trackCount,tracks,turnbacks}
 }
@@ -54,6 +54,39 @@ export function defaultTrackConfig(count=2){
 function trackGroups(count,tracks){
  return (count===4?['outer','inner']:['main']).map(id=>({id,types:TRAIN_TYPES.filter(t=>tracks.some((track,index)=>trackGroup(count,index)===id&&track.types.includes(t)))}))
 }
+// A turnback approach has extra physical tracks locally. The main running
+// track IDs keep their original order and speed/direction configuration.
+export function normalizeTurnbackLayouts(input,mainCount){
+ if(!Array.isArray(input))return []
+ const seen=new Set(),out=[]
+ for(const row of input){
+  if(typeof row?.name!=='string'||!row.name.trim()||seen.has(row.name)||!Array.isArray(row.tracks))continue
+  const tracks=[],counts={up:0,down:0};let main=0
+  for(const t of row.tracks){
+   if(t?.role==='main'){if(main<mainCount)tracks.push({role:'main',id:++main})}
+   else if(t?.role==='turnback'&&['up','down'].includes(t.direction)&&counts[t.direction]<STATION_TRACK_MAX)tracks.push({role:'turnback',direction:t.direction,id:++counts[t.direction],end:t.end==='through'?'through':'terminal'})
+  }
+  while(main<mainCount)tracks.push({role:'main',id:++main})
+  seen.add(row.name);out.push({name:row.name,tracks})
+ }
+ return out
+}
+export function turnbackLayoutForSection(section,node){
+ const active=['up','down'].filter(d=>node.stationLayout?.turnbacks?.[d]?.count&&node.stationLayout.turnbacks[d].approach===section.id)
+ if(!active.length)return null
+ const existing=normalizeTurnbackLayouts(section.turnbackLayouts,section.trackCount).find(r=>r.name===node.name)
+ let tracks=existing?existing.tracks.filter(t=>t.role==='main'||active.includes(t.direction)):[]
+ if(!existing)tracks=Array.from({length:section.trackCount},(_,i)=>({role:'main',id:i+1}))
+ for(const direction of active){
+  if(tracks.some(t=>t.role==='turnback'&&t.direction===direction))continue
+  const config=node.stationLayout.turnbacks[direction],count=config.count,position=config.position??(direction==='up'?'left':'right')
+  const additions=Array.from({length:count},(_,i)=>({role:'turnback',direction,id:i+1,end:'terminal'}))
+  if(position==='left')tracks.unshift(...additions)
+  else if(position.startsWith('between:')){const i=tracks.findIndex(t=>t.role==='main'&&t.id===Number(position.split(':')[1]));tracks.splice(i<0?tracks.length:i+1,0,...additions)}
+  else tracks.push(...additions)
+ }
+ return normalizeTurnbackLayouts([{name:node.name,tracks}],section.trackCount)[0]
+}
 export function normalizeTrackConfig(input){
  const base=defaultTrackConfig(input?.trackCount)
  const tracks=base.tracks.map((t,i)=>{
@@ -63,11 +96,12 @@ export function normalizeTrackConfig(input){
   const speed=old?.speed===null||old?.speed===undefined||old?.speed===''?null:Number(old.speed)
   return {...t,direction:TRACK_DIRECTIONS.includes(old?.direction)?old.direction:t.direction,speed:Number.isFinite(speed)&&speed>0&&speed<=999?Math.round(speed):null,types:Array.isArray(source?.types)?TRAIN_TYPES.filter(type=>source.types.includes(type)):t.types}
  })
- return {trackCount:base.trackCount,tracks,groups:trackGroups(base.trackCount,tracks)}
+ const turnbackLayouts=normalizeTurnbackLayouts(input?.turnbackLayouts,base.trackCount)
+ return {trackCount:base.trackCount,tracks,groups:trackGroups(base.trackCount,tracks),...(turnbackLayouts.length?{turnbackLayouts}:{})}
 }
 export function resizeTrackConfig(previous,count){
  const base=defaultTrackConfig(count),old=normalizeTrackConfig(previous)
- return normalizeTrackConfig({...base,tracks:base.tracks.map(t=>{const found=old.tracks.find(x=>x.id===t.id);return found?{...t,direction:base.trackCount===1&&old.trackCount>1?'both':found.direction,speed:found.speed,...(old.trackCount===4||base.trackCount!==4?{types:found.types}:{})}:t})})
+ return normalizeTrackConfig({...base,turnbackLayouts:old.turnbackLayouts,tracks:base.tracks.map(t=>{const found=old.tracks.find(x=>x.id===t.id);return found?{...t,direction:base.trackCount===1&&old.trackCount>1?'both':found.direction,speed:found.speed,...(old.trackCount===4||base.trackCount!==4?{types:found.types}:{})}:t})})
 }
 export function normalizeNodeConfig(input){
  const type=Object.hasOwn(NODE_TYPES,input?.type)?input.type:'station'
@@ -120,6 +154,16 @@ export function buildRailNetwork(routes,settings={},nodeSettings={}){
    const edge=sections.get(id)
    if(!edge.routes.includes(route.name))edge.routes.push(route.name)
   }
+ }
+ for(const edge of sections.values())for(const name of [edge.a,edge.b]){
+  if(!edge.turnbackLayouts?.some(l=>l.name===name))continue
+  const node=stations.get(name),layout=turnbackLayoutForSection(edge,node);if(!layout)continue
+  let mains=0;const rows={up:[],down:[]}
+  for(const [index,t] of layout.tracks.entries()){
+   if(t.role==='main'){mains++;continue}
+   rows[t.direction].push({position:mains===0?'left':mains===edge.trackCount?'right':'between:'+mains,order:index,end:t.end})
+  }
+  for(const dir of ['up','down'])if(rows[dir].length){const c=node.stationLayout.turnbacks[dir];c.count=rows[dir].length;c.positions=rows[dir]}
  }
  return {stations:[...stations.values()],sections:[...sections.values()]}
 }

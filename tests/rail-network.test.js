@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows,sidingAccessRows,normalizeStationLayout,stationTrackPlatforms,stationApproaches} from '../src/lib/rail-network.mjs'
+import {buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows,sidingAccessRows,normalizeStationLayout,stationTrackPlatforms,stationApproaches,turnbackLayoutForSection} from '../src/lib/rail-network.mjs'
 import {exportBoardSave} from '../src/lib/board-save.mjs'
 const routes=[{id:'a',name:'경부선',stations:['서울','용산','구로','수원']},{id:'b',name:'경인선',stations:['용산','서울','구로','인천']},{id:'c',name:'지선',stations:['구로','용산','서울','인천']}]
 test('shared station and reverse segment are deduplicated, unrelated edges remain distinct',()=>{
@@ -145,4 +145,15 @@ test('turnback yard track arrangement retains count and terminal/continuation wi
  assert.deepEqual(n.stationLayout.tracks.map(t=>[t.role,t.end,t.approach,t.left,t.right]),[['main','through','','none','none'],['turnback','terminal',a,'none','none'],['turnback','through','','none','none']])
  const station=normalizeStationLayout({trackCount:3,tracks:[{id:1,role:'main',left:'high'},{id:2,role:'passing',hasPlatform:false,left:'high'},{id:3,role:'passing',hasPlatform:true}]})
  assert.equal(station.tracks[0].left,'high');assert.equal(station.tracks[1].left,'none');assert.equal(station.tracks[2].hasPlatform,true)
+})
+
+test('approach turnout slots can insert turnback tracks between main tracks and preserve terminal or through ends',()=>{
+ const routes=[{name:'본선',stations:['A','B','C']}],id=sectionKey('A','B')
+ const nodes={B:{type:'station',stationLayout:{trackCount:2,turnbacks:{up:{count:1,approach:id,trackIds:[1]}}}}}
+ const baseline=buildRailNetwork(routes,{},nodes),edge=baseline.sections[0],b=baseline.stations[1]
+ const initial=turnbackLayoutForSection(edge,b);assert.equal(initial.tracks.length,3)
+ const section={...defaultTrackConfig(2),turnbackLayouts:[{name:'B',tracks:[{role:'main',id:1},{role:'turnback',direction:'up',id:1,end:'through'},{role:'turnback',direction:'up',id:2,end:'terminal'},{role:'main',id:2}]}]}
+ const n=buildRailNetwork(routes,{[id]:section},nodes),layout=n.stations[1].stationLayout.turnbacks.up
+ assert.equal(n.sections[0].trackCount,2);assert.equal(layout.count,2)
+ assert.deepEqual(layout.positions.map(t=>[t.position,t.end]),[['between:1','through'],['between:1','terminal']])
 })

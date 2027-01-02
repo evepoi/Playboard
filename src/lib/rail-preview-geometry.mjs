@@ -26,10 +26,35 @@ function mappedStationTrack(profile,edge,offset,override=null){
  const index=Math.max(0,Math.min(edge.trackCount-1,Math.round(offset/4+(edge.trackCount-1)/2)))
  return through[Math.round(index*(through.length-1)/(edge.trackCount-1))]
 }
-function stationEndpoint(p,mid,baseOffset,stationOffset){
+// Widen only the approach fan where a central turnback is placed, leaving
+// the ordinary inter-station spacing unchanged. Both train and track paths use it.
+export function centralTurnbackLayout(profile,edge){
+ const slots=Array.from({length:Math.max(0,edge.trackCount-1)},()=>[])
+ for(const dir of ['up','down']){
+  const t=profile?.turnbacks?.[dir]
+  if(t?.approach===edge.id&&t.count)for(let i=0;i<Math.min(t.count,8);i++){const position=t.positions?.[i]?.position??t.position,gap=Number(position?.split(':')[1])-1;if(position?.startsWith('between:')&&slots[gap])slots[gap].push({dir,index:i,order:t.positions?.[i]?.order??i})}
+ }
+ if(!slots.some(g=>g.length))return null
+ const widths=slots.map(g=>g.length?Math.max(4,(g.length+1)*6):4),total=widths.reduce((a,b)=>a+b,0),offsets=[-total/2]
+ for(const w of widths)offsets.push(offsets.at(-1)+w)
+ const turnbacks=new Map()
+ slots.forEach((g,i)=>g.sort((a,b)=>a.order-b.order).forEach((t,j)=>turnbacks.set(t.dir+':'+t.index,offsets[i]+(j+1)*widths[i]/(g.length+1))))
+ return {offsets,turnbacks}
+}
+function widenedOffset(profile,edge,baseOffset){
+ const layout=centralTurnbackLayout(profile,edge)
+ if(!layout)return null
+ const index=Math.max(0,Math.min(edge.trackCount-1,Math.round(baseOffset/4+(edge.trackCount-1)/2)))
+ return layout.offsets[index]
+}
+function stationEndpoint(p,mid,baseOffset,stationOffset,expanded=null){
  const distance=Math.abs(mid-p.x),side=Math.sign(mid-p.x)
  const fan=Math.min(STATION_FAN_LENGTH,distance),body=Math.min(STATION_HALF_LENGTH,fan*.65)
  if(!side||!fan)return [{x:p.x,y:p.y+stationOffset},{x:p.x,y:p.y+baseOffset}]
+ if(expanded!==null&&distance>=40){
+  const enter=Math.min(32,distance*.7),end=Math.min(48,distance*.85),join=Math.min(54,distance)
+  return [{x:p.x,y:p.y+stationOffset},{x:p.x+side*STATION_HALF_LENGTH,y:p.y+stationOffset},{x:p.x+side*enter,y:p.y+expanded},{x:p.x+side*end,y:p.y+expanded},{x:p.x+side*join,y:p.y+baseOffset}]
+ }
  return [{x:p.x,y:p.y+stationOffset},{x:p.x+side*body,y:p.y+stationOffset},{x:p.x+side*fan,y:p.y+baseOffset}]
 }
 function disconnectedEndpoint(p,mid,offset){return [{x:p.x+Math.sign(mid-p.x)*Math.min(STATION_FAN_LENGTH,Math.abs(mid-p.x)),y:p.y+offset}]}
@@ -37,8 +62,8 @@ export function railTrackPoints(edge,offset,point,profiles=null,overrides=null){
  const a=point(edge.a),b=point(edge.b),mid=(a.x+b.x)/2+offset
  const ta=mappedStationTrack(profiles?.get(edge.a),edge,offset,overrides?.get(edge.a))
  const tb=mappedStationTrack(profiles?.get(edge.b),edge,offset,overrides?.get(edge.b))
- const start=ta?stationEndpoint(a,mid,offset,ta.offset):profiles?.get(edge.a)?.type==='turnback'?disconnectedEndpoint(a,mid,offset):[{x:a.x,y:a.y+offset}]
- const end=tb?stationEndpoint(b,mid,offset,tb.offset).reverse():profiles?.get(edge.b)?.type==='turnback'?disconnectedEndpoint(b,mid,offset):[{x:b.x,y:b.y+offset}]
+ const start=ta?stationEndpoint(a,mid,offset,ta.offset,widenedOffset(profiles?.get(edge.a),edge,offset)):profiles?.get(edge.a)?.type==='turnback'?disconnectedEndpoint(a,mid,offset):[{x:a.x,y:a.y+offset}]
+ const end=tb?stationEndpoint(b,mid,offset,tb.offset,widenedOffset(profiles?.get(edge.b),edge,offset)).reverse():profiles?.get(edge.b)?.type==='turnback'?disconnectedEndpoint(b,mid,offset):[{x:b.x,y:b.y+offset}]
  return [...start,{x:mid,y:a.y+offset},{x:mid,y:b.y+offset},...end]
 }
 // Drawing geometry uses the declared station track order; connection fans are
@@ -75,7 +100,7 @@ export function railStationDecorations(network,profiles,point){
     if(!mapped.length||!accessibleTrack(profile,edge,t)||mapped.some(m=>m.track.id===t.id))continue
     if(t.role==='siding'&&side!==[...approaches.keys()][0])continue
     const closest=[...mapped].sort((a,b)=>Math.abs(a.track.offset-t.offset)-Math.abs(b.track.offset-t.offset))[0]
-    fans.push({id:name+':'+side+':'+t.id,name,role:t.role,points:stationEndpoint(p,mid,closest.offset,t.offset)})
+    fans.push({id:name+':'+side+':'+t.id,name,role:t.role,points:stationEndpoint(p,mid,closest.offset,t.offset,widenedOffset(profile,edge,closest.offset))})
    }
   }
   for(const direction of ['up','down']){
@@ -86,11 +111,20 @@ export function railStationDecorations(network,profiles,point){
    const other=approach.a===name?approach.b:approach.a,side=Math.sign(point(other).x-p.x)
    if(!side)continue
    const from=profile.tracks.find(t=>config.trackIds?.includes(t.id))??profile.tracks.find(t=>t.role==='main')??profile.tracks[0]
-   const order=direction==='up'?-1:1
+   const central=centralTurnbackLayout(profile,approach)
    const count=Math.min(config.count,8)
    for(let i=0;i<count;i++){
-    const outer=p.y+order*(profile.extent+10+i*3.5)
-    turnbacks.push({id:name+':'+direction+':'+i,name,direction,count:config.count,points:[{x:p.x+side*STATION_HALF_LENGTH,y:p.y+from.offset},{x:p.x+side*32,y:outer},{x:p.x+side*48,y:outer}]})
+    const placement=config.positions?.[i],position=placement?.position??config.position??(direction==='up'?'left':'right'),order=position==='left'?-1:position==='right'?1:direction==='up'?-1:1
+    const center=central?.turnbacks.get(direction+':'+i)
+    const others=['up','down'].flatMap(dir=>{const c=profile.turnbacks[dir];return c?.approach===config.approach?(c.positions??[]).filter(t=>t.position===position):[]}).sort((a,b)=>a.order-b.order)
+    const ordinal=placement&&others.length?(order<0?others.length-1-others.indexOf(placement):others.indexOf(placement)):i
+    const outer=p.y+(center??order*(profile.extent+10+Math.max(0,ordinal)*4))
+    const distance=Math.abs(point(other).x-p.x)/2,enter=center===undefined?32:Math.min(32,distance*.7),end=center===undefined?48:Math.min(48,distance*.85)
+    const points=[{x:p.x+side*STATION_HALF_LENGTH,y:p.y+from.offset},{x:p.x+side*enter,y:outer},{x:p.x+side*end,y:outer}]
+    const through=placement?.end==='through'
+    if(through){const index=position==='left'?0:position==='right'?approach.trackCount-1:Math.max(0,Math.min(approach.trackCount-1,Number(position.split(':')[1])-1));points.push({x:p.x+side*Math.min(54,distance),y:p.y+trackOffset(approach,index)})}
+    turnbacks.push({id:name+':'+direction+':'+i,name,direction,count:config.count,through,points})
+    if(!through)endStops.push({id:name+':'+direction+':'+i+':end',points:[{x:p.x+side*end,y:outer-2.5},{x:p.x+side*end,y:outer+2.5}]})
    }
   }
  }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations} from '../src/lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout} from '../src/lib/rail-preview-geometry.mjs'
 const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
 const point=name=>positions[name]
 const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
@@ -66,4 +66,13 @@ test('turnback terminal track has an end stop and only connects on its selected 
  assert.equal(railTrackPoints(ab,0,point,profiles).at(-1).y,railTrackPoints(bc,0,point,profiles)[0].y)
  const disconnected={...network,stations:[network.stations[0],{...network.stations[1],stationLayout:{tracks:[{id:1,role:'turnback',end:'terminal',approach:'AB'}]}},network.stations[2]]}
  const detached=railTrackPoints(bc,0,point,railStationProfiles(disconnected))[0];assert.ok(detached.x>point('B').x)
+})
+
+test('central turnbacks widen the main tracks locally and only terminal tracks get end stops',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:2},network={sections:[ab],stations:[{name:'A'},{name:'B',type:'station',stationLayout:{tracks:[{id:1,role:'main'},{id:2,role:'main'}],turnbacks:{up:{count:2,approach:'AB',trackIds:[1],positions:[{position:'between:1',order:1,end:'terminal'},{position:'between:1',order:2,end:'through'}]}}}}]}
+ const profiles=railStationProfiles(network),layout=centralTurnbackLayout(profiles.get('B'),ab),g=railStationDecorations(network,profiles,point)
+ assert.equal(g.turnbacks.length,2);assert.equal(g.endStops.length,1)
+ assert.ok(layout.offsets[0]<layout.turnbacks.get('up:0')&&layout.turnbacks.get('up:1')<layout.offsets[1]);assert.equal(g.turnbacks[1].through,true)
+ assert.ok(railTrackPoints(ab,-2,point,profiles).some(p=>p.y===point('B').y+layout.offsets[0]));assert.ok(railTrackPoints(ab,2,point,profiles).some(p=>p.y===point('B').y+layout.offsets[1]))
+ assert.equal(g.turnbacks[1].points.at(-1).y,point('B').y-2)
 })

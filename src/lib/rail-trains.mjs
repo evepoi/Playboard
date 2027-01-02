@@ -15,8 +15,8 @@ const text=(v,max)=>typeof v==='string'&&v.trim()&&v.trim().length<=max&&!/[\x00
 const integer=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max
 export function normalizeRailTrain(input){
  const id=text(input?.id,120),name=text(input?.name,100)
- if(!id||!name||!PREVIEW_TRAIN_KINDS.some(k=>k.id===input.kind)||!integer(input.cars,1,200)||!integer(input.maxSpeed,10,600)||!Object.hasOwn(TRAIN_PLATFORM_LABELS,input.platform)||!integer(input.weight,1,5)||typeof input.enabled!=='boolean')return null
- return {id,name,kind:input.kind,cars:input.cars,maxSpeed:input.maxSpeed,platform:input.kind==='freight'?'none':input.platform,weight:input.weight,enabled:input.enabled}
+ if(!id||!name||!PREVIEW_TRAIN_KINDS.some(k=>k.id===input.kind)||(input.cars!==undefined&&!integer(input.cars,1,200))||!integer(input.maxSpeed,10,600)||!Object.hasOwn(TRAIN_PLATFORM_LABELS,input.platform)||!integer(input.weight,1,5)||typeof input.enabled!=='boolean')return null
+ return {id,name,kind:input.kind,...(input.cars!==undefined?{cars:input.cars}:{}),maxSpeed:input.maxSpeed,platform:input.kind==='freight'?'none':input.platform,weight:input.weight,enabled:input.enabled}
 }
 export function normalizeRailTrainList(input=[]){
  if(!Array.isArray(input)||input.length>1000)return null
@@ -34,7 +34,7 @@ export function readRailTrains(data){return normalizeRailTrainList(data?.railTra
 export function readRailPreviewSettings(data){return normalizeRailPreviewSettings(data?.railPreviewSettings)??{...DEFAULT_PREVIEW_SETTINGS}}
 export function upsertRailTrain(data,draft){
  const t=normalizeRailTrain(draft)
- if(!t)throw Error('열차명, 편성량, 최고속도 및 종류를 확인해 주세요.')
+ if(!t)throw Error('열차명, 최고속도 및 종류를 확인해 주세요.')
  const rows=readRailTrains(data)
  if(rows.some(r=>r.id!==t.id&&r.name.toLowerCase()===t.name.toLowerCase()))throw Error('동일한 이름의 열차가 이미 있습니다.')
  const i=rows.findIndex(r=>r.id===t.id)

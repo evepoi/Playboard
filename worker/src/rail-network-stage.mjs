@@ -23,6 +23,7 @@ export function normalizeRailNetworkDraft(input){
  const rawSegments=record(input.railSegmentSettings)?input.railSegmentSettings:{}
  const railSegmentSettings=Object.fromEntries([...segments.entries()].filter(([id])=>Object.hasOwn(rawSegments,id)).map(([id,{a,b}])=>{
   const raw=rawSegments[id],config=normalizeTrackConfig(raw),reverse=raw?.from===b&&raw?.to===a
+  if(config.turnbackLayouts)config.turnbackLayouts=config.turnbackLayouts.filter(l=>l.name===a||l.name===b)
   return [id,{...config,from:reverse?b:a,to:reverse?a:b}]
  }))
  const rawNodes=record(input.railNodeSettings)?input.railNodeSettings:{}
@@ -36,6 +37,7 @@ export function normalizeRailNetworkDraft(input){
   if(node.stationLayout)for(const direction of ['up','down']){
    const turn=node.stationLayout.turnbacks[direction]
    if(turn.approach&&!linked(turn.approach))turn.approach=''
+   if(turn.position?.startsWith('between:')&&(!turn.approach||Number(turn.position.split(':')[1])>=(railSegmentSettings[turn.approach]?.trackCount??2)))delete turn.position
   }
   return [name,node]
  }))
