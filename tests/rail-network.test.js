@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig} from '../src/lib/rail-network.mjs'
+import {buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows} from '../src/lib/rail-network.mjs'
 import {exportBoardSave} from '../src/lib/board-save.mjs'
 const routes=[{id:'a',name:'경부선',stations:['서울','용산','구로','수원']},{id:'b',name:'경인선',stations:['용산','서울','구로','인천']},{id:'c',name:'지선',stations:['구로','용산','서울','인천']}]
 test('shared station and reverse segment are deduplicated, unrelated edges remain distinct',()=>{
@@ -61,4 +61,29 @@ test('closed stations and junctions are shared by name and keep their platform c
  assert.equal(net.stations.find(n=>n.name==='A').platform,'mixed')
  assert.equal(net.stations.find(n=>n.name==='A').platformCount,4)
  assert.equal(net.sections.length,4)
+})
+
+test('depot is an infrastructure node without platforms; station track height remains tied to travel direction',()=>{
+ const r=[{name:'본선',stations:['A','역','B']},{name:'차고지선',stations:['역','차고지']}]
+ const key=sectionKey('A','역'),config=defaultTrackConfig(4)
+ config.tracks[0].direction='both'
+ let save=updateTrackConfig({timeModel:'server-standard-v1'},key,{...config,endpoints:['A','역']})
+ save=updateNodeConfig(save,'역',{type:'station',platform:'mixed',platformCount:4,platformTracks:[
+  {sectionId:key,trackId:1,direction:'toward',left:'high',right:'low'},
+  {sectionId:key,trackId:1,direction:'away',left:'low',right:'high'},
+  {sectionId:key,trackId:2,direction:'away',left:'none',right:'none'},
+  {sectionId:key,trackId:9,direction:'away',left:'high'}
+ ]})
+ save=updateNodeConfig(save,'차고지',{type:'depot',platform:'high',platformCount:4})
+ save=exportBoardSave(save,Date.now())
+ const net=buildRailNetwork(r,save.railSegmentSettings,save.railNodeSettings)
+ const depot=net.stations.find(n=>n.name==='차고지')
+ assert.equal(depot.type,'depot');assert.equal(depot.platformCount,null);assert.equal(depot.platform,'unspecified')
+ const station=net.stations.find(n=>n.name==='역')
+ assert.equal(station.platformTracks.length,3)
+ const rows=nodePlatformRows(net,'역',station.platformTracks).filter(p=>p.sectionId===key)
+ assert.deepEqual(rows.filter(p=>p.trackId===1).map(p=>[p.label,p.left,p.right]),[['A → 역','high','low'],['역 → A','low','high']])
+ assert.equal(rows.find(p=>p.trackId===2).left,'none')
+ const reverse=buildRailNetwork([{name:'본선',stations:['B','역','A']},r[1]],save.railSegmentSettings,save.railNodeSettings)
+ assert.deepEqual(nodePlatformRows(reverse,'역',station.platformTracks).filter(p=>p.sectionId===key),rows)
 })

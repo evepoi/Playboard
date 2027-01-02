@@ -1,11 +1,12 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
-import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES} from '../lib/rail-network.mjs'
+import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows} from '../lib/rail-network.mjs'
 const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true}})
 const layout=computed(()=>layoutRailNetwork(props.routes,props.network))
 const selected=ref(null),selectedSection=ref(null)
 watch(()=>props.network.stations,nodes=>{if(!nodes.some(n=>n.name===selected.value))selected.value=null})
 const station=computed(()=>props.network.stations.find(n=>n.name===selected.value))
+const platformRows=computed(()=>station.value&&isStationType(station.value.type)?nodePlatformRows(props.network,station.value.name,station.value.platformTracks??[]):[])
 const section=computed(()=>props.network.sections.find(s=>s.id===selectedSection.value))
 function selectStation(name){selected.value=name;selectedSection.value=null}
 function chooseSection(id){selected.value=null;selectedSection.value=id}
@@ -24,9 +25,9 @@ const offsets=n=>Array.from({length:n},(_,i)=>(i-(n-1)/2)*4)
  <section class="rail-board" aria-label="철도 운영판">
   <div v-if="!routes.length" class="empty">노선 에디터에서 노선을 등록하면 이곳에 표시됩니다.</div>
   <template v-else>
-   <div class="network-head"><strong>철도망</strong><span>{{routes.length}}개 공용구간 · {{network.stations.filter(n=>n.type!=='junction').length}}개 역 · {{network.sections.length}}개 선로 구간</span></div>
+   <div class="network-head"><strong>철도망</strong><span>{{routes.length}}개 공용구간 · {{network.stations.filter(n=>isStationType(n.type)).length}}개 역 · {{network.stations.filter(n=>n.type==='depot').length}}개 차고지 · {{network.sections.length}}개 선로 구간</span></div>
    <div class="route-index" aria-label="공용구간 목록"><span v-for="r in routes" :key="r.id">{{r.name}}</span></div>
-   <div class="network-legend"><span>○ 운영역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>금색: 공용구간</span></div>
+   <div class="network-legend"><span>○ 운영역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>□ 차고지</span><span>금색: 공용구간</span></div>
    <div class="network-scroll" aria-label="공용 철도망">
     <div class="network-plane" :style="{width:width+'px',height:height+'px'}">
      <svg class="track-map" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="{width:width+'px',height:height+'px'}" aria-label="철도 선로">
@@ -36,10 +37,10 @@ const offsets=n=>Array.from({length:n},(_,i)=>(i-(n-1)/2)*4)
        <path v-for="offset in offsets(edge.trackCount)" :key="offset" :d="path(edge,offset)" :class="{'shared':edge.routes.length>1,active:selectedSection===edge.id}" />
       </g>
      </svg>
-     <button v-for="n in network.stations" :key="n.name" type="button" class="station" :class="{transfer:n.routes.length>1,chosen:selected===n.name,closed:n.type==='closed',junction:n.type==='junction'}" :style="{left:point(n.name).x+'px',top:point(n.name).y+'px'}" :aria-pressed="selected===n.name" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}</span></button>
+     <button v-for="n in network.stations" :key="n.name" type="button" class="station" :class="{transfer:n.routes.length>1,chosen:selected===n.name,closed:n.type==='closed',junction:n.type==='junction',depot:n.type==='depot'}" :style="{left:point(n.name).x+'px',top:point(n.name).y+'px'}" :aria-pressed="selected===n.name" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}</span></button>
     </div>
    </div>
-   <div v-if="station" class="station-info"><strong>{{station.name}}</strong><span>{{NODE_TYPES[station.type]}}<template v-if="station.type!=='junction'"> · {{PLATFORM_TYPES[station.platform]}} · 승강장 {{station.platformCount===null?'수 미설정':station.platformCount+'개'}}</template></span><span>이용 공용구간: {{station.routes.join(' · ')}}</span></div>
+   <div v-if="station" class="station-info"><strong>{{station.name}}</strong><span>{{NODE_TYPES[station.type]}}<template v-if="isStationType(station.type)"> · {{PLATFORM_TYPES[station.platform]}} · 승강장 {{station.platformCount===null?'수 미설정':station.platformCount+'개'}}</template></span><span>이용 공용구간: {{station.routes.join(' · ')}}</span><div v-if="platformRows.length" class="platform-summary"><div v-for="row in platformRows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="track-detail"><strong>{{row.trackId}}번 선로</strong><span>{{row.label}}</span><span>좌측 {{TRACK_PLATFORM_TYPES[row.left]}} · 우측 {{TRACK_PLATFORM_TYPES[row.right]}}</span></div></div></div>
    <div v-if="section" class="station-info section-detail"><strong>{{section.a}} ↔ {{section.b}}</strong><span>{{TRACK_LABELS[section.trackCount]}} · {{section.routes.join(' · ')}}</span><div class="track-detail" v-for="track in section.tracks" :key="track.id"><strong>{{track.id}}번 선로</strong><span>{{directionLabel(track,section)}}</span><span>{{track.speed===null?'속도 미설정':track.speed+' km/h'}}</span><span>{{track.types.join(' · ')||'이용 열차 없음'}}</span></div></div>
   </template>
  </section>
@@ -49,4 +50,5 @@ const offsets=n=>Array.from({length:n},(_,i)=>(i-(n-1)/2)*4)
 .network-scroll{overflow:auto;scrollbar-width:none;min-width:0;max-height:70dvh;border:1px solid #344154;background:#172131;border-radius:10px}.network-scroll::-webkit-scrollbar{display:none}.network-plane{position:relative;min-width:100%}
 .track-map{position:absolute;inset:0;max-width:none;overflow:visible;pointer-events:none;stroke:none}.track-map path{fill:none;stroke:#7c9db9;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}.track-map path.shared{stroke:#d8b97e}.track-map path.active{stroke:#f6ead2}.track-map g{pointer-events:all;cursor:pointer}.track-map .hit-track{stroke:transparent;stroke-width:24;pointer-events:stroke}.network-legend{display:flex;gap:12px;flex-wrap:wrap;color:#aab8ca;font-size:11px}
 .station{position:absolute;transform:translate(-50%,-9px);appearance:none;display:grid;justify-items:center;gap:7px;padding:0 3px;margin:0;min-height:0;min-width:0;width:137px;max-width:137px;background:transparent;border:0;color:#e8edf5;font:600 12px/1.35 system-ui;white-space:normal;overflow-wrap:anywhere;z-index:1;box-shadow:none;pointer-events:none}.station>span{pointer-events:auto}.station:active{transform:translate(-50%,-9px)}.station-node{width:18px;height:18px;border:3px solid #83a6c3;border-radius:50%;background:#172131}.station.transfer .station-node{border-color:#d8b97e}.station.closed .station-node{border-color:#8590a0;position:relative}.station.closed .station-node::after{content:'×';position:absolute;inset:-3px;text-align:center;color:#8590a0;font-size:15px;line-height:18px}.station.closed{color:#9aa6b4}.station.junction .station-node{border-radius:2px;transform:rotate(45deg);border-color:#d8b97e}.station.chosen .station-node{background:#d8b97e;box-shadow:0 0 0 3px #d8b97e44}.station-info{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid #344154;border-radius:8px;background:#172131}.station-info strong{color:#f2e3c2}.station-info span{font-size:12px;color:#aab8ca}.section-detail{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}.track-detail{display:flex;gap:8px 16px;flex-wrap:wrap;border-top:1px solid #344154;padding:8px 0 2px;align-items:center}.track-detail strong{font-size:12px}
+.station.depot .station-node{border-radius:2px;border-color:#8fcbb6}.station.depot{color:#8fcbb6}.platform-summary{flex:1 0 100%;min-width:0;display:grid;gap:3px}
 </style>

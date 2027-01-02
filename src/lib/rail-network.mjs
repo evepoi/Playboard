@@ -1,8 +1,10 @@
 export const TRAIN_TYPES=['전철','일반열차','고속열차','초고속열차','화물열차']
 export const TRACK_LABELS={1:'단선',2:'복선',3:'3선',4:'복복선'}
 export const TRACK_DIRECTIONS=['forward','reverse','both']
-export const NODE_TYPES={station:'운영역',closed:'폐역',junction:'웨이포인트'}
+export const NODE_TYPES={station:'운영역',closed:'폐역',junction:'웨이포인트',depot:'차고지'}
 export const PLATFORM_TYPES={unspecified:'미설정',high:'고상홈',low:'저상홈',mixed:'고상·저상홈'}
+export const TRACK_PLATFORM_TYPES={unspecified:'미설정',high:'고상홈',low:'저상홈',mixed:'고상·저상홈',none:'승강장 없음'}
+export const isStationType=type=>type==='station'||type==='closed'
 export function sectionKey(a,b){return JSON.stringify([a,b].sort())}
 export function trackGroup(count,index){return count===4?(index===0||index===3?'outer':'inner'):'main'}
 export function defaultTrackConfig(count=2){
@@ -34,7 +36,18 @@ export function resizeTrackConfig(previous,count){
 export function normalizeNodeConfig(input){
  const type=Object.hasOwn(NODE_TYPES,input?.type)?input.type:'station'
  const count=input?.platformCount===null||input?.platformCount===undefined||input?.platformCount===''?null:Number(input.platformCount)
- return {type,platform:type==='junction'?'unspecified':Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:type!=='junction'&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null}
+ const platformTracks=[]
+ if(isStationType(type)&&Array.isArray(input?.platformTracks)){
+  for(const row of input.platformTracks){
+   if(typeof row?.sectionId!=='string'||!Number.isInteger(row.trackId)||row.trackId<1||row.trackId>4||!['toward','away'].includes(row.direction))continue
+   const left=Object.hasOwn(TRACK_PLATFORM_TYPES,row.left)?row.left:'unspecified',right=Object.hasOwn(TRACK_PLATFORM_TYPES,row.right)?row.right:'unspecified'
+   if(left==='unspecified'&&right==='unspecified')continue
+   const item={sectionId:row.sectionId,trackId:row.trackId,direction:row.direction,left,right}
+   const index=platformTracks.findIndex(p=>p.sectionId===item.sectionId&&p.trackId===item.trackId&&p.direction===item.direction)
+   if(index<0)platformTracks.push(item);else platformTracks[index]=item
+  }
+ }
+ return {type,platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{})}
 }
 export function buildRailNetwork(routes,settings={},nodeSettings={}){
  const stations=new Map(),sections=new Map()
@@ -60,6 +73,24 @@ export function buildRailNetwork(routes,settings={},nodeSettings={}){
   }
  }
  return {stations:[...stations.values()],sections:[...sections.values()]}
+}
+// Each platform assignment follows a physical connection, track number and travel
+// direction relative to the station, independent of route registration order.
+export function nodePlatformRows(network,name,assignments=[]){
+ const rows=[]
+ for(const section of network.sections){
+  if(section.a!==name&&section.b!==name)continue
+  const atA=section.a===name,neighbor=atA?section.b:section.a
+  for(const track of section.tracks){
+   for(const direction of ['toward','away']){
+    const forward=direction==='toward'?!atA:atA
+    if(track.direction!=='both'&&track.direction!==(forward?'forward':'reverse'))continue
+    const stored=assignments.find(p=>p.sectionId===section.id&&p.trackId===track.id&&p.direction===direction)
+    rows.push({sectionId:section.id,trackId:track.id,direction,neighbor,label:direction==='toward'?neighbor+' → '+name:name+' → '+neighbor,left:stored?.left??'unspecified',right:stored?.right??'unspecified'})
+   }
+  }
+ }
+ return rows
 }
 export function updateTrackConfig(save,id,config){
  if(!id)throw Error('구간을 선택해 주세요.')
