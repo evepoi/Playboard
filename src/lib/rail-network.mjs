@@ -1,10 +1,10 @@
 export const TRAIN_TYPES=['전철','일반열차','고속열차','초고속열차','화물열차']
 export const TRACK_LABELS={1:'단선',2:'복선',3:'3선',4:'복복선'}
 export const TRACK_DIRECTIONS=['forward','reverse','both']
-export const NODE_TYPES={station:'운영역',closed:'폐역',junction:'웨이포인트',passing:'대피신호장',depot:'차고지',siding:'유치선',turnback:'회차유치선'}
+export const NODE_TYPES={station:'운영중역',construction:'건설중역',closed:'폐역',junction:'웨이포인트',passing:'대피신호장',depot:'차고지',siding:'유치선',turnback:'회차유치선'}
 export const PLATFORM_TYPES={unspecified:'미설정',high:'고상홈',low:'저상홈',mixed:'고상·저상홈'}
 export const TRACK_PLATFORM_TYPES={unspecified:'미설정',high:'고상홈',low:'저상홈',mixed:'고상·저상홈',none:'승강장 없음'}
-export const isStationType=type=>type==='station'||type==='closed'
+export const isStationType=type=>type==='station'||type==='closed'||type==='construction'
 export const isTrackLayoutType=type=>isStationType(type)||type==='passing'||type==='turnback'
 export const isSidingType=type=>type==='siding'||type==='turnback'
 export const STATION_TRACK_ROLES={unspecified:'미설정',main:'본선',secondary:'부본선',passing:'통과선',loop:'대피선',siding:'유치선',turnback:'회차선'}
@@ -193,7 +193,7 @@ export function normalizeNodeConfig(input){
    if(!sidingConnections.some(x=>x.sectionId===c.sectionId&&x.trackId===c.trackId&&x.direction===c.direction))sidingConnections.push({sectionId:c.sectionId,trackId:c.trackId,direction:c.direction})
   }
  }
- return {type,...(type==='station'&&typeof input?.transfer==='boolean'?{transfer:input.transfer}:{}),...(['station','depot'].includes(type)&&typeof input?.formationAllowed==='boolean'?{formationAllowed:input.formationAllowed}:{}),...(type==='station'&&Number.isInteger(input?.stopMinutes)&&input.stopMinutes>=1&&input.stopMinutes<=120?{stopMinutes:input.stopMinutes}:{}),...(type==='station'&&Number.isInteger(input?.turnMinutes)&&input.turnMinutes>=1&&input.turnMinutes<=120?{turnMinutes:input.turnMinutes}:{}),platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{}),...(stationLayout?{stationLayout}:{}),...(isSidingType(type)?{sidingCount:type==='turnback'?stationLayout.trackCount:Number.isSafeInteger(sidingCount)&&sidingCount>=1?sidingCount:1,sidingConnections}:{})}
+ return {type,...(['station','construction'].includes(type)&&typeof input?.transfer==='boolean'?{transfer:input.transfer}:{}),...(['station','construction','depot'].includes(type)&&typeof input?.formationAllowed==='boolean'?{formationAllowed:input.formationAllowed}:{}),...(['station','construction'].includes(type)&&Number.isInteger(input?.stopMinutes)&&input.stopMinutes>=1&&input.stopMinutes<=120?{stopMinutes:input.stopMinutes}:{}),...(['station','construction'].includes(type)&&Number.isInteger(input?.turnMinutes)&&input.turnMinutes>=1&&input.turnMinutes<=120?{turnMinutes:input.turnMinutes}:{}),platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{}),...(stationLayout?{stationLayout}:{}),...(isSidingType(type)?{sidingCount:type==='turnback'?stationLayout.trackCount:Number.isSafeInteger(sidingCount)&&sidingCount>=1?sidingCount:1,sidingConnections}:{})}
 }
 export function buildRailNetwork(routes,settings={},nodeSettings={}){
  const stations=new Map(),sections=new Map()
@@ -221,7 +221,7 @@ export function buildRailNetwork(routes,settings={},nodeSettings={}){
  }
  const network={stations:[...stations.values()],sections:[...sections.values()]}
  const adjacent=new Map();for(const edge of sections.values())for(const name of [edge.a,edge.b]){const rows=adjacent.get(name)??[];rows.push(edge);adjacent.set(name,rows)}
- for(const node of stations.values())if(!node.stationLayout&&['station','closed','junction','passing'].includes(node.type)){const counts=(adjacent.get(node.name)??[]).map(e=>e.trackCount);if(counts.length>1&&Math.min(...counts)<Math.max(...counts))node.mergeTrackCount=Math.min(...counts)}
+ for(const node of stations.values())if(!node.stationLayout&&['station','construction','closed','junction','passing'].includes(node.type)){const counts=(adjacent.get(node.name)??[]).map(e=>e.trackCount);if(counts.length>1&&Math.min(...counts)<Math.max(...counts))node.mergeTrackCount=Math.min(...counts)}
  for(const node of stations.values())if(isStationType(node.type)&&node.stationLayout){for(const direction of ['up','down']){const c=node.stationLayout.turnbacks[direction];if(!c.count)continue;c.approach=resolveTurnbackApproach(network,node.name,direction,c.approach);if(c.approach===terminalTurnbackApproach(direction)){const tracks=c.approachTracks??defaultApproachTracks(0,c.count);c.mainCount=tracks.filter(t=>t.role==='main').length;c.positions=turnbackPositionRows(tracks,c.mainCount);c.count=c.positions.length}}}
  for(const edge of sections.values())for(const name of [edge.a,edge.b]){
   const node=stations.get(name),configured=['up','down'].some(d=>node.stationLayout?.turnbacks?.[d]?.approach===edge.id&&node.stationLayout.turnbacks[d].approachTracks?.length)

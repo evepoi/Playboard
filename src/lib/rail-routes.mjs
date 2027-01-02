@@ -121,6 +121,7 @@ export function upsertRailRoute(save,draft){
   settings[key]={...(split&&!existing?config:inheritTrackDirections(config,reference)),from,to};changed=true
  }
  if(changed)result.railSegmentSettings=settings
+ if(draft?.newStationsUnderConstruction===true){const existing=new Set(oldNetwork.stations.map(n=>n.name)),added=stations.filter(name=>!existing.has(name));if(added.length)result.railNodeSettings={...(result.railNodeSettings??{}),...Object.fromEntries(added.map(name=>[name,{...(result.railNodeSettings?.[name]??{}),type:'construction'}]))}}
  return result
 }
 export function removeRailRoute(save,id){

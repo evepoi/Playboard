@@ -7,12 +7,12 @@ export function railStationProfiles(network,{includeLegacyAttached=false}={}){
  for(const edge of network.sections)for(const name of [edge.a,edge.b]){const list=adjacent.get(name)??[];list.push(edge);adjacent.set(name,list)}
  for(const n of network.stations){
   const approaches=adjacent.get(n.name)??[],counts=approaches.map(e=>e.trackCount),virtual=!n.stationLayout?.tracks?.length
-  const merge=virtual&&['station','closed','junction','passing'].includes(n.type)&&counts.length>1&&Math.min(...counts)<Math.max(...counts)?Math.min(...counts):null
+  const merge=virtual&&['station','construction','closed','junction','passing'].includes(n.type)&&counts.length>1&&Math.min(...counts)<Math.max(...counts)?Math.min(...counts):null
   const source=virtual?(merge?Array.from({length:merge},(_,i)=>({id:i+1,role:'main',left:'none',right:'none'})):[]):n.stationLayout.tracks
   if(!source.length)continue
   const count=source.length,spacing=Math.min(RAIL_TRACK_SPACING,Math.max(3,150/Math.max(1,count-1)))
   let tracks=source.map((t,i)=>({...t,offset:(i-(count-1)/2)*spacing}))
-  if(['station','passing','closed'].includes(n.type)&&approaches.length&&approaches.every(e=>e.trackCount===1)){
+  if(['station','construction','passing','closed'].includes(n.type)&&approaches.length&&approaches.every(e=>e.trackCount===1)){
    const primary=mappedStationTrack({type:n.type,tracks,defaultApproach:approaches[0].id},approaches[0],0)
    if(primary&&primary.role!=='siding')tracks=tracks.map(t=>({...t,offset:t.offset-primary.offset}))
   }

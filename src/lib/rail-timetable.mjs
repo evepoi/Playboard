@@ -42,7 +42,7 @@ export function findRailTimetablePath(network,from,to,model=null){
  if(!from||!to||from===to)return []
  const nodes=new Map(network.stations.map(n=>[n.name,n]))
  if(nodes.get(from)?.type!=='station'||nodes.get(to)?.type!=='station')return []
- const eligible=n=>['station','closed','junction','passing'].includes(n?.type)||(n?.type==='turnback'&&n.stationLayout?.tracks?.some(t=>t.end==='through'))
+ const eligible=n=>['station','construction','closed','junction','passing'].includes(n?.type)||(n?.type==='turnback'&&n.stationLayout?.tracks?.some(t=>t.end==='through'))
  const adj=new Map()
  for(const e of network.sections){if(!eligible(nodes.get(e.a))||!eligible(nodes.get(e.b))||model&&(!allowedTimetableTracks(network,e.a,e.b,model).length||!allowedTimetableTracks(network,e.b,e.a,model).length))continue;for(const [a,b] of [[e.a,e.b],[e.b,e.a]]){const list=adj.get(a)??[];list.push(b);adj.set(a,list)}}
  const prev=new Map([[from,null]]),queue=[from]
@@ -196,7 +196,7 @@ export function resolveRailTimetable(raw,network,models){
  const registered=models.find(t=>t.id===row.modelId);if(!registered)return {error:'등록 열차가 삭제되었거나 없습니다.'}
  const model=row.formationCars?{...registered,cars:Math.max(...row.formationCars)}:registered
  const nodes=new Map(network.stations.map(n=>[n.name,n])),edges=new Map(network.sections.map(e=>[e.id,e]))
- if(row.autoRoute){row.dwell=row.dwell.map((n,i)=>{if(i===0||i===row.path.length-1)return n>0?nodes.get(row.path[i])?.stopMinutes??1:0;const opt=automaticRailStationOptions(row,network,model,i);return n>0||(!opt.pass&&opt.stop)?nodes.get(row.path[i])?.stopMinutes??1:0});row.turnMinutes=nodes.get(row.path[row.turnIndex])?.turnMinutes??2;const automatic=buildAutomaticRailLegs(row,network,model);if(automatic.error)return automatic;row.legs=automatic.legs;delete row.stationTracks}
+ if(row.autoRoute){row.dwell=row.dwell.map((n,i)=>{if(nodes.get(row.path[i])?.type==='construction')return 0;if(i===0||i===row.path.length-1)return n>0?nodes.get(row.path[i])?.stopMinutes??1:0;const opt=automaticRailStationOptions(row,network,model,i);return n>0||(!opt.pass&&opt.stop)?nodes.get(row.path[i])?.stopMinutes??1:0});row.turnMinutes=nodes.get(row.path[row.turnIndex])?.turnMinutes??2;const automatic=buildAutomaticRailLegs(row,network,model);if(automatic.error)return automatic;row.legs=automatic.legs;delete row.stationTracks}
  const trackChanges=[]
  row.legs=row.legs.map((leg,i)=>{const from=row.path[i],to=row.path[i+1],options=allowedTimetableTracks(network,from,to,model),trackId=options.length===1&&!options.some(t=>t.id===leg.trackId)?options[0].id:leg.trackId;if(trackId!==leg.trackId)trackChanges.push({from,to,oldTrackId:leg.trackId,trackId});return {...leg,trackId,...(leg.autoMinutes?{minutes:defaultRailTravelMinutes(edges.get(sectionKey(from,to)),trackId,model)}:{})}})
  const cycleMinutes=row.legs.reduce((sum,l)=>sum+l.minutes,0)+row.dwell.reduce((sum,n)=>sum+n,0)+row.turnMinutes+(row.turnWaitOnly&&['up','down'].includes(row.turnMode)?1:0)

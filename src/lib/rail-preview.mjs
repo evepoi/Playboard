@@ -10,7 +10,7 @@ const blockAt=(leg,progress)=>railBlockAt(leg.blocks,progress)?.key??blockKey(le
 const splitLeg=leg=>(leg.blocks?.length??1)>1
 const blockKeys=leg=>leg.blocks?.map(b=>b.key)??[blockKey(leg)]
 function terminalCrossBlocks(leg,edges){const result=[];if(leg?.terminalArrivalTrack)for(let n=Math.min(leg.trackId,leg.terminalArrivalTrack);n<=Math.max(leg.trackId,leg.terminalArrivalTrack);n++)if(n!==leg.trackId){const e=edges?.get(leg.sectionId);result.push(e?railBoundaryBlockKey(e,n,leg.from):JSON.stringify([leg.sectionId,n]))}return result}
-const regularNode=node=>node&&(['station','closed','junction','passing'].includes(node.type)||(node.type==='turnback'&&node.stationLayout?.tracks?.some(t=>t.end==='through')))
+const regularNode=node=>node&&(['station','construction','closed','junction','passing'].includes(node.type)||(node.type==='turnback'&&node.stationLayout?.tracks?.some(t=>t.end==='through')))
 const passingNode=node=>['station','passing'].includes(node?.type)&&(node.stationLayout?.tracks??[]).filter(t=>!['siding','turnback'].includes(t.role)&&t.end!=='terminal').length>=2
 function candidates(edge,from,kind){
  const direction=edge.a===from?'forward':'reverse'
@@ -106,7 +106,10 @@ export function createRailPreview(routes,network,seed=Math.floor(Math.random()*4
    else{if(part.length>1)parts.push(part);part=[]}
   }
   if(part.length>1)parts.push(part)
-  for(const [index,names] of parts.entries()){
+  // Construction beyond the opened line is not a preview terminus; an inserted
+  // construction station between opened stations remains a non-stopping waypoint.
+  for(const [index,rawNames] of parts.entries()){
+   const names=[...rawNames];while(nodes.get(names[0])?.type==='construction')names.shift();while(nodes.get(names.at(-1))?.type==='construction')names.pop();if(names.length<2)continue
    const routeKey=JSON.stringify([names, [...names].reverse()].sort()[0])
    if(seen.has(routeKey))continue
    seen.add(routeKey)
@@ -360,7 +363,14 @@ export function railPreviewOccupiedBlock(leg,progress){return blockAt(leg,progre
 const SNAPSHOT_VERSION=3
 export function reconcileRailPreview(previous,routes,network,catalog,settings){
  const target=createRailPreview(routes,network,previous?.rngState,catalog,settings)
- if(!previous||!settings.enabled||previous.topologySignature!==target.topologySignature||!previous.trains.length)return target
+ if(!previous||!settings.enabled||!previous.trains.length)return target
+ // Appending construction-only sections leaves the old open preview path and
+ // reservation map intact rather than restarting every train on screen.
+ if(previous.topologySignature!==target.topologySignature){
+  const core=e=>JSON.stringify([e.a,e.b,e.topologyFrom??e.a,e.trackCount,e.distanceKm??null,e.tracks]),nodeCore=n=>JSON.stringify([n.type,n.platform,n.stationLayout??null,n.mergeTrackCount??null,n.platformTracks??null])
+  const additive=[...previous.edges].every(([id,e])=>target.edges.has(id)&&core(e)===core(target.edges.get(id)))&&[...previous.nodes].every(([name,n])=>target.nodes.has(name)&&nodeCore(n)===nodeCore(target.nodes.get(name)))&&[...target.nodes].filter(([name])=>!previous.nodes.has(name)).every(([,n])=>n.type==='construction')
+  if(!additive)return target
+ }
  const wanted=new Map(target.trains.map(t=>[t.id,t])),kept=[]
  // Saved display-only changes must apply to the current fleet without resetting motion.
  const models=new Map(railPreviewLegend(catalog,settings).filter(m=>m.modelId).map(m=>[m.modelId,m]))
@@ -370,7 +380,7 @@ export function reconcileRailPreview(previous,routes,network,catalog,settings){
   else if(t.leg||t.lastLeg||t.stationSlot){t.retireAtTerminal=true;kept.push(t)}
  }
  for(const t of wanted.values()){t.queueOrder=previous.nextQueue++;kept.push(t)}
- return {...previous,nodes:target.nodes,edges:target.edges,approaches:target.approaches,throatIndex:target.throatIndex,signature:target.signature,warnings:target.warnings,trains:kept}
+ return {...previous,nodes:target.nodes,edges:target.edges,approaches:target.approaches,throatIndex:target.throatIndex,signature:target.signature,topologySignature:target.topologySignature,warnings:target.warnings,trains:kept}
 }
 export function captureRailPreview(preview){
  return {version:SNAPSHOT_VERSION,signature:preview.signature,rngState:preview.rngState,nextQueue:preview.nextQueue,trains:preview.trains.map(t=>({

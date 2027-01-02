@@ -409,3 +409,17 @@ test('an active outbound train continues into an explicitly extended service bef
  assert.equal(extended.leg.to,'C');assert.equal(extended.destination,'C행')
  assert.ok(saved.schedule.anchorAt>=saved.schedule.continuation.until)
 })
+
+test('construction extension remains unavailable as a destination until opened, existing terminal stays operational',()=>{
+ const route={id:'r',name:'연장',stations:['A','B']},old={...row,path:['A','B','A'],legs:[{trackId:1,minutes:1,autoMinutes:true},{trackId:2,minutes:1,autoMinutes:true}],dwell:[0,0,0],turnIndex:1,turnMode:'station',autoRoute:true}
+ const source={railRoutes:[route],railTimetables:[old]},added=upsertRailRoute(source,{...route,stations:['A','B','C'],newStationsUnderConstruction:true}),net=buildRailNetwork(added.railRoutes,added.railSegmentSettings,added.railNodeSettings)
+ assert.equal(net.stations.find(n=>n.name==='C').type,'construction');assert.equal(net.stations.find(n=>n.name==='B').type,'station')
+ assert.deepEqual(findRailTimetablePath(net,'A','C',model),[]);assert.equal(resolveRailTimetable(added.railTimetables[0],net,[model]).error,undefined)
+ const open=buildRailNetwork(added.railRoutes,added.railSegmentSettings,{...added.railNodeSettings,C:{type:'station'}})
+ assert.deepEqual(findRailTimetablePath(open,'A','C',model),['A','B','C'])
+})
+test('a construction station inserted into an operating line is traversed without a passenger stop',()=>{
+ const route={id:'r',name:'공용',stations:['A','B']},service={...row,path:['A','B','A'],legs:[{trackId:1,minutes:1},{trackId:2,minutes:1}],dwell:[0,0,0],turnIndex:1,autoRoute:true}
+ const saved=upsertRailRoute({railRoutes:[route],railTimetables:[service]},{...route,stations:['A','X','B'],newStationsUnderConstruction:true}),net=buildRailNetwork(saved.railRoutes,saved.railSegmentSettings,saved.railNodeSettings),plan=resolveRailTimetable(saved.railTimetables[0],net,[model])
+ assert.equal(plan.error,undefined);assert.equal(plan.calls[1].station,'X');assert.equal(plan.calls[1].stop,false);assert.deepEqual(automaticRailStationOptions(plan.row,net,model,1),{pass:true,stop:false})
+})

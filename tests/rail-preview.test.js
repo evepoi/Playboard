@@ -236,3 +236,12 @@ test('long single track still retains whole-section opposing protection',()=>{
  assert.equal(preview.trains.length,1)
  simulate(preview,80,p=>{for(const t of p.trains.filter(t=>t.leg))assert.equal(t.leg.blocks.length,1)})
 })
+
+test('appending unopened stations preserves trains and never previews beyond the current operating endpoint',()=>{
+ const before=[{id:'r',name:'공용',stations:['A','B']}],after=[{...before[0],stations:['A','B','C']}],oldNet=buildRailNetwork(before),newNet=buildRailNetwork(after,{}, {C:{type:'construction'}}),settings={enabled:true,density:'normal'},preview=createRailPreview(before,oldNet,123,[],settings)
+ simulate(preview,2,()=>{})
+ const ids=preview.trains.map(t=>t.id),positions=preview.trains.map(t=>[t.id,t.progress,t.station])
+ const next=reconcileRailPreview(preview,after,newNet,[],settings)
+ assert.deepEqual(next.trains.map(t=>t.id),ids);assert.deepEqual(next.trains.map(t=>[t.id,t.progress,t.station]),positions)
+ simulate(next,100,x=>assert.ok(x.trains.every(t=>t.station!=='C'&&t.leg?.to!=='C')))
+})
