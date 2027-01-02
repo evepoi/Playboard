@@ -186,9 +186,10 @@ export function railStationCanStop(node,model,leg,{loop=false}={}){
   if(track.role==='passing'&&travel&&track.platformDirection&&track.platformDirection!=='both'&&track.platformDirection!==travel)return false
   if(match(track.left)||match(track.right))return true
   if(known(track.left)||known(track.right))return false
-  if(track.role==='passing'&&track.hasPlatform)return match(node.platform)||!height||height==='unspecified'
-  if(loop||track.left==='none'&&track.right==='none')return false
+  if(track.role==='passing'&&track.hasPlatform)return !height||height==='unspecified'
+  return false
  }
+ if(node.stationLayout?.tracks?.length)return false
  const legacy=node.platformTracks?.find(r=>r.sectionId===leg?.sectionId&&r.trackId===leg?.trackId&&r.direction==='toward')
  if(legacy){if(known(legacy.left)||known(legacy.right))return match(legacy.left)||match(legacy.right);if(legacy.left==='none'&&legacy.right==='none')return false}
  // Legacy overall station platform is usable only if no specific side is defined.

@@ -151,3 +151,10 @@ test('shared station lane reservations keep waiting and moving train markers mut
  simulate(p,120,x=>{const reserved=[];for(const t of x.trains){if(t.leg)moved=true;for(const slot of new Set([t.stationSlot,t.arrivalSlot,...t.departureSlots].filter(Boolean))){assert.equal(x.stationSlots.get(slot),t.id);reserved.push(slot)}}assert.equal(reserved.length,new Set(reserved).size)})
  assert.ok(moved)
 })
+
+test('configured track platform overrides removed location-level and legacy approach platform settings',()=>{
+ const node={type:'station',platform:'high',platformTracks:[{sectionId:'AB',trackId:1,direction:'toward',left:'high',right:'none'}],stationLayout:{tracks:[{id:1,role:'main',left:'unspecified',right:'unspecified'}]}}
+ const t={kind:'local',model:{platform:'high'},lastLeg:{sectionId:'AB',trackId:1,trackCount:1}}
+ assert.equal(previewPassengerStop(node,t),false)
+ assert.equal(previewPassengerStop({...node,stationLayout:{tracks:[{id:1,role:'main',left:'high',right:'none'}]}},t),true)
+})

@@ -1,12 +1,10 @@
 <script setup>
 import {computed,ref,watch,onUnmounted} from 'vue'
-import {normalizeNodeConfig,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,normalizeStationLayout,isTrackLayoutType,STATION_TRACK_MAX} from '../lib/rail-network.mjs'
+import {normalizeNodeConfig,NODE_TYPES,isSidingType,sidingAccessRows,normalizeStationLayout,isTrackLayoutType,STATION_TRACK_MAX} from '../lib/rail-network.mjs'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import RailStationLayoutEditor from './RailStationLayoutEditor.vue'
 const props=defineProps({nodes:{type:Array,required:true},network:{type:Object,required:true},busy:Boolean,saveNode:{type:Function,required:true}})
 const selected=ref(''),type=ref('station'),platform=ref('unspecified'),platformCount=ref(null),platformTracks=ref([]),stationLayout=ref(normalizeStationLayout({trackCount:2})),sidingCount=ref(1),sidingConnections=ref([]),notice=ref(''),error=ref('')
-const rows=computed(()=>nodePlatformRows(props.network,selected.value,platformTracks.value))
-const stationType=computed(()=>isStationType(type.value))
 const isPassing=computed(()=>type.value==='passing')
 const nodeTypes=computed(()=>Object.fromEntries(Object.entries(NODE_TYPES).filter(([key])=>key!=='turnback'||type.value==='turnback')))
 const layoutType=computed(()=>isTrackLayoutType(type.value))
@@ -18,11 +16,6 @@ const sidingRows=computed(()=>sidingAccessRows(props.network,selected.value,sidi
 function toggleSiding(row,enabled){
  sidingConnections.value=sidingConnections.value.filter(c=>!(c.sectionId===row.sectionId&&c.trackId===row.trackId&&c.direction===row.direction))
  if(enabled)sidingConnections.value.push({sectionId:row.sectionId,trackId:row.trackId,direction:row.direction})
-}
-function setPlatform(row,side,value){
- platformTracks.value=platformTracks.value.filter(p=>!(p.sectionId===row.sectionId&&p.trackId===row.trackId&&p.direction===row.direction))
- const entry={sectionId:row.sectionId,trackId:row.trackId,direction:row.direction,left:row.left,right:row.right,[side]:value}
- if(entry.left!=='unspecified'||entry.right!=='unspecified')platformTracks.value.push(entry)
 }
 const node=computed(()=>props.nodes.find(n=>n.name===selected.value))
 const original=ref('')
@@ -45,7 +38,6 @@ async function save(){if(!node.value||props.busy)return;try{if(sidingType.value&
    <div class="node-fields">
     <label>유형<select :value="type" aria-label="위치 유형" @change="changeType($event.target.value)"><option v-for="(label,key) in nodeTypes" :key="key" :value="key" :disabled="key==='turnback'">{{key==='turnback'?'기존 회차유치선':label}}</option></select></label>
     <label v-if="layoutType">선로 수<input type="number" :value="stationLayout.trackCount" min="1" :max="STATION_TRACK_MAX" step="1" aria-label="위치 선로 수" @change="resizeLayout($event.target.value)" /></label>
-    <label v-if="stationType">승강장<select v-model="platform" aria-label="승강장 유형"><option v-for="(label,key) in PLATFORM_TYPES" :key="key" :value="key">{{label}}</option></select></label>
    </div>
    <p v-if="type==='junction'">다른 공용구간에 같은 이름을 작성하면 이 위치에서 연결됩니다.</p>
    <p v-if="isPassing">승객용 승강장 없는 교행·통과 지점입니다. 역내 선로에서 본선·대피선 구분을 지정하세요.</p>
@@ -59,16 +51,6 @@ async function save(){if(!node.value||props.busy)return;try{if(sidingType.value&
     <label v-for="row in sidingRows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="siding-option"><input type="checkbox" :checked="row.enabled" @change="toggleSiding(row,$event.target.checked)" /><span>{{row.direction==='toward'?'진입':'출고'}} · {{row.trackId}}번 선로 · {{row.label}}</span></label>
    </div>
    <RailStationLayoutEditor v-if="layoutType" v-model="stationLayout" :network="network" :name="node.name" :node-type="type" :pass-only="isPassing" :turnback-only="turnbackType" />
-   <details v-if="stationType && rows.length && platformTracks.length" class="platform-tracks legacy-platforms"><summary>기존 구간별 승강장 정보</summary>
-    <strong>선로·방향별 승강장</strong>
-    <p>인접 구간의 선로 번호와 열차 진행 방향 기준으로 좌·우 하차 승강장을 설정하세요.</p>
-    <div v-for="row in rows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="platform-row">
-     <span>{{row.trackId}}번 선로 · {{row.label}}</span>
-     <label v-for="side in ['left','right']" :key="side">{{side==='left'?'좌측':'우측'}}<select :aria-label="row.trackId+'번 선로 '+row.label+' '+(side==='left'?'좌측':'우측')+' 승강장'" :value="row[side]" @change="setPlatform(row,side,$event.target.value)">
-      <option v-for="(label,key) in TRACK_PLATFORM_TYPES" :key="key" :value="key">{{label}}</option>
-     </select></label>
-    </div>
-   </details>
    <div class="node-footer"><span v-if="notice" role="status">{{notice}}</span><span v-if="error" class="error" role="alert">{{error}}</span><button v-if="dirtyForm" type="button" :disabled="busy" @click="cancelEdit">편집 취소</button><button type="button" :disabled="busy" @click="save">위치 저장</button></div>
   </template>
  </section>
