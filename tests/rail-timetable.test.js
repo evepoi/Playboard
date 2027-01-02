@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildRailNetwork,sectionKey,resizeTrackConfig} from '../src/lib/rail-network.mjs'
+import {buildRailNetwork,sectionKey,resizeTrackConfig,defaultTrackConfig} from '../src/lib/rail-network.mjs'
 import {railStationProfiles,railStationDecorations,railTurnbackPosition} from '../src/lib/rail-preview-geometry.mjs'
 import {upsertRailRoute} from '../src/lib/rail-routes.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
@@ -177,4 +177,17 @@ test('new automatic travel defaults to one minute without distance and uses the 
  assert.deepEqual(p.row.legs.map(l=>l.minutes),[9,1,1,8])
  assert.deepEqual(resolveRailTimetable(row,net,[model]).row.legs.map(l=>l.minutes),[3,4,4,3])
  assert.equal(normalizeRailNetworkDraft({railRoutes:[route],railNodeSettings:nodes,railTrains:[model],railTimetables:[service]}).railTimetables[0].legs[0].autoMinutes,true)
+})
+
+test('single-track conversion remaps stale timetable track IDs while distinguishing direction and category errors',()=>{
+ const routes=[{name:'도라산-문산',stations:['문산','임진강','도라산']}],id=sectionKey('임진강','도라산'),base=defaultTrackConfig(2)
+ base.tracks[0].types=['전철'];base.tracks[0].speed=100;base.tracks[1].types=['일반열차'];base.tracks[1].speed=80
+ const single=resizeTrackConfig(base,1);assert.equal(single.tracks[0].direction,'both');assert.equal(single.tracks[0].speed,80);assert.deepEqual(single.tracks[0].types,['전철','일반열차'])
+ const nodes=Object.fromEntries(routes[0].stations.map(n=>[n,{type:'station',platform:'high'}])),settings={[id]:single}
+ const service={...row,name:'도라산-문산',path:['문산','임진강','도라산','임진강','문산'],legs:[{trackId:1,minutes:3},{trackId:2,minutes:3},{trackId:2,minutes:3},{trackId:2,minutes:3}],dwell:[0,1,0,1,0],turnIndex:2}
+ const valid=resolveRailTimetable(service,buildRailNetwork(routes,settings,nodes),[model]);assert.equal(valid.error,undefined);assert.equal(valid.trackChanges.length,2);assert.equal(valid.row.legs[1].trackId,1);assert.equal(valid.row.legs[2].trackId,1)
+ const oneWay={...single,tracks:[{...single.tracks[0],direction:'reverse'}]}
+ assert.ok(resolveRailTimetable(service,buildRailNetwork(routes,{[id]:oneWay},nodes),[model]).error.includes('양방향'))
+ const blocked={...single,tracks:[{...single.tracks[0],types:['화물열차']}]}
+ assert.ok(resolveRailTimetable(service,buildRailNetwork(routes,{[id]:blocked},nodes),[model]).error.includes('전철 통행 허용'))
 })

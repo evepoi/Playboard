@@ -134,6 +134,15 @@ export function railStationDecorations(network,profiles,point){
    const y=p.y+t.offset
    tracks.push({id:name+':'+t.id,name,role:t.role,points:[{x:p.x-STATION_HALF_LENGTH,y},{x:p.x+STATION_HALF_LENGTH,y}]})
    if(t.role==='passing'&&t.hasPlatform&&!['high','low','mixed'].includes(t.left)&&!['high','low','mixed'].includes(t.right))platforms.push({id:name+':'+t.id+':platform',kind:'present',points:[{x:p.x-16,y:y-2.8},{x:p.x+16,y:y-2.8}]})
+   if(t.role==='siding'){
+    const selected=edges.find(e=>e.id===t.approach)??edges.find(e=>e.id===profile.defaultApproach)??edges[0],connected=t.end==='through'?edges:selected?[selected]:[],sides=new Set()
+    for(const edge of connected){const other=edge.a===name?edge.b:edge.a,mid=(p.x+point(other).x)/2,side=Math.sign(mid-p.x);if(!side||sides.has(side))continue;sides.add(side)
+     const mapped=Array.from({length:edge.trackCount},(_,i)=>({offset:trackOffset(edge,i),track:mappedStationTrack(profile,edge,trackOffset(edge,i))})).filter(m=>m.track&&m.track.role!=='siding')
+     const closest=[...mapped].sort((a,b)=>Math.abs(a.track.offset-t.offset)-Math.abs(b.track.offset-t.offset))[0]
+     if(closest)fans.push({id:name+':siding:'+t.id+':'+side,name,role:'siding',points:stationEndpoint(p,mid,closest.offset,t.offset,widenedOffset(profile,edge,closest.offset))})
+    }
+    if(t.end!=='through'||sides.size<2){const side=[...sides][0]??-1,x=p.x-side*STATION_HALF_LENGTH;endStops.push({id:name+':siding:'+t.id+':end',points:[{x,y:y-3},{x,y:y+3}]})}
+   }
    if(profile.type==='turnback'&&t.end==='terminal'){
     const incoming=edges.find(e=>e.id===(t.approach||profile.defaultApproach));const other=incoming&&(incoming.a===name?incoming.b:incoming.a);const side=other?Math.sign(point(other).x-p.x)||-1:-1;const x=p.x-side*STATION_HALF_LENGTH
     endStops.push({id:name+':'+t.id+':end',points:[{x,y:y-3},{x,y:y+3}]})
@@ -151,8 +160,7 @@ export function railStationDecorations(network,profiles,point){
    const {edge,mid}=approach
    const mapped=Array.from({length:edge.trackCount},(_,i)=>({offset:trackOffset(edge,i),track:mappedStationTrack(profile,edge,trackOffset(edge,i))})).filter(m=>m.track)
    for(const t of profile.tracks){
-    if(!mapped.length||!accessibleTrack(profile,edge,t)||mapped.some(m=>m.track.id===t.id))continue
-    if(t.role==='siding'&&side!==[...approaches.keys()][0])continue
+    if(t.role==='siding'||!mapped.length||!accessibleTrack(profile,edge,t)||mapped.some(m=>m.track.id===t.id))continue
     const closest=[...mapped].sort((a,b)=>Math.abs(a.track.offset-t.offset)-Math.abs(b.track.offset-t.offset))[0]
     fans.push({id:name+':'+side+':'+t.id,name,role:t.role,points:stationEndpoint(p,mid,closest.offset,t.offset,widenedOffset(profile,edge,closest.offset))})
    }

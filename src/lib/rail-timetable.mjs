@@ -53,6 +53,15 @@ export function allowedTimetableTracks(network,from,to,model){
  const direction=edge.a===from?'forward':'reverse',kind=previewTrainKind(model.kind)
  return edge.tracks.filter(t=>(t.direction==='both'||t.direction===direction)&&t.types.includes(kind.trackType))
 }
+export function railTimetableTrackError(network,from,to,model,trackId){
+ const edge=network.sections.find(e=>e.id===sectionKey(from,to)),label=from+' → '+to+' : '
+ if(!edge)return label+'연결된 역간 구간이 없습니다.'
+ const direction=edge.a===from?'forward':'reverse',directional=edge.tracks.filter(t=>t.direction==='both'||t.direction===direction),kind=previewTrainKind(model.kind)
+ if(!directional.length)return label+(edge.trackCount===1?'단선의 통행 방향이 맞지 않습니다. 양방향 설정을 확인해 주세요.':'이 방향으로 통행 가능한 선로가 없습니다.')
+ const eligible=directional.filter(t=>t.types.includes(kind.trackType))
+ if(!eligible.length)return label+'선로에 '+kind.trackType+' 통행 허용이 필요합니다.'
+ return label+trackId+'번 선로를 사용할 수 없습니다. 사용 가능한 선로: '+eligible.map(t=>t.id+'번').join(', ')
+}
 // Until acceleration and finer block geometry are configured, use the
 // most restrictive known speed as an estimate; unknown distance defaults to one minute.
 export function defaultRailTravelMinutes(edge,trackId,model){
@@ -64,7 +73,8 @@ export function resolveRailTimetable(raw,network,models){
  const row=normalizeRailTimetable(raw);if(!row)return {error:'시간표 형식을 확인해 주세요.'}
  const model=models.find(t=>t.id===row.modelId);if(!model)return {error:'등록 열차가 삭제되었거나 없습니다.'}
  const nodes=new Map(network.stations.map(n=>[n.name,n])),edges=new Map(network.sections.map(e=>[e.id,e]))
- row.legs=row.legs.map((leg,i)=>leg.autoMinutes?{...leg,minutes:defaultRailTravelMinutes(edges.get(sectionKey(row.path[i],row.path[i+1])),leg.trackId,model)}:leg)
+ const trackChanges=[]
+ row.legs=row.legs.map((leg,i)=>{const from=row.path[i],to=row.path[i+1],options=allowedTimetableTracks(network,from,to,model),trackId=options.length===1&&!options.some(t=>t.id===leg.trackId)?options[0].id:leg.trackId;if(trackId!==leg.trackId)trackChanges.push({from,to,oldTrackId:leg.trackId,trackId});return {...leg,trackId,...(leg.autoMinutes?{minutes:defaultRailTravelMinutes(edges.get(sectionKey(from,to)),trackId,model)}:{})}})
  const cycleMinutes=row.legs.reduce((sum,l)=>sum+l.minutes,0)+row.dwell.reduce((sum,n)=>sum+n,0)+row.turnMinutes+(row.turnWaitOnly&&['up','down'].includes(row.turnMode)?1:0)
  if(row.legs.some(l=>l.minutes>720)||cycleMinutes>=DAY)return {error:'거리·속도 기준 이동시간 또는 왕복시간이 등록 가능한 범위를 초과합니다.'}
  if(row.autoHeadway&&row.autoHeadway<cycleMinutes)delete row.autoHeadway
@@ -76,7 +86,7 @@ export function resolveRailTimetable(raw,network,models){
  let at=parseRailTime(row.departure)??0;const origin=at;const intervals=[],resources=[],flexVisits=[],calls=[{station:row.path[0],arrival:at-row.dwell[0],departure:at,stop:row.dwell[0]>0}]
  for(let i=0;i<row.legs.length;i++){
   const from=row.path[i],to=row.path[i+1],edge=edges.get(sectionKey(from,to)),leg=row.legs[i],node=nodes.get(to),fromNode=nodes.get(from)
-  if(!edge||!node||!fromNode||!allowedTimetableTracks(network,from,to,model).some(t=>t.id===leg.trackId))return {error:from+' → '+to+' : 통행 가능한 선로를 확인해 주세요.'}
+  if(!edge||!node||!fromNode||!allowedTimetableTracks(network,from,to,model).some(t=>t.id===leg.trackId))return {error:railTimetableTrackError(network,from,to,model,leg.trackId)}
   if(i>0&&i!==row.turnIndex&&fromNode.type==='turnback'&&!fromNode.stationLayout?.tracks?.some(t=>t.end==='through'))return {error:from+' : 종단 회차유치선은 통과할 수 없습니다.'}
   const move={sectionId:edge.id,trackId:leg.trackId,trackCount:edge.trackCount,from,to,start:at,end:at+leg.minutes,direction:i<row.turnIndex?'forward':'reverse',originVisit:i,arrivalVisit:i+1}
   if(i===row.turnIndex&&row.turnMode==='station'){
@@ -113,7 +123,7 @@ export function resolveRailTimetable(raw,network,models){
   const ranges=resources.filter(r=>r.visit===i);if(!ranges.length)continue
   flexStation.add(i);flexVisits.push({id:'s:'+i,name:node.name,start:Math.min(...ranges.map(r=>r.start)),end:Math.max(...ranges.map(r=>r.end)),candidates:ids.map(track=>({track,key:JSON.stringify(['station',JSON.stringify([node.name,'station:'+track])])}))})
  }
- const plan={row,model,calls,intervals:intervals.map(l=>l.dwell&&flexStation.has(l.stationVisit)?{...l,flex:true}:l),resources:resources.filter(r=>!flexStation.has(r.visit)),flexVisits,end:at,origin,cycle:at-origin+row.dwell[0]};const departures=railTimetableDepartures(plan)
+ const plan={row,model,calls,trackChanges,intervals:intervals.map(l=>l.dwell&&flexStation.has(l.stationVisit)?{...l,flex:true}:l),resources:resources.filter(r=>!flexStation.has(r.visit)),flexVisits,end:at,origin,cycle:at-origin+row.dwell[0]};const departures=railTimetableDepartures(plan)
  return {...plan,...departures}
 }
 const localMinute=ms=>ms/60000+540

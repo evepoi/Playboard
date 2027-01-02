@@ -136,3 +136,14 @@ test('physical two-track termini draw X crossovers and the departing train follo
  assert.equal(terminalCrossoverPairs(network.stations[1],[e,{id:'BC',a:'B',b:'C'}]).length,0)
  assert.equal(terminalCrossoverPairs(network.stations[1],[{...e,tracks:[{...e.tracks[0],direction:'forward'},{...e.tracks[1],direction:'forward'}]}]).length,0)
 })
+
+test('single-track station siding uses its selected approach and has an actual terminal end',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:1},bc={id:'BC',a:'B',b:'C',trackCount:1}
+ const network={sections:[ab,bc],stations:[{name:'A'},{name:'B',type:'station',stationLayout:{tracks:[{id:1,role:'main',left:'high'},{id:2,role:'siding',end:'terminal',approach:'BC'}]}},{name:'C'}]}
+ const profile=railStationProfiles(network,{includeLegacyAttached:true}),geo=railStationDecorations(network,profile,point),fan=geo.fans.filter(x=>x.role==='siding'),cap=geo.endStops.find(x=>x.id==='B:siding:2:end')
+ assert.equal(fan.length,1);assert.ok(fan[0].points.at(-1).x>point('B').x);assert.ok(cap.points[0].x<point('B').x)
+ assert.notEqual(railTrackPoints(ab,0,point,profile).at(-1).y,cap.points[0].y+3)
+ network.stations[1].stationLayout.tracks[1].end='through'
+ const through=railStationDecorations(network,railStationProfiles(network,{includeLegacyAttached:true}),point)
+ assert.equal(through.fans.filter(x=>x.role==='siding').length,2);assert.equal(through.endStops.filter(x=>x.id==='B:siding:2:end').length,0)
+})

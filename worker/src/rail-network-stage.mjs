@@ -33,7 +33,7 @@ export function normalizeRailNetworkDraft(input){
   const allowed=c=>linked(c.sectionId)&&c.trackId<=(railSegmentSettings[c.sectionId]?.trackCount??2)
   if(node.platformTracks)node.platformTracks=node.platformTracks.filter(allowed)
   if(node.sidingConnections)node.sidingConnections=node.sidingConnections.filter(allowed)
-  if(node.type==='turnback'&&node.stationLayout)for(const t of node.stationLayout.tracks)if(t.approach&&!linked(t.approach))t.approach=''
+  if(node.stationLayout)for(const t of node.stationLayout.tracks)if(t.approach&&!linked(t.approach))t.approach=''
   if(node.stationLayout)for(const direction of ['up','down']){
    const turn=node.stationLayout.turnbacks[direction]
    if(turn.approach&&!linked(turn.approach)&&turn.approach!=='@terminal:'+direction)turn.approach=''

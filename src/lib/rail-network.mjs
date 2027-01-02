@@ -46,6 +46,7 @@ export function normalizeStationLayout(input,type='station'){
   if(type==='turnback')return {...track,left:'none',right:'none',end:role==='turnback'&&t?.end!=='through'?'terminal':'through',approach:role==='turnback'&&t?.end!=='through'&&typeof t?.approach==='string'?t.approach:''}
   // A passing track only needs a yes/no platform choice. Preserve previous
   // platform heights for old data, but never let an explicit "none" stop trains.
+  if(role==='siding'){track.end=t?.end==='through'?'through':'terminal';if(track.end==='terminal'&&typeof t?.approach==='string'&&t.approach)track.approach=t.approach}
   if(role==='passing'){track.hasPlatform=typeof t?.hasPlatform==='boolean'?t.hasPlatform:[left,right].some(x=>['high','low','mixed'].includes(x));track.platformDirection=['up','down','both'].includes(t?.platformDirection)?t.platformDirection:'both'}
   if(role==='passing'&&!track.hasPlatform||type==='passing'||role==='siding'){track.left='none';track.right='none';delete track.leftOrder;delete track.rightOrder;if(role==='passing')track.hasPlatform=false}
   return track
@@ -137,6 +138,7 @@ export function normalizeTrackConfig(input){
 }
 export function resizeTrackConfig(previous,count){
  const base=defaultTrackConfig(count),old=normalizeTrackConfig(previous)
+ if(base.trackCount===1&&old.trackCount>1){const speeds=old.tracks.map(t=>t.speed).filter(v=>Number.isFinite(v)&&v>0);return normalizeTrackConfig({...base,distanceKm:old.distanceKm,turnbackLayouts:old.turnbackLayouts,tracks:[{id:1,direction:'both',speed:speeds.length?Math.min(...speeds):null,types:TRAIN_TYPES.filter(type=>old.tracks.some(t=>t.types.includes(type)))}]})}
  return normalizeTrackConfig({...base,distanceKm:old.distanceKm,turnbackLayouts:old.turnbackLayouts,tracks:base.tracks.map(t=>{const found=old.tracks.find(x=>x.id===t.id);return found?{...t,direction:base.trackCount===1&&old.trackCount>1?'both':found.direction,speed:found.speed,...(old.trackCount===4||base.trackCount!==4?{types:found.types}:{})}:t})})
 }
 export function normalizeNodeConfig(input){
