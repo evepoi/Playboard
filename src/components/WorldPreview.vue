@@ -46,12 +46,12 @@ const MENU_KEY='playboard.menu.v1'
 function savedMenu(){try{const id=sessionStorage.getItem(MENU_KEY);return menus.some(m=>m.id===id)?id:'rail'}catch{return 'rail'}}
 const activeMenu=ref(savedMenu())
 const desktopMedia=window.matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine)')
-const desktopMode=ref(desktopMedia.matches)
-const updateDesktop=e=>{desktopMode.value=e.matches}
+const desktopMode=ref(desktopMedia.matches),mobileRailOpen=ref(false)
+const updateDesktop=e=>{desktopMode.value=e.matches;mobileRailOpen.value=false}
 const visibleMenus=computed(()=>menus.filter(menu=>!menu.desktopOnly||desktopMode.value))
-const currentMenu=computed(()=>visibleMenus.value.some(menu=>menu.id===activeMenu.value)?activeMenu.value:'rail')
+const currentMenu=computed(()=>menus.some(menu=>menu.id===activeMenu.value)?activeMenu.value:'rail')
 const activeLabel=computed(()=>{const menu=menus.find(m=>m.id===currentMenu.value);return menu?.title||menu?.label||'철도'})
-function selectMenu(id){activeMenu.value=id;try{sessionStorage.setItem(MENU_KEY,id)}catch{}}
+function selectMenu(id){mobileRailOpen.value=!desktopMode.value&&id==='rail'?(currentMenu.value==='rail'?!mobileRailOpen.value:true):false;activeMenu.value=id;try{sessionStorage.setItem(MENU_KEY,id)}catch{}}
 
 function exportSave(){return exportBoardSave(world.value,props.standardClock())}
 function importSave(save){
@@ -80,13 +80,14 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
   <slot name="account"/>
   <main data-pb-scroll>
    <section class="project-home" aria-label="프로젝트 보드">
-    <nav class="content-menu" aria-label="콘텐츠 메뉴">
-     <button v-for="menu in visibleMenus" :key="menu.id" type="button" :class="{'sub-menu':menu.desktopOnly}" :aria-label="menu.title||menu.label" :aria-pressed="currentMenu===menu.id" @click="selectMenu(menu.id)">
+    <nav class="content-menu" aria-label="콘텐츠 메뉴" @keydown.esc="mobileRailOpen=false">
+     <button v-for="menu in visibleMenus" :key="menu.id" type="button" :class="{'sub-menu':menu.desktopOnly}" :aria-label="menu.title||menu.label" :aria-pressed="currentMenu===menu.id||(!desktopMode&&menu.id==='rail'&&currentMenu==='rail-editor')" :aria-expanded="!desktopMode&&menu.id==='rail'?mobileRailOpen:undefined" @click="selectMenu(menu.id)">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="menu.icon"/></svg>
-      <span>{{menu.label}}</span>
+      <span>{{menu.label}}<span v-if="!desktopMode&&menu.id==='rail'" class="rail-drop-indicator" aria-hidden="true">{{mobileRailOpen?'▾':'▴'}}</span></span>
      </button>
+     <div v-if="!desktopMode&&mobileRailOpen" class="rail-dropup" aria-label="철도 하위 메뉴"><button type="button" :aria-pressed="currentMenu==='rail-editor'" @click="selectMenu('rail-editor')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4"/></svg>노선 에디터</button></div>
     </nav>
-    <div class="content-view" data-pb-scroll>
+    <div class="content-view" data-pb-scroll @click="mobileRailOpen=false">
     <div class="project-heading"><h1>{{activeLabel}}</h1></div>
     <template v-if="currentMenu==='luna'">
      <section v-if="currentDialogue" class="luna-dialogue" aria-label="게임 속 NPC 대화">
@@ -148,10 +149,14 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 
 .project-home{width:100%;max-width:760px;height:100%;min-height:0;margin:0 auto;display:grid;grid-template-rows:minmax(0,1fr) auto;grid-template-areas:'view' 'menu';gap:0;min-width:0}
 .content-view{grid-area:view;display:grid;align-content:start;gap:14px;min-width:0;min-height:0;overflow:auto;padding:16px 14px;scrollbar-width:none}
-.content-menu{grid-area:menu;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:100%;padding:5px 8px calc(5px + env(safe-area-inset-bottom));background:#192332;border-top:1px solid #344154;z-index:2}
+.content-menu{position:relative;grid-area:menu;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:100%;padding:5px 8px calc(5px + env(safe-area-inset-bottom));background:#192332;border-top:1px solid #344154;z-index:2}
 .content-menu button{appearance:none;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;min-width:0;min-height:58px;padding:7px 2px;border:1px solid transparent;border-radius:8px;background:transparent;color:#aab8ca;font:600 12px/1.25 system-ui,sans-serif;cursor:pointer;white-space:nowrap}
 .content-menu button svg{width:23px;height:23px;flex:none}
 .content-menu button[aria-pressed="true"]{background:#253347;color:#f2e3c2;border-color:#39485c;box-shadow:inset 0 2px #d8b97e}
+.rail-drop-indicator{font-size:10px;margin-left:4px;color:#d8b97e}
+.rail-dropup{position:absolute;left:8px;bottom:calc(100% + 7px);z-index:5;background:#202c3d;border:1px solid #536177;border-radius:8px;padding:5px;min-width:142px;box-shadow:0 8px 24px #0007}
+.content-menu .rail-dropup button{width:100%;min-height:42px;display:flex;flex-direction:row;gap:8px;justify-content:flex-start;padding:8px 10px;color:#f2e3c2;font-size:13px}
+.content-menu .rail-dropup button svg{width:18px;height:18px}
 .content-menu button:focus-visible{outline:2px solid #d8b97e;outline-offset:2px}
 @media(max-width:360px){.content-menu{gap:5px}.content-menu button{font-size:10px;min-height:56px;gap:5px}.content-menu button svg{width:21px;height:21px}}
 .project-heading{display:flex;align-items:center;justify-content:space-between;padding:8px 0 10px;border-bottom:1px solid #344154}
