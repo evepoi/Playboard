@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {parseStationLines,readRailRoutes,upsertRailRoute,removeRailRoute} from '../src/lib/rail-routes.mjs'
 import {buildRailNetwork,sectionKey,defaultTrackConfig,initialRailStationLayout,railStationDirectionLabel,normalizeStationLayout} from '../src/lib/rail-network.mjs'
 import {createRailStationTiles,editRailStationTile,placeRailStationTile,railStationTileFrame,resizeRailStationTileArea,moveRailApproachTile,editRailPlatformTile,railPlatformTiles,railTileConnections,railStationTileGeometry,applyRailStationTiles} from '../src/lib/rail-station-tiles.mjs'
-import {railStationProfiles,railStationDecorations} from '../src/lib/rail-preview-geometry.mjs'
+import {railStationProfiles,railStationDecorations,railTrackPoints} from '../src/lib/rail-preview-geometry.mjs'
 import {exportBoardSave,isPristineBoardSave} from '../src/lib/board-save.mjs'
 import {readFile} from 'node:fs/promises'
 const base={timeModel:'server-standard-v1',custom:{keep:true}}
@@ -247,7 +247,7 @@ test('ordinary rail painting combines shared-port pieces and approach tiles supp
  assert.match(tile,/editRailStationTile\(frame.value,next,p.x,p.y,mode.value,true\)/)
  assert.match(tile,/c.pieces.map\(railPath\).join/)
  assert.match(tile,/@pointerdown="startApproachDrag\(\$event,a.sectionId\)"/)
- assert.match(tile,/relocateApproach\(drag.id,p\)/)
+ assert.match(tile,/relocateApproach\(drag.id,approachDragPoint\(p,drag\)\)/)
  const network=buildRailNetwork([{id:'r',name:'경의선',stations:['월롱','금촌','금릉']}],{},{}),node=network.stations.find(n=>n.name==='금촌'),layout=normalizeStationLayout({trackCount:4,tracks:[{id:1,role:'main',direction:'up',left:'high'},{id:2,role:'main',direction:'up'},{id:3,role:'main',direction:'down'},{id:4,role:'siding',direction:'down'}]})
  const initial=createRailStationTiles(node,network,layout),f=initial.frame
  const painted=editRailStationTile(f,initial.draft,f.station[0].x,f.origin.y-1,'NE',true)
@@ -258,4 +258,29 @@ test('ordinary rail painting combines shared-port pieces and approach tiles supp
  assert.equal(finished.approachOrigins.length,2)
  assert.ok(railTileConnections(finishedFrame,finished).length>0)
  assert.doesNotThrow(()=>applyRailStationTiles(node,network,{...layout,tileLayout:finished},finished))
+})
+
+test('moving a station-local approach keeps the shared middle of the main line straight',()=>{
+ const network=buildRailNetwork([{id:'r',name:'경의선',stations:['A','B']}],{},{}),edge=network.sections[0],point=name=>({x:name===edge.a?0:160,y:0}),offset=-5
+ const profilesFor=(x,y)=>new Map([edge.a,edge.b].map((name,i)=>[name,{type:'station',tracks:[{id:1,role:'main',offset:0}],tileProjection:{routes:[{from:{id:1},to:{kind:'external',sectionId:edge.id,trackId:1},points:[{x:0,y:0},{x:i?-x:x,y}]}]}}]))
+ const one=railTrackPoints(edge,offset,point,profilesFor(40,24)),two=railTrackPoints(edge,offset,point,profilesFor(53,-32))
+ const spine=points=>points.filter(p=>p.x>=68&&p.x<=92)
+ assert.deepEqual(spine(one),spine(two));assert.ok(spine(two).length>=4)
+ assert.ok(spine(two).every(p=>p.y===offset))
+ assert.notDeepEqual(one,two)
+})
+test('approach movement uses a visible handle and station edits do not re-space the world grid',async()=>{
+ const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8'),board=await readFile(new URL('../src/components/RailOperationBoard.vue',import.meta.url),'utf8')
+ assert.match(tile,/class="approach-badge"/)
+ assert.match(tile,/movingApproach===a.id/)
+ assert.match(board,/const maxExtent=computed\(\(\)=>Math.max\(0,\.\.\.\[\.\.\.baseProfiles.value.values\(\)\]/)
+})
+
+test('world board uses the same uniform scale on both axes and offers deeper zoom',async()=>{
+ const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8'),board=await readFile(new URL('../src/components/RailOperationBoard.vue',import.meta.url),'utf8')
+ assert.match(board,/WORLD_TILE=5,WORLD_ZOOMS=\[.*6\]/)
+ assert.match(board,/longScale=props.gridMode\?WORLD_TILE/)
+ assert.match(board,/crossScale=props.gridMode\?WORLD_TILE/)
+ assert.match(board,/background-size:5px 5px,5px 5px,25px 25px,25px 25px/)
+ assert.match(tile,/Math.min\(6,value\)/)
 })
