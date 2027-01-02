@@ -74,6 +74,15 @@ export function railWorldDecorations(original,autoPoint,worldPoint,frames,networ
  const transform=(p,name)=>{const frame=frames.get(name);if(!frame)return p;const old=autoPoint(name),q=add(add(frame.p,frame.d,p.x-old.x),frame.n,p.y-old.y);return verticalRailPoint(q)}
  const move=item=>{const name=findName(item);return !name?item:{...item,points:item.points.map(p=>transform(p,name)),...(item.connections?{connections:item.connections.map(c=>({...c,points:c.points.map(p=>transform(p,name)),stationY:transform({x:autoPoint(name).x,y:c.stationY},name).y}))}:{})}}
  const result=Object.fromEntries(Object.entries(original).map(([key,items])=>[key,items.map(move)]))
+ // Keep the actual lead connection and terminal/through end, while reshaping
+ // the existing siding. Train turnback animations consume these same paths.
+ result.turnbacks=result.turnbacks.map(yard=>{
+  const node=network.stations.find(n=>n.name===yard.name),index=Number(yard.id.slice(yard.id.lastIndexOf(':')+1)),shape=node?.worldTurnbackShapes?.find(t=>t.direction===yard.direction&&t.index===index)
+  if(!shape||yard.points.length<2)return yard
+  const start=yard.points[0],end=yard.points.at(-1),points=clean([start,...shape.bends.map(p=>verticalRailPoint({x:p.x*RAIL_WORLD_GRID,y:p.y*RAIL_WORLD_GRID})),end])
+  const connections=(yard.connections??[]).map(c=>{const at=c.points.map((p,i)=>({i,d:Math.hypot(p.x-start.x,p.y-start.y)})).sort((a,b)=>a.d-b.d)[0]?.i??0;return {...c,points:clean([...c.points.slice(0,at+1),...points])}})
+  return {...yard,points,connections}
+ })
  // Actual branch fans must follow the freshly drawn mainline, not an old
  // station's vertical schematic. Keep user-configured siding/turnback leads.
  result.fans=original.fans.filter(f=>['siding','turnback'].includes(f.role)||f.id.includes(':extension:')).map(move)

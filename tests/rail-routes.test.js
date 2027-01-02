@@ -86,3 +86,12 @@ test('direct drawing starts without entering names and mouse preview stays out o
  assert.match(board,/const staticTrackDrawings=computed/)
  assert.match(board,/const legGeometryCache=computed/)
 })
+
+test('pen and eraser target existing mainline and turning tracks from the same drawing surface',async()=>{
+ const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8'),board=await readFile(new URL('../src/components/RailOperationBoard.vue',import.meta.url),'utf8')
+ assert.match(world,/id:'erase',label:'지우개'/)
+ assert.match(world,/beginTurnbackShape/)
+ assert.match(world,/@edit-turnback="editWorldTurnback"/)
+ assert.match(board,/class="turnback-edit-targets"/)
+ assert.match(board,/class="shape-control-point"/)
+})

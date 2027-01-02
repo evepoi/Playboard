@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {applyRailWorldDrawing} from '../src/lib/rail-world-drawing.mjs'
 import {buildRailNetwork,sectionKey,defaultTrackConfig,RAIL_WORLD_GRID,updateNodeConfig,updateTrackConfig} from '../src/lib/rail-network.mjs'
-import {railWorldCenterline,railWorldFrames,railWorldTrackPoints,railWorldLegPoints} from '../src/lib/rail-world-geometry.mjs'
-import {railStationProfiles,verticalRailPoint,railPointOnPath} from '../src/lib/rail-preview-geometry.mjs'
+import {railWorldCenterline,railWorldFrames,railWorldTrackPoints,railWorldLegPoints,railWorldDecorations} from '../src/lib/rail-world-geometry.mjs'
+import {railStationProfiles,verticalRailPoint,railPointOnPath,railStationDecorations,railTurnbackPath} from '../src/lib/rail-preview-geometry.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
 const a={id:'r',name:'기존',stations:['A','B']},source={railRoutes:[a],railTrains:[],railTimetables:[],railNodeSettings:{A:{type:'station',stopMinutes:7}},railSegmentSettings:{[sectionKey('A','B')]:{...defaultTrackConfig(2),distanceKm:4.2,from:'A',to:'B'}}}
 test('drawing creates a new branch and named locations without replacing existing routes',()=>{
@@ -37,4 +37,13 @@ test('click-inserting a waypoint splits the existing drawn segment and preserves
  assert.equal(first.trackCount,2);assert.equal(last.trackCount,2)
  assert.equal(Math.round((first.distanceKm+last.distanceKm)*1000),4200)
  assert.deepEqual(first.worldBends,[{x:15,y:5}]);assert.equal(last.worldBends,undefined)
+})
+
+test('existing turnback drawing persists only its geometry and the actual reversing path follows it',()=>{
+ const src={railRoutes:[a],railNodeSettings:{B:{type:'station',stationLayout:{trackCount:2,tracks:[{id:1,role:'main',left:'high'},{id:2,role:'main',left:'high'}],turnbacks:{down:{count:1,approach:'@terminal:down',trackIds:[1,2]}}}}},railTrains:[],railTimetables:[]}
+ const saved=applyRailWorldDrawing(src,{positions:{A:{x:5,y:5},B:{x:5,y:15}},turnbacks:[{name:'B',direction:'down',index:0,bends:[{x:10,y:17}]}]})
+ const staged=normalizeRailNetworkDraft(saved);assert.equal(staged.railNodeSettings.B.stationLayout.turnbacks.down.count,1);assert.deepEqual(staged.railNodeSettings.B.worldTurnbackShapes,[{direction:'down',index:0,bends:[{x:10,y:17}]}])
+ const net=buildRailNetwork(staged.railRoutes,staged.railSegmentSettings,staged.railNodeSettings),profiles=railStationProfiles(net,{includeLegacyAttached:true}),auto=name=>({x:name==='A'?80:240,y:80}),point=name=>verticalRailPoint(auto(name)),frames=railWorldFrames(net,point),original=railStationDecorations(net,profiles,auto),world=railWorldDecorations(original,auto,point,frames,net,profiles),yard=world.turnbacks.find(y=>y.id==='B:down:0')
+ assert.ok(yard);const marker=verticalRailPoint({x:160,y:272});assert.ok(yard.points.some(p=>p.x===marker.x&&p.y===marker.y));assert.ok(railTurnbackPath(yard,yard.points[0],yard.points[0],'enter').some(p=>p.x===marker.x&&p.y===marker.y))
+ const change=updateNodeConfig(staged,'B',{...staged.railNodeSettings.B,stopMinutes:3});assert.deepEqual(change.railNodeSettings.B.worldTurnbackShapes,staged.railNodeSettings.B.worldTurnbackShapes)
 })

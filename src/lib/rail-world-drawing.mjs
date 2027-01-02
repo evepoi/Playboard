@@ -47,5 +47,11 @@ export function applyRailWorldDrawing(save,drawing){
   const count=Number(drawing.route?.trackCount),config=!oldEdges.has(id)&&Number.isInteger(count)&&count>=1&&count<=4?resizeTrackConfig(edge,count):edge
   result=updateTrackConfig(result,id,{...config,worldBends:bends,endpoints:[edge.a,edge.b],physicalEndpoints:[edge.topologyFrom??edge.a,edge.topologyTo??edge.b]})
  }
+ for(const raw of drawing?.turnbacks??[]){
+  const node=network.stations.find(n=>n.name===raw.name),dir=raw.direction,index=raw.index
+  if(!node||!['up','down'].includes(dir)||!Number.isInteger(index)||index<0||index>=(node.stationLayout?.turnbacks?.[dir]?.count??0)||!Array.isArray(raw.bends)||raw.bends.length>256||raw.bends.some(p=>!normalizeRailWorldPosition(p)))throw Error('수정할 회차선과 굴곡점을 확인하세요.')
+  const previous=result.railNodeSettings?.[raw.name]??{type:node.type,stationLayout:node.stationLayout},shapes=(previous.worldTurnbackShapes??[]).filter(t=>t.direction!==dir||t.index!==index)
+  result=updateNodeConfig(result,raw.name,{...previous,worldTurnbackShapes:[...shapes,{direction:dir,index,bends:normalizeRailWorldBends(raw.bends)}]})
+ }
  return result
 }
