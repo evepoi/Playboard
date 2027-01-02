@@ -25,12 +25,49 @@ let token=oldSession?.expiresAt>Date.now()?oldSession.token:''
 const user=ref(token?oldSession.user:null),busy=ref(false),notice=ref(''),error=ref(''),conflict=ref(null),googleButton=ref(null),view=ref(null)
 const base=ref(user.value?readJson(localStorage,metaKey(user.value.id)):null)
 const readySession=computed(()=>!!user.value&&!!token)
+const RAIL_CACHE='playboard.shared.rail-draft.v1'
+const initialRail=readJson(sessionStorage,RAIL_CACHE)
+const cachedRail=token&&initialRail?.owner===user.value?.id?initialRail:null
+const railPublisher=ref(!!cachedRail),railDraft=ref(cachedRail?.network??null),railBusy=ref(false),railNotice=ref('')
+let railRefresh=0
 let alive=true
 watch(conflict,value=>setPendingSave(!!value))
 async function request(path,options={}){
  const res=await fetch(API+path,{...options,cache:'no-store',headers:{...(options.headers||{}),...(token?{Authorization:'Bearer '+token}:{})}})
  if(!res.ok)throw Object.assign(Error('HTTP '+res.status),{status:res.status})
  return res.json()
+}
+function rememberRail(network){
+ railDraft.value=network
+ if(user.value)try{writeJson(sessionStorage,RAIL_CACHE,{owner:user.value.id,network})}catch{}
+}
+async function refreshRailPublisher(){
+ const generation=++railRefresh
+ if(!readySession.value){railPublisher.value=false;railDraft.value=null;railNotice.value='';try{sessionStorage.removeItem(RAIL_CACHE)}catch{};return}
+ try{
+  const data=await request('/api/rail/network')
+  if(!alive||generation!==railRefresh)return
+  railPublisher.value=true;rememberRail(data.network??null);railNotice.value=''
+ }catch(e){
+  if(!alive||generation!==railRefresh)return
+  if(e.status===401||e.status===403){railPublisher.value=false;railDraft.value=null;railNotice.value='공용 철도망 편집은 소유자만 가능합니다.';try{sessionStorage.removeItem(RAIL_CACHE)}catch{}}
+  else railNotice.value='공용 철도 임시저장 서버 연결 확인 중'
+ }
+}
+watch(readySession,refreshRailPublisher)
+async function stageRailNetwork(network){
+ if(!railPublisher.value||!readySession.value)throw Error('공용 철도망 편집은 소유자 로그인 후 가능합니다.')
+ if(railBusy.value)throw Error('이전 발행 예약이 완료된 뒤 다시 시도해 주세요.')
+ railBusy.value=true;const done=beginProtectedRequest()
+ try{
+  const data=await request('/api/rail/network',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({network:{railRoutes:network.railRoutes??[],railSegmentSettings:network.railSegmentSettings??{},railNodeSettings:network.railNodeSettings??{}},expectedSavedAt:railDraft.value?.savedAt??0})})
+  rememberRail(data.network);railNotice.value='임시저장 완료 · 한국시간 자정 발행 대기'
+  return data.network
+ }catch(e){
+  if(e.status===409){await refreshRailPublisher();throw Error('다른 기기에서 철도망을 수정했어요. 최신 내용을 확인 후 다시 저장해 주세요.')}
+  if(e.status===401||e.status===403){await refreshRailPublisher();throw Error('소유자 인증을 확인해 주세요.')}
+  throw Error('공용 철도망 임시저장 실패 · 다시 시도해 주세요.')
+ }finally{railBusy.value=false;done()}
 }
 function remember(revision,digest){
  const data={revision,digest}
@@ -116,7 +153,7 @@ async function continueLocal(){
 function updateClockMode(mode){if(alive)clockMode.value=mode}
 function recoverClock(){if(!document.hidden&&navigator.onLine!==false)clock.resume().then(updateClockMode)}
 onMounted(()=>{
- clock.sync().then(updateClockMode);if(!token)loadGoogle()
+ clock.sync().then(updateClockMode);if(!token)loadGoogle();else refreshRailPublisher()
  document.addEventListener('visibilitychange',recoverClock)
  window.addEventListener('pageshow',recoverClock)
  window.addEventListener('focus',recoverClock)
@@ -128,7 +165,7 @@ onUnmounted(()=>{
 })
 </script>
 <template>
- <WorldPreview ref="view" :standard-clock="standardClock" :clock-mode="clockMode" :sync-busy="busy||!!conflict||clockMode==='loading'">
+ <WorldPreview ref="view" :standard-clock="standardClock" :clock-mode="clockMode" :sync-busy="busy||!!conflict||clockMode==='loading'" :rail-publisher="railPublisher" :rail-draft="railDraft" :rail-busy="railBusy" :rail-notice="railNotice" :stage-rail-network="stageRailNetwork">
   <template #account>
    <section class="sync-strip" aria-label="세이브 동기화">
     <div v-if="readySession" class="sync-row"><span class="sync-user">{{user.name}}</span><button :disabled="busy||!!conflict" @click="saveRemote()">서버 저장</button><button :disabled="busy||!!conflict" @click="saveRemote({logout:true})">로그아웃</button></div>

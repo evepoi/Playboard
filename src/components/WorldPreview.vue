@@ -5,6 +5,7 @@ import projectEntries from '../data/project-entries.json'
 import LunaProjectCard from './LunaProjectCard.vue'
 import RailRouteEditor from './RailRouteEditor.vue'
 import RailOperationBoard from './RailOperationBoard.vue'
+import publishedRailNetwork from '../data/rail-network.json'
 import {readRailRoutes,upsertRailRoute,removeRailRoute} from '../lib/rail-routes.mjs'
 import {buildRailNetwork,updateTrackConfig,updateNodeConfig} from '../lib/rail-network.mjs'
 import {visibleProjectQueue} from '../lib/luna-project-schedule.mjs'
@@ -27,15 +28,22 @@ async function openNpcImage(npc){
 function closeNpcImage(){if(imageDialog.value?.open)imageDialog.value.close()}
 function onNpcImageClosed(){selectedNpc.value=null;releaseImagePreview?.();releaseImagePreview=null}
 
-const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
-const now=ref(props.standardClock()),world=ref(null)
-const railRoutes=computed(()=>readRailRoutes(world.value))
-const railNetwork=computed(()=>buildRailNetwork(railRoutes.value,world.value?.railSegmentSettings,world.value?.railNodeSettings))
-function saveNode(name,config){if(props.syncBusy)throw Error('동기화가 완료된 뒤 다시 시도해 주세요.');if(!railNetwork.value.stations.some(n=>n.name===name))throw Error('등록된 위치를 선택해 주세요.');updateRailSave(updateNodeConfig(world.value,name,config))}
-function saveSection(id,config){if(props.syncBusy)throw Error('동기화가 완료된 뒤 다시 시도해 주세요.');if(!railNetwork.value.sections.some(s=>s.id===id))throw Error('등록된 구간을 선택해 주세요.');updateRailSave(updateTrackConfig(world.value,id,config))}
-function updateRailSave(next){const saved=exportBoardSave(next,props.standardClock());writeBoardSave(localStorage,saved);world.value=saved}
-function saveRoute(draft){if(props.syncBusy)throw Error('동기화가 완료된 뒤 다시 시도해 주세요.');updateRailSave(upsertRailRoute(world.value,draft))}
-function removeRoute(id){if(props.syncBusy)throw Error('동기화가 완료된 뒤 다시 시도해 주세요.');updateRailSave(removeRailRoute(world.value,id))}
+const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean,railPublisher:Boolean,railDraft:{type:Object,default:null},railBusy:Boolean,railNotice:{type:String,default:''},stageRailNetwork:{type:Function,required:true}})
+const now=ref(props.standardClock()),world=ref(readBoardSave(localStorage))
+const legacyRail=computed(()=>({railRoutes:readRailRoutes(world.value),railSegmentSettings:world.value?.railSegmentSettings??{},railNodeSettings:world.value?.railNodeSettings??{}}))
+const hasPublished=!!publishedRailNetwork.savedAt
+const railSource=computed(()=>props.railPublisher&&props.railDraft&&(!hasPublished||props.railDraft.savedAt>=publishedRailNetwork.savedAt)?props.railDraft:hasPublished?publishedRailNetwork:legacyRail.value)
+const railRoutes=computed(()=>readRailRoutes(railSource.value))
+const railNetwork=computed(()=>buildRailNetwork(railRoutes.value,railSource.value?.railSegmentSettings,railSource.value?.railNodeSettings))
+const canImportLegacy=computed(()=>props.railPublisher&&legacyRail.value.railRoutes.length>0&&!props.railDraft&&!hasPublished)
+const railStatus=computed(()=>props.railPublisher&&props.railDraft?(props.railDraft.publishedAt||hasPublished&&publishedRailNetwork.savedAt>=props.railDraft.savedAt?'공용 고정자료 · 발행 완료':'소유자 임시자료 · 자정 발행 대기'):hasPublished?'GitHub 공용 고정자료':'미발행 · 기존 기기 자료 미리보기')
+const railImportError=ref('')
+function ensureRailEdit(){if(!props.railPublisher)throw Error('공용 철도망 편집은 소유자 로그인 후 가능합니다.');if(props.syncBusy||props.railBusy)throw Error('저장이 완료된 뒤 다시 시도해 주세요.')}
+async function saveNode(name,config){ensureRailEdit();if(!railNetwork.value.stations.some(n=>n.name===name))throw Error('등록된 위치를 선택해 주세요.');await props.stageRailNetwork(updateNodeConfig(railSource.value,name,config))}
+async function saveSection(id,config){ensureRailEdit();if(!railNetwork.value.sections.some(s=>s.id===id))throw Error('등록된 구간을 선택해 주세요.');await props.stageRailNetwork(updateTrackConfig(railSource.value,id,config))}
+async function saveRoute(draft){ensureRailEdit();await props.stageRailNetwork(upsertRailRoute(railSource.value,draft))}
+async function removeRoute(id){ensureRailEdit();await props.stageRailNetwork(removeRailRoute(railSource.value,id))}
+async function importLegacyRail(){try{ensureRailEdit();await props.stageRailNetwork(legacyRail.value);railImportError.value=''}catch(e){railImportError.value=e.message||'발행 예약 실패'}}
 const visibleProjects=computed(()=>visibleProjectQueue(projectEntries,now.value))
 const currentDialogue=computed(()=>resolveLunaDialogue(lunaDialogues,lunaNpcs,visibleProjects.value,now.value))
 const minyoungPhotos=computed(()=>lunaPhotos.filter(photo=>photo.npcId==='park-min-young'&&photo.fictional===true&&Number.isFinite(Date.parse(photo.capturedAt))&&Date.parse(photo.capturedAt)<=now.value).sort((a,b)=>Date.parse(b.capturedAt)-Date.parse(a.capturedAt)))
@@ -74,7 +82,6 @@ let timer
 function updateClock(){now.value=props.standardClock()}
 function onVisible(){if(!document.hidden)updateClock()}
 onMounted(()=>{
- world.value=readBoardSave(localStorage)
  desktopMedia.addEventListener('change',updateDesktop)
  updateClock();timer=setInterval(updateClock,1000);document.addEventListener('visibilitychange',onVisible);window.addEventListener('pageshow',onVisible);window.addEventListener('focus',onVisible)
 })
@@ -120,8 +127,11 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <LunaProjectCard v-for="(project,index) in visibleProjects" :key="project.id" :project="project" :now="now" :number="index+1" />
      </div>
     </template>
-    <RailRouteEditor v-else-if="currentMenu==='rail-editor'" :routes="railRoutes" :busy="syncBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" :save-node="saveNode" />
-    <RailOperationBoard v-else-if="currentMenu==='rail'" :routes="railRoutes" :network="railNetwork" />
+    <template v-else-if="currentMenu==='rail-editor'">
+      <section class="rail-data-status"><strong>{{railStatus}}</strong><span v-if="railNotice">{{railNotice}}</span><span v-if="!railPublisher">편집·자정 발행은 소유자 계정으로 로그인하면 가능합니다.</span><button v-if="canImportLegacy" :disabled="railBusy||syncBusy" @click="importLegacyRail">기존 기기 노선 발행 예약</button><span v-if="railImportError" role="alert">{{railImportError}}</span></section>
+      <RailRouteEditor v-if="railPublisher" :routes="railRoutes" :busy="syncBusy||railBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" :save-node="saveNode" />
+    </template>
+    <template v-else-if="currentMenu==='rail'"><div class="rail-data-status"><strong>{{railStatus}}</strong></div><RailOperationBoard :routes="railRoutes" :network="railNetwork" /></template>
     <div v-else class="project-empty"><p>준비 중</p></div>
     </div>
    </section>
@@ -227,4 +237,5 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
 @media(min-width:1024px) and (hover:hover) and (pointer:fine){.album-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .content-view,.content-menu,.npc-lightbox{scrollbar-width:none;-ms-overflow-style:none}
 .content-view::-webkit-scrollbar,.content-menu::-webkit-scrollbar,.npc-lightbox::-webkit-scrollbar{display:none}
+.rail-data-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#aab8ca;font:12px/1.4 system-ui}.rail-data-status strong{color:#d8b97e;font:600 12px system-ui}.rail-data-status button{width:auto;min-width:0;min-height:30px;white-space:nowrap;padding:5px 9px;border:1px solid #d8b97e;border-radius:6px;background:#253347;color:#f2e3c2;font:600 12px system-ui}
 </style>

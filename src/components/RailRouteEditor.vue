@@ -15,14 +15,14 @@ onUnmounted(()=>release?.())
 function reset(){editId.value=null;name.value='';stationsText.value='';error.value=''}
 function edit(route){if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return;editId.value=route.id;name.value=route.name;stationsText.value=route.stations.join('\n');notice.value='';error.value=''}
 function startNew(){if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return;reset();notice.value=''}
-function submit(){
+async function submit(){
  if(props.busy)return
  try{
-  props.saveRoute({id:editId.value??crypto.randomUUID(),name:name.value,stations:stations.value})
-  notice.value='노선을 저장했습니다.';reset()
+  await props.saveRoute({id:editId.value??crypto.randomUUID(),name:name.value,stations:stations.value})
+  notice.value='노선을 임시저장했습니다. 자정 발행 대기.';reset()
  }catch(e){error.value=e?.message||'저장에 실패했습니다.';notice.value=''}
 }
-function remove(route){if(props.busy||!confirm(route.name+' 노선을 삭제할까요?'))return;try{props.removeRoute(route.id);if(editId.value===route.id)reset();notice.value='노선을 삭제했습니다.'}catch(e){error.value=e?.message||'삭제에 실패했습니다.'}}
+async function remove(route){if(props.busy||!confirm(route.name+' 노선을 삭제할까요?'))return;try{await props.removeRoute(route.id);if(editId.value===route.id)reset();notice.value='노선 삭제 발행 예약 완료.'}catch(e){error.value=e?.message||'삭제에 실패했습니다.'}}
 </script>
 <template>
  <div class="route-editor">

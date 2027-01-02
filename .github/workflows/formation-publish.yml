@@ -37,7 +37,7 @@ jobs:
           npx --yes wrangler@4 d1 execute playboard-db --remote --json --command "SELECT save_id,formation_id,payload,saved_at FROM rail_formation_staging WHERE published_at IS NULL AND saved_at < $CUTOFF ORDER BY saved_at,save_id" > "$RUNNER_TEMP/formation-staging.json"
       - name: Validate and merge staged public formation data
         id: merge
-        run: node scripts/publish-rail-formations.mjs "$RUNNER_TEMP/formation-staging.json" src/data/rail-formations.json "$RUNNER_TEMP/formation-ack.sql"
+        run: node scripts/publish-rail-formations.mjs "$RUNNER_TEMP/formation-staging.json" src/data/rail-formations.json "$RUNNER_TEMP/formation-ack.sql" src/data/rail-network.json
       - name: Check DTS upstream graphics revision
         id: catalog
         continue-on-error: true
@@ -46,7 +46,7 @@ jobs:
         run: node scripts/refresh-dts-catalog.mjs
       - name: Verify merged data
         if: steps.merge.outputs.pending != '0' || steps.catalog.outputs.changed == 'true'
-        run: node --test tests/dts-rail-publish.test.js tests/dts-refresh.test.js
+        run: node --test tests/dts-rail-publish.test.js tests/dts-refresh.test.js tests/rail-network-publish.test.js
       - name: Commit staged formations once
         id: publish
         if: (steps.merge.outputs.pending != '0' || steps.catalog.outputs.changed == 'true') && (github.event_name == 'schedule' || inputs.dry_run == false)
@@ -54,8 +54,8 @@ jobs:
           git config user.name "Playboard"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           if [ "${{ steps.merge.outputs.changed }}" = "true" ] || [ "${{ steps.catalog.outputs.changed }}" = "true" ]; then
-            git add src/data/rail-formations.json src/data/dts-graphics.json
-            git commit -m "Publish rail formations and refresh DTS graphics ($(TZ=Asia/Seoul date +%F))"
+            git add src/data/rail-formations.json src/data/dts-graphics.json src/data/rail-network.json
+            git commit -m "Publish rail network, formations and DTS graphics ($(TZ=Asia/Seoul date +%F))"
             git pull --rebase origin main
             git push origin HEAD:main
           else

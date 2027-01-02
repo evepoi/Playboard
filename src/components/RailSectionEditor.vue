@@ -7,11 +7,11 @@ const section=computed(()=>props.network.sections.find(s=>s.id===selected.value)
 watch(()=>props.network.sections,sections=>{if(!sections.some(s=>s.id===selected.value))selected.value=sections[0]?.id??''},{immediate:true})
 watch(section,(value,previous)=>{draft.value=normalizeTrackConfig(value);if(value?.id!==previous?.id){notice.value='';error.value=''}},{immediate:true})
 function setCount(value){draft.value=resizeTrackConfig(draft.value,Number(value));notice.value=''}
-function save(){
+async function save(){
  if(!section.value||props.busy)return
  try{
   if(draft.value.tracks.some(t=>t.speed!==null&&t.speed!==''&&(!Number.isInteger(Number(t.speed))||Number(t.speed)<1||Number(t.speed)>999)))throw Error('속도는 1~999 km/h의 정수로 입력해 주세요.')
-  props.saveSection(section.value.id,{...draft.value,endpoints:[section.value.a,section.value.b]});notice.value='구간 설정을 저장했습니다.';error.value=''
+  await props.saveSection(section.value.id,{...draft.value,endpoints:[section.value.a,section.value.b]});notice.value='구간 설정 임시저장 완료 · 자정 발행 대기';error.value=''
  }catch(e){error.value=e.message||'저장하지 못했습니다.'}
 }
 function groupName(i){const group=trackGroup(draft.value.trackCount,i);return group==='outer'?'외측':group==='inner'?'내측':'본선'}
