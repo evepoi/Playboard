@@ -1,6 +1,6 @@
 <script setup>
 import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 'vue'
-import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES} from '../lib/rail-network.mjs'
+import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES,railTrackBlockRanges} from '../lib/rail-network.mjs'
 import {createRailPreview,reconcileRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
 import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPath,railTurnbackPath,railConsistMarkers,railConsistLabelPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
 import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall} from '../lib/rail-timetable.mjs'
@@ -47,6 +47,13 @@ function point(name){const p=layout.value.positions.get(name);return {x:padX+(p?
 function boardPoint(name){return verticalRailPoint(point(name))}
 function path(edge,offset){return railPointsPath(railTrackPoints(edge,offset,point,profiles.value).map(verticalRailPoint))}
 const stationDecorations=computed(()=>railStationDecorations(props.network,profiles.value,point))
+function clippedTrack(points,start,end){
+ const lengths=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y)),total=lengths.reduce((s,n)=>s+n,0);if(!total)return points
+ const a=railPointOnPath(points,start),z=railPointOnPath(points,end),inside=[];let offset=0
+ for(let i=0;i<lengths.length;i++){offset+=lengths[i];if(offset>start*total+1e-8&&offset<end*total-1e-8)inside.push(points[i+1])}
+ return [a,...inside,z]
+}
+const trackBlocks=computed(()=>new Map(props.network.sections.map(edge=>[edge.id,edge.tracks.flatMap(track=>{const points=railTrackPoints(edge,(track.id-1-(edge.trackCount-1)/2)*RAIL_TRACK_SPACING,point,profiles.value);return railTrackBlockRanges(edge,track.id).map(block=>({...block,d:railPointsPath(clippedTrack(points,block.start,block.end).map(verticalRailPoint))}))})])))
 function localPath(points){return railPointsPath(points.map(verticalRailPoint))}
 function labelOffset(name){return Math.max(25,(profiles.value.get(name)?.extent??0)+19)+'px'}
 const offsets=n=>Array.from({length:n},(_,i)=>(i-(n-1)/2)*RAIL_TRACK_SPACING)
@@ -77,7 +84,7 @@ const timetablePlans=computed(()=>{
  return {accepted,warnings,allocation:allocateRailFlexibleLanes(accepted)}
 })
 const scheduled=computed(()=>{frame.value;return timetableMode.value?activeRailTimetables(timetablePlans.value.accepted,props.standardClock(),timetablePlans.value.allocation):[]})
-const blocks=computed(()=>{frame.value;return timetableMode.value?new Set(scheduled.value.map(t=>t.block).filter(Boolean)):new Set(preview.blocks.keys())})
+const blocks=computed(()=>{frame.value;return timetableMode.value?new Set(scheduled.value.flatMap(t=>t.occupiedBlocks??[t.block]).filter(Boolean)):new Set(preview.blocks.keys())})
 const edgeIndex=computed(()=>new Map(props.network.sections.map(e=>[e.id,e])))
 function legPath(leg,platform){const edge=leg&&edgeIndex.value.get(leg.sectionId);return edge?railLegPoints(edge,leg,point,null,profiles.value,leg.yard?new Map([[leg.yard,leg.yardTrack]]):null,platform):[]}
 function previewAdjacentPath(train,leg){return leg?railPreviewPath({...train,leg},edgeIndex.value,point,profiles.value):[]}
@@ -107,7 +114,7 @@ const previewTrains=computed(()=>{
   return markerRow(t,position,carMarkers(points,progress,t.model?.cars,before,after))
  }).filter(Boolean)
 })
-function markerRow(t,position,markers){return position?{id:t.id,route:t.route,destination:(t.paths[t.direction]?.at(-1)?.to??t.station)+'행',kind:t.kind,kindLabel:previewTrainKind(t.kind).label,modelName:t.model?.modelName??previewTrainKind(t.kind).label,cars:t.model?.cars,maxSpeed:t.model?.maxSpeed,wait:t.leg||t.wait==='진행 대기'?'운행 중':t.wait,markers,...verticalRailMarker(position)}:null}
+function markerRow(t,position,markers){return position?{id:t.id,route:t.route,destination:(t.paths[t.direction]?.at(-1)?.to??t.station)+'행',kind:t.kind,kindLabel:previewTrainKind(t.kind).label,modelName:t.model?.modelName??previewTrainKind(t.kind).label,cars:t.model?.cars,maxSpeed:t.model?.maxSpeed,wait:t.leg&&t.wait?t.wait:t.leg||t.wait==='진행 대기'?'운행 중':t.wait,markers,...verticalRailMarker(position)}:null}
 const directionWarnings=computed(()=>{frame.value;return timetableMode.value?timetablePlans.value.warnings:preview.warnings})
 const legendModels=computed(()=>{const rows=timetableMode.value?timetablePlans.value.accepted.map(p=>previewTrainKind(p.model.kind)):railPreviewLegend(props.trainModels,props.previewSettings);return [...new Map(rows.map(t=>[t.id,previewTrainKind(t.id)])).values()]})
 const stationClockMinute=computed(()=>{frame.value;return Math.floor(props.standardClock()/60000)})
@@ -143,7 +150,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
    <div class="preview-status" aria-label="시범 운행 현황"><span class="preview-dot"></span><strong>{{timetableMode?'시간표 운행':previewSettings.enabled?'시범 운행':'시범 운행 중지'}}</strong><span>{{timetableMode?'표준시간 기준':'시간표 미설정'}} · {{previewTrains.length}}편성 · 대기/정차 {{waitingCount}}</span><span>↓ 순방향 {{directionCounts.forward}} · ↑ 역방향 {{directionCounts.reverse}}</span></div>
    <div v-if="directionWarnings.length" class="direction-warnings" aria-label="운행 방향 제한"><div v-for="(w,i) in directionWarnings" :key="w.route+w.direction+i"><strong>{{w.route}} · {{w.reason??((w.direction==='forward'?'순방향':'역방향')+' '+(w.partials?'부분 운행':'운행 불가'))}}</strong><span v-if="!w.reason">{{w.blocked.length?w.blocked.join(' · '):'전 구간 공통 허용 열차 종류 없음'}}</span></div><small>노선 설정의 선로별 통행 방향과 허용 열차를 확인하세요.</small></div>
    <div class="train-kind-legend" aria-label="열차 도식 종류"><span v-for="kind in legendModels" :key="kind.modelId??kind.id"><svg width="36" height="16" viewBox="-18 -8 36 16" :style="{width:'36px',height:'16px'}" aria-hidden="true"><RailPreviewGlyph :kind="kind.id" /></svg>{{kind.label}}</span><span v-if="!legendModels.length">{{timetableMode?'유효한 시간표 없음':previewSettings.enabled?'등장 허용 열차 없음':'시범 운행 중지'}}</span></div>
-   <div class="network-legend"><span>○ 운영역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>▱ 대피신호장</span><span>□ 차고지</span><span>▤ 유치선</span><span>⇄ 회차유치선</span><span>금색: 공용구간</span><span>청록: 시범 폐색 예약</span><span>보라색: 대피·유치·회차선</span><span>황색/하늘색: 고상/저상홈 · 회색: 승강장</span></div>
+   <div class="network-legend"><span>○ 운영역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>▱ 대피신호장</span><span>□ 차고지</span><span>▤ 유치선</span><span>⇄ 회차유치선</span><span>금색: 공용구간</span><span>청록: 폐색 점유 · 복선 1km</span><span>보라색: 대피·유치·회차선</span><span>황색/하늘색: 고상/저상홈 · 회색: 승강장</span></div>
    <div ref="networkScroll" class="network-scroll" data-pb-scroll="rail-network" aria-label="공용 철도망">
     <div class="network-plane" :style="mapSize">
      <svg class="track-map" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="mapSize" aria-label="철도 선로">
@@ -156,7 +163,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
       </g>
       <g v-for="edge in network.sections" :key="edge.id" aria-hidden="true">
        <title>{{edge.a}} ↔ {{edge.b}} · {{TRACK_LABELS[edge.trackCount]}} · {{edge.routes.join(', ')}}</title>
-       <path v-for="(offset,index) in offsets(edge.trackCount)" :key="offset" :d="path(edge,offset)" :class="{'shared':edge.routes.length>1,reserved:isBlockReserved(edge,index)}" />
+       <path v-for="(offset,index) in offsets(edge.trackCount)" :key="offset" :d="path(edge,offset)" :class="{'shared':edge.routes.length>1}" /><path v-for="block in trackBlocks.get(edge.id).filter(b=>blocks.has(b.key))" :key="block.key" :d="block.d" class="reserved" />
       </g>
       <g class="station-geometry" aria-hidden="true"><path v-for="item in stationDecorations.platforms" :key="item.id" :class="'station-platform-'+item.kind" :d="localPath(item.points)" /></g>
      </svg>

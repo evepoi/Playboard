@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {railPreviewPosition,railStationProfiles} from '../src/lib/rail-preview-geometry.mjs'
 import {buildRailNetwork,defaultTrackConfig,sectionKey} from '../src/lib/rail-network.mjs'
-import {reconcileRailPreview,createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind,captureRailPreview,restoreRailPreview,previewPassengerStop} from '../src/lib/rail-preview.mjs'
-function simulate(preview,seconds,observe){for(let i=0;i<seconds*10;i++){advanceRailPreview(preview,.1);const occupied=preview.trains.filter(t=>t.leg).map(t=>railPreviewBlockKey(t.leg.sectionId,t.leg.trackId));assert.equal(occupied.length,new Set(occupied).size);for(const t of preview.trains.filter(t=>t.leg))assert.equal(preview.blocks.get(railPreviewBlockKey(t.leg.sectionId,t.leg.trackId)),t.id);observe?.(preview)}}
+import {railPreviewOccupiedBlock,reconcileRailPreview,createRailPreview,advanceRailPreview,railPreviewBlockKey,PREVIEW_TRAIN_KINDS,previewTrainKind,captureRailPreview,restoreRailPreview,previewPassengerStop} from '../src/lib/rail-preview.mjs'
+function simulate(preview,seconds,observe){for(let i=0;i<seconds*10;i++){advanceRailPreview(preview,.1);const occupied=preview.trains.filter(t=>t.leg).map(t=>railPreviewOccupiedBlock(t.leg,t.progress));assert.equal(occupied.length,new Set(occupied).size);for(const t of preview.trains.filter(t=>t.leg))assert.equal(preview.blocks.get(railPreviewOccupiedBlock(t.leg,t.progress)),t.id);observe?.(preview)}}
 test('single track without a passing loop shuttles one train and reserves a whole stretch',()=>{
  const routes=[{name:'A선',stations:['A','B','C']}],settings={[sectionKey('A','B')]:defaultTrackConfig(1),[sectionKey('B','C')]:defaultTrackConfig(1)}
  const preview=createRailPreview(routes,buildRailNetwork(routes,settings))
@@ -221,4 +221,18 @@ test('editing registered car count refreshes the existing preview fleet without 
  const updated=reconcileRailPreview(previous,routes,network,[{...model,cars:8,name:'급행 8량'}],settings)
  assert.deepEqual(updated.trains.map(t=>[t.id,t.progress,t.station,t.index]),snapshot)
  assert.ok(updated.trains.every(t=>t.model.cars===8&&t.model.modelName==='급행 8량'))
+})
+
+test('long directed double track admits following trains into different one-kilometre blocks',()=>{
+ const routes=[{name:'장거리',stations:['A','B']}],id=sectionKey('A','B'),network=buildRailNetwork(routes,{[id]:{...defaultTrackConfig(2),distanceKm:10}})
+ const preview=createRailPreview(routes,network,50,[],{enabled:true,density:'high'});let shared=false
+ simulate(preview,150,p=>{const forward=p.trains.filter(t=>t.leg?.from==='A'&&t.leg?.to==='B');if(forward.length>1){shared=true;assert.equal(new Set(forward.map(t=>railPreviewOccupiedBlock(t.leg,t.progress))).size,forward.length)}})
+ assert.ok(shared)
+ const restored=restoreRailPreview(routes,network,captureRailPreview(preview),[],{enabled:true,density:'high'});assert.deepEqual(captureRailPreview(restored),captureRailPreview(preview))
+})
+test('long single track still retains whole-section opposing protection',()=>{
+ const routes=[{name:'장거리 단선',stations:['A','B']}],id=sectionKey('A','B'),network=buildRailNetwork(routes,{[id]:{...defaultTrackConfig(1),distanceKm:10}})
+ const preview=createRailPreview(routes,network,50,[],{enabled:true,density:'high'})
+ assert.equal(preview.trains.length,1)
+ simulate(preview,80,p=>{for(const t of p.trains.filter(t=>t.leg))assert.equal(t.leg.blocks.length,1)})
 })

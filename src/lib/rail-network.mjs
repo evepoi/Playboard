@@ -292,3 +292,18 @@ export function layoutRailNetwork(routes,network){
  }
  return {positions,width:maxCol+1,height:Math.max(1,rowOffset-1)}
 }
+
+// Fixed one-kilometre logical blocks. Unknown length, single track, and a
+// bidirectional running lane keep the existing whole-section exclusion.
+export const RAIL_BLOCK_KM=1
+export function railTrackBlockRanges(edge,trackId,from=edge?.a){
+ const km=Number(edge?.distanceKm),track=edge?.tracks?.find(t=>t.id===trackId),count=edge?.trackCount>=2&&track?.direction&&track.direction!=='both'&&Number.isFinite(km)&&km>RAIL_BLOCK_KM?Math.ceil(km/RAIL_BLOCK_KM):1
+ if(count===1)return [{key:JSON.stringify([edge.id,trackId]),index:1,start:0,end:1}]
+ const forward=from===edge.a
+ return Array.from({length:count},(_,i)=>{
+  const k=forward?i:count-1-i,a=k*RAIL_BLOCK_KM/km,b=Math.min(1,(k+1)*RAIL_BLOCK_KM/km)
+  return {key:JSON.stringify([edge.id,trackId,k+1]),index:k+1,start:forward?a:1-b,end:forward?b:1-a}
+ })
+}
+export function railBlockAt(ranges,progress){return ranges?.find(r=>progress<r.end-1e-10)??ranges?.at(-1)}
+export function railBoundaryBlockKey(edge,trackId,station){return railTrackBlockRanges(edge,trackId,station)[0].key}

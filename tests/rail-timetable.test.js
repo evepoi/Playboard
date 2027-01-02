@@ -253,3 +253,17 @@ test('new branch entered in reverse inherits existing physical direction',()=>{
  const net=buildRailNetwork(save.railRoutes,save.railSegmentSettings),edge=net.sections.find(e=>e.id===sectionKey('A','X'))
  assert.equal(edge.topologyFrom,'X');assert.equal(edge.topologyTo,'A');assert.equal(edge.tracks[0].direction,'reverse')
 })
+
+test('ten kilometre double track allows scheduled trains in separate blocks',()=>{
+ const id=sectionKey('A','B'),net=buildRailNetwork([{id:'long',name:'장거리',stations:['A','B']}],{[id]:{...defaultTrackConfig(2),distanceKm:10}})
+ const service={...row,id:'long1',path:['A','B','A'],legs:[{trackId:1,minutes:10},{trackId:2,minutes:10}],dwell:[0,0,0],turnIndex:1,turnMinutes:1,headway:3,lastDeparture:'09:30'}
+ const plan=resolveRailTimetable(service,net,[model])
+ assert.equal(plan.error,undefined)
+ assert.equal(railTimetableConflicts(plan,[]),null)
+ const running=activeRailTimetables([plan],at(9,7)).filter(t=>t.direction==='forward')
+ assert.ok(running.length>=2)
+ assert.equal(new Set(running.map(t=>t.block)).size,running.length)
+ const single=buildRailNetwork([{id:'long',name:'장거리',stations:['A','B']}],{[id]:{...defaultTrackConfig(1),distanceKm:10}})
+ const one=resolveRailTimetable({...service,legs:[{trackId:1,minutes:10},{trackId:1,minutes:10}]},single,[model])
+ assert.equal(one.error,undefined);assert.ok(railTimetableConflicts(one,[]))
+})
