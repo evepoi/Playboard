@@ -1,4 +1,4 @@
-import {stationTrainRuleAllows} from './rail-network.mjs'
+import {stationTrainRuleAllows,sectionKey} from './rail-network.mjs'
 // One geometry source for the rendered tracks, moving markers and stationary markers.
 export const LOOP_HALF_WIDTH=40,LOOP_STRAIGHT_HALF=30,LOOP_OFFSET=-13
 export const STATION_HALF_LENGTH=21,STATION_FAN_LENGTH=40,RAIL_TRACK_SPACING=10
@@ -171,6 +171,24 @@ export function stationPlatformBands(profile,track,side){
   return order.flatMap((k,i)=>kind==='mixed'||k===kind?[{kind:k,start:i===0?-20:2,end:i===0?-2:20}]:[])
  }
  return [{kind,start:-16,end:16}]
+}
+// Automatically drawn terminal crossovers follow actual operating ends.
+// A retiring service retains its former crossover only for the duration of
+// its last in-flight trip; manually configured infrastructure is untouched.
+export function railOperatingEndApproaches(routes,timetables,network,now){
+ const result=new Map(),add=(name,other)=>{if(!name||!other)return;const edges=result.get(name)??new Set();edges.add(sectionKey(name,other));result.set(name,edges)}
+ const service=t=>{if(!t?.path?.length)return;if(t.turnMode==='station')add(t.path[t.turnIndex],t.path[t.turnIndex-1]);add(t.path[0],t.path[1])}
+ if(timetables.length){
+  for(const t of timetables){
+   if(t.enabled)service(t)
+   if(t.retiring?.row&&now<t.retiring.until)service(t.retiring.row)
+   if(t.continuation?.row&&now<t.continuation.until)service(t.continuation.row)
+  }
+ }else{
+  const underConstruction=new Set(network.stations.filter(n=>n.type==='construction').map(n=>n.name))
+  for(const r of routes){const names=[...r.stations];while(names.length&&underConstruction.has(names[0]))names.shift();while(names.length&&underConstruction.has(names.at(-1)))names.pop();if(names.length>=2){add(names[0],names[1]);add(names.at(-1),names.at(-2))}}
+ }
+ return result
 }
 export function railStationDecorations(network,profiles,point,operatingEnds=new Map()){
  const sectionsByNode=new Map()

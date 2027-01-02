@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railConsistLabelPosition,railConsistMarkers,railTurnbackPath,railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions,railStationLaneKey,railStationAccessibleTracks,railStationCanStop} from '../src/lib/rail-preview-geometry.mjs'
+import {railConsistLabelPosition,railConsistMarkers,railTurnbackPath,railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,railOperatingEndApproaches,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions,railStationLaneKey,railStationAccessibleTracks,railStationCanStop} from '../src/lib/rail-preview-geometry.mjs'
 const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
 const point=name=>positions[name]
 const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
@@ -266,4 +266,15 @@ test('one-way station track ignores obsolete contradictory platform direction; b
  node.stationLayout.tracks[0]={...track,direction:'both'}
  assert.equal(railStationCanStop(node,model,leg,{override:1}),false)
  assert.equal(railStationCanStop(node,model,{...leg,travelDirection:'down'},{override:1}),true)
+})
+
+test('automatic crossover at the former terminal disappears when the last retiring operation has finished',()=>{
+ const routes=[{id:'r',name:'연장',stations:['A','B','C']}],edge=(a,b)=>({id:JSON.stringify([a,b]),a,b,trackCount:2,tracks:[{id:1,direction:'forward',types:['전철']},{id:2,direction:'reverse',types:['전철']}]})
+ const network={stations:['A','B','C'].map(name=>({name,type:'station'})),sections:[edge('A','B'),edge('B','C')]}
+ const old={enabled:true,path:['A','B','A'],turnMode:'station',turnIndex:1},current={enabled:true,path:['A','B','C','B','A'],turnMode:'station',turnIndex:2,retiring:{row:old,until:100}}
+ const point=name=>({x:['A','B','C'].indexOf(name)*142,y:50}),profiles=railStationProfiles(network)
+ const before=railStationDecorations(network,profiles,point,railOperatingEndApproaches(routes,[current],network,99))
+ const after=railStationDecorations(network,profiles,point,railOperatingEndApproaches(routes,[current],network,100))
+ assert.ok(before.crossovers.some(c=>c.name==='B'&&c.terminal));assert.ok(!after.crossovers.some(c=>c.name==='B'&&c.terminal))
+ assert.ok(after.crossovers.some(c=>c.name==='C'&&c.terminal))
 })

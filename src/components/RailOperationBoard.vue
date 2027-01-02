@@ -1,8 +1,8 @@
 <script setup>
 import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 'vue'
-import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES,railTrackBlockRanges,sectionKey} from '../lib/rail-network.mjs'
+import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES,railTrackBlockRanges} from '../lib/rail-network.mjs'
 import {createRailPreview,reconcileRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
-import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPath,railTurnbackPath,railConsistMarkers,railConsistLabelPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,RAIL_TRACK_SPACING,railStationDecorations,railOperatingEndApproaches,railPointsPath,railPreviewPath,railTurnbackPath,railConsistMarkers,railConsistLabelPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
 import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall} from '../lib/rail-timetable.mjs'
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
@@ -46,7 +46,8 @@ const mapSize=computed(()=>({width:width.value+'px',height:height.value+'px'}))
 function point(name){const p=layout.value.positions.get(name);return {x:padX+(p?.x??0)*stepX,y:padY.value+(p?.y??0)*stepY.value}}
 function boardPoint(name){return verticalRailPoint(point(name))}
 function path(edge,offset){return railPointsPath(railTrackPoints(edge,offset,point,profiles.value).map(verticalRailPoint))}
-const operatingEnds=computed(()=>{const result=new Map(),add=(name,other)=>{if(!name||!other)return;const edges=result.get(name)??new Set();edges.add(sectionKey(name,other));result.set(name,edges)};if(props.timetables.length){for(const t of props.timetables.filter(t=>t.enabled)){if(t.turnMode==='station')add(t.path[t.turnIndex],t.path[t.turnIndex-1]);add(t.path[0],t.path[1]);if(t.retiring?.row?.turnMode==='station'){const r=t.retiring.row;add(r.path[r.turnIndex],r.path[r.turnIndex-1])}}}else for(const r of props.routes){const names=[...r.stations],underConstruction=name=>props.network.stations.some(n=>n.name===name&&n.type==='construction');while(names.length&&underConstruction(names[0]))names.shift();while(names.length&&underConstruction(names.at(-1)))names.pop();if(names.length>=2){add(names[0],names[1]);add(names.at(-1),names.at(-2))}}return result})
+const operatingEndKey=computed(()=>{frame.value;return JSON.stringify([...railOperatingEndApproaches(props.routes,props.timetables,props.network,props.standardClock())].map(([name,edges])=>[name,[...edges]]))})
+const operatingEnds=computed(()=>new Map(JSON.parse(operatingEndKey.value).map(([name,edges])=>[name,new Set(edges)])))
 const stationDecorations=computed(()=>railStationDecorations(props.network,profiles.value,point,operatingEnds.value))
 function clippedTrack(points,start,end){
  const lengths=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y)),total=lengths.reduce((s,n)=>s+n,0);if(!total)return points
