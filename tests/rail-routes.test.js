@@ -74,3 +74,15 @@ test('PC grid drawing creates track geometry and handles mouse navigation direct
  assert.match(board,/event.button!==2/)
  assert.match(board,/railWorldLegPoints/)
 })
+
+test('direct drawing starts without entering names and mouse preview stays out of reactive network state',async()=>{
+ const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8'),board=await readFile(new URL('../src/components/RailOperationBoard.vue',import.meta.url),'utf8')
+ assert.match(world,/if\(!drawStations.value.length\|\|placeNextNode.value\|\|drawNodeName.value.trim\(\)\)\{newDrawingNode\(p\);return\}/)
+ assert.match(world,/nextDrawingName\('공용구간'/)
+ assert.match(world,/@draw-finish="finishDrawLine"/)
+ assert.match(board,/@dblclick.self="gridDoubleClick"/)
+ assert.match(board,/requestAnimationFrame\(\(\)=>\{mouseFrame=0/)
+ assert.match(board,/rubberBand.value.setAttribute\('d',draftPath\(\[anchor,p\]\)\)/)
+ assert.match(board,/const staticTrackDrawings=computed/)
+ assert.match(board,/const legGeometryCache=computed/)
+})
