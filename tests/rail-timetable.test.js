@@ -483,3 +483,17 @@ test('automatic terminal stop selection uses only the platforms connected to its
  assert.deepEqual(result.source.railTimetables[0].stopTracks,[0,2,0])
  assert.equal(resolveRailTimetable(result.source.railTimetables[0],net,[model]).calls[1].platformTrack,2)
 })
+
+test('both terminal arrivals can use a chosen compatible platform even without passenger dwell',()=>{
+ const routes=[{id:'terminal',name:'회차',stations:['A','B']}],stationLayout={trackCount:3,tracks:[1,2,3].map(id=>({id,role:'main',left:'high'}))},nodes={A:{type:'station',stationLayout},B:{type:'station',stationLayout}}
+ const net=buildRailNetwork(routes,{[sectionKey('A','B')]:defaultTrackConfig(1)},nodes)
+ const service={...row,path:['A','B','A'],legs:[{trackId:1,minutes:1,autoMinutes:true},{trackId:1,minutes:1,autoMinutes:true}],turnIndex:1,turnMode:'station',turnWaitOnly:true,dwell:[0,0,0],autoRoute:true,stopTracks:[0,2,3]}
+ assert.deepEqual(automaticRailStopTrackChoices(service,net,model,1).map(t=>t.id),[1,2,3])
+ assert.deepEqual(automaticRailStopTrackChoices(service,net,model,2).map(t=>t.id),[1,2,3])
+ const plan=resolveRailTimetable(service,net,[model]);assert.equal(plan.error,undefined)
+ assert.deepEqual(plan.row.dwell,[0,0,0]);assert.equal(plan.calls[1].platformTrack,2);assert.equal(plan.calls[2].platformTrack,3)
+ assert.equal(activeRailTimetables([plan],at(9,2))[0].leg.arrivalStationTrack,2)
+ assert.equal(activeRailTimetables([plan],at(9,4,30))[0].leg.arrivalStationTrack,3)
+ assert.equal(plan.flexVisits.some(v=>v.id==='s:1'||v.id==='s:2'),false)
+ assert.ok(resolveRailTimetable({...service,stopTracks:[0,2,4]},net,[model]).error)
+})

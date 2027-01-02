@@ -167,10 +167,10 @@ function automaticVisitTracks(row,network,model,i,node,incoming,outgoing,stop){
 function automaticVisitAllowed(row,network,model,i,incoming,outgoing,stop,ignoreStopTrack=false){
  const node=network.stations.find(n=>n.name===row.path[i])
  if(!node)return false
- const explicit=stop&&!ignoreStopTrack?row.stopTracks?.[i]??0:0
+ const terminal=i===row.turnIndex||i===row.path.length-1,explicit=(stop||terminal)&&!ignoreStopTrack?row.stopTracks?.[i]??0:0,requiresPlatform=stop||!!explicit
  if(!node.stationLayout?.tracks?.length)return !explicit&&(!stop||railStationCanStop(node,model,incoming??outgoing,{allowUnconfigured:true}))
- if(!['station','passing'].includes(node.type))return !stop
- const ids=automaticVisitTracks(row,network,model,i,node,incoming,outgoing,stop)
+ if(!['station','passing'].includes(node.type))return !requiresPlatform
+ const ids=automaticVisitTracks(row,network,model,i,node,incoming,outgoing,requiresPlatform)
  return explicit?ids.includes(explicit):ids.length>0
 }
 export function railOperationStopChoice(options,explicit,kind){
@@ -207,11 +207,11 @@ export function buildAutomaticRailLegs(row,network,model){
    }
    if(best)next.push(best)
   }
-  if(!next.length)return {error:row.path[i]+' · '+(row.dwell[i]>0&&row.stopTracks?.[i]?row.stopTracks[i]+'번 정차선':row.dwell[i]>0?'정차':'통과')+' ('+(row.path[i-1]??'출발')+' → '+row.path[i+1]+') : 정차·통과 규칙에 맞는 연결 선로가 없습니다.'}
+  if(!next.length)return {error:row.path[i]+' · '+((row.dwell[i]>0||i===row.turnIndex)&&row.stopTracks?.[i]?row.stopTracks[i]+'번 정차선':row.dwell[i]>0?'정차':'통과')+' ('+(row.path[i-1]??'출발')+' → '+row.path[i+1]+') : 정차·통과 규칙에 맞는 연결 선로가 없습니다.'}
   states=next
  }
  const best=states.filter(x=>automaticVisitAllowed(row,network,model,row.path.length-1,x.last,null,false)).sort((a,b)=>a.cost-b.cost)[0]
- return best?{legs:best.legs}:{error:row.path.at(-1)+' : 진입 가능한 선로가 없습니다.'}
+ return best?{legs:best.legs}:{error:row.path.at(-1)+(row.stopTracks?.at(-1)?' · '+row.stopTracks.at(-1)+'번 지정 정차선에 진입할 수 없습니다.':' : 진입 가능한 선로가 없습니다.')}
 }
 export function railOperationFormationList(row,model){return row?.formationCars?.length?[...row.formationCars]:[model?.cars??6]}
 export function resolveRailTimetable(raw,network,models){
@@ -232,7 +232,7 @@ export function resolveRailTimetable(raw,network,models){
  if(['up','down'].includes(row.turnMode)&&(!(turnNode?.stationLayout?.turnbacks?.[row.turnMode]?.count>=row.turnTrack)))return {error:'역 접근 회차선 설정을 확인해 주세요.'}
  const selectedStationTracks=new Map()
  for(let i=0;i<row.path.length;i++){
-  const explicit=row.autoRoute?(row.dwell[i]>0?row.stopTracks?.[i]??0:0):row.stationTracks?.[i]??0,node=nodes.get(row.path[i]),isTerminal=i===row.turnIndex,needsPlatform=i===0?row.dwell[i]>0&&model.kind!=='freight'&&model.platform!=='none':row.dwell[i]>0
+  const isTerminal=i===row.turnIndex,terminal=isTerminal||i===row.path.length-1,explicit=row.autoRoute?(row.dwell[i]>0||terminal?row.stopTracks?.[i]??0:0):row.stationTracks?.[i]??0,node=nodes.get(row.path[i]),needsPlatform=i===0?row.dwell[i]>0&&model.kind!=='freight'&&model.platform!=='none':row.dwell[i]>0||row.autoRoute&&terminal&&!!explicit
   if(!explicit&&!(isTerminal&&row.dwell[i]>0&&node?.stationLayout?.tracks?.length))continue
   const choices=railTimetableStationChoices(row,network,model,i,needsPlatform)
   if(explicit){if(!choices.some(t=>t.id===explicit))return {error:row.path[i]+' : 지정한 '+explicit+'번 '+(needsPlatform?'승강장에 정차':'선로를 통과하거나 진출입')+'할 수 없습니다.'};selectedStationTracks.set(i,explicit)}

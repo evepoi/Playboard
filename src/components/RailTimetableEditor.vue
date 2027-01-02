@@ -25,13 +25,15 @@ const base=computed(()=>{
 const options=computed(()=>base.value?path.value.map((n,i)=>automaticRailStationOptions(base.value,props.network,model.value,i)):[])
 function selected(i){if(i===0||i===path.value.length-1)return false;const opt=options.value[i];return railOperationStopChoice(opt,draft.value.stops[keyFor(path.value,outbound.value.length-1,i)],model.value?.kind)}
 function toggleStop(i,value){draft.value.stops={...draft.value.stops,[keyFor(path.value,outbound.value.length-1,i)]:value==='stop'}}
-const stopChoices=computed(()=>base.value?path.value.map((_,i)=>selected(i)?automaticRailStopTrackChoices(base.value,props.network,model.value,i):[]):[])
+function terminalVisit(i){return i===base.value?.turnIndex||i===path.value.length-1}
+function canChooseStopTrack(i){return selected(i)||terminalVisit(i)}
+const stopChoices=computed(()=>base.value?path.value.map((_,i)=>canChooseStopTrack(i)?automaticRailStopTrackChoices(base.value,props.network,model.value,i):[]):[])
 function pickedTrack(i){return draft.value.stopTracks[keyFor(path.value,outbound.value.length-1,i)]??0}
 function pickTrack(i,value){draft.value.stopTracks={...draft.value.stopTracks,[keyFor(path.value,outbound.value.length-1,i)]:Number(value)}}
 const operation=computed(()=>{
  if(!base.value)return null
  if(!draft.value.formationCars.length||draft.value.formationCars.some(n=>!Number.isInteger(n)||n<1||n>200))return {error:'편성 량수는 1~200량으로 지정하세요.'}
- const row={...base.value,dwell:path.value.map((name,i)=>selected(i)?props.network.stations.find(n=>n.name===name)?.stopMinutes??1:0),stopTracks:path.value.map((_,i)=>selected(i)?pickedTrack(i):0)}
+ const row={...base.value,dwell:path.value.map((name,i)=>selected(i)?props.network.stations.find(n=>n.name===name)?.stopMinutes??1:0),stopTracks:path.value.map((_,i)=>canChooseStopTrack(i)?pickedTrack(i):0)}
  const result=buildAutomaticRailLegs(row,props.network,model.value)
  if(result.error)return result
  return {...row,legs:result.legs}
@@ -46,7 +48,7 @@ let release;watch(dirty,v=>{if(v&&!release)release=beginProtectedRequest();else 
 function reset(){draft.value=blank();original.value=JSON.stringify(draft.value);error.value=''}
 function edit(t){
  if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return
- const stops={},stopTracks={};t.path.forEach((name,i)=>{if(i>0&&i<t.path.length-1&&name){const key=keyFor(t.path,t.turnIndex,i);stops[key]=t.dwell[i]>0;if(t.stopTracks?.[i])stopTracks[key]=t.stopTracks[i]}})
+ const stops={},stopTracks={};t.path.forEach((name,i)=>{if(i>0&&name){const key=keyFor(t.path,t.turnIndex,i);if(i<t.path.length-1)stops[key]=t.dwell[i]>0;if(t.stopTracks?.[i])stopTracks[key]=t.stopTracks[i]}})
  draft.value={id:t.id,from:t.path[0],to:t.path[t.turnMode==='yard'?t.turnIndex-1:t.turnIndex],modelId:t.modelId,group:t.group??'',enabled:t.enabled,stops,stopTracks,formationCars:railOperationFormationList(t,props.models.find(m=>m.id===t.modelId))};original.value=JSON.stringify(draft.value);selectedGroup.value=railOperationGroup(t,props.models);notice.value='';error.value=''
 }
 function onlyGroupChanged(){
@@ -86,9 +88,10 @@ const groups=computed(()=>base.value?[{title:draft.value.to+'행',indices:Array.
      <div v-for="i in group.indices" :key="i" class="station-row">
       <span>{{path[i]}}</span><span v-if="i===0" class="muted">출발역</span><span v-else-if="i===path.length-1" class="muted">복귀 · 반복</span>
       <select v-else-if="options[i]?.stop||options[i]?.pass" :value="selected(i)?'stop':'pass'" :aria-label="path[i]+' 정차 여부'" @change="toggleStop(i,$event.target.value)">
-       <option value="pass" :disabled="!options[i]?.pass">통과</option><option value="stop" :disabled="!options[i]?.stop">정차</option>
+       <option value="pass" :disabled="!options[i]?.pass">{{i===base.turnIndex?"회차 대기":"통과"}}</option><option value="stop" :disabled="!options[i]?.stop">정차</option>
       </select><span v-else class="error">허용 선로 없음</span>
-      <select v-if="selected(i)&&(stopChoices[i]?.length>1||pickedTrack(i))" class="stop-track-select" :value="pickedTrack(i)" :aria-label="path[i]+' '+group.title+' 정차선'" @change="pickTrack(i,$event.target.value)"><option :value="0">정차선 자동</option><option v-if="pickedTrack(i)&&!stopChoices[i]?.some(t=>t.id===pickedTrack(i))" :value="pickedTrack(i)" disabled>{{pickedTrack(i)}}번 (사용 불가)</option><option v-for="t in stopChoices[i]" :key="t.id" :value="t.id">{{t.id}}번 선로</option></select>
+      <select v-if="canChooseStopTrack(i)&&(stopChoices[i]?.length>1||pickedTrack(i))" class="stop-track-select" :value="pickedTrack(i)" :aria-label="path[i]+' '+group.title+' 정차선'" @change="pickTrack(i,$event.target.value)"><option :value="0">정차선 자동</option><option v-if="pickedTrack(i)&&!stopChoices[i]?.some(t=>t.id===pickedTrack(i))" :value="pickedTrack(i)" disabled>{{pickedTrack(i)}}번 (사용 불가)</option><option v-for="t in stopChoices[i]" :key="t.id" :value="t.id">{{t.id}}번 선로</option></select>
+      <small v-else-if="terminalVisit(i)&&stopChoices[i]?.length===1">{{stopChoices[i][0].id}}번 선로 (자동)</small>
       <small v-if="i===base.turnIndex">회차 자동</small>
      </div>
     </section>
@@ -100,7 +103,7 @@ const groups=computed(()=>base.value?[{title:draft.value.to+'행',indices:Array.
   <section class="operation-panel"><div class="heading"><strong>등록 운행</strong><span>{{timetables.length}}개</span><button v-if="canEdit&&timetables.some(t=>t.autoFleet&&t.enabled)" type="button" :disabled="busy||recalculating" @click="recalculate">{{recalculating?'배차 계산 중…':'자동 배차 재계산'}}</button></div><p v-if="notice" class="notice">{{notice}}</p><p v-if="error" class="error">{{error}}</p><p v-if="!timetables.length">등록 운행이 없으면 시범 운행을 표시합니다.</p>
    <label v-if="operationGroups.length" class="group-field">운행 그룹 선택<select v-model="selectedGroup" aria-label="운행 그룹 선택"><option v-for="g in operationGroups" :key="g.name" :value="g.name">{{g.name}} ({{g.items.length}})</option></select></label>
    <article v-for="{t,plan:p} in visibleOperations" :key="t.id" class="saved"><div class="heading"><strong>{{t.path[0]}} ↔ {{t.path[t.turnMode==='yard'?t.turnIndex-1:t.turnIndex]}}</strong><span>{{t.enabled?'운행 허용':'중지'}}</span></div><p>{{models.find(m=>m.id===t.modelId)?.name??'열차 없음'}} · {{railOperationFormationList(t,models.find(m=>m.id===t.modelId)).join('·')}}량<template v-if="!p.error"> · {{p.headway===null?'하루 1회':'배차 '+p.headway+'분'}} · {{p.headway===null?1:Math.ceil(p.cycle/p.headway)}}편성</template></p>
-    <p v-if="p.error" class="error">{{p.error}}</p><details v-else><summary>정차·통과 목록</summary><div v-for="(c,j) in p.calls" :key="j" class="call-row"><span>{{c.station}}</span><span>{{j===0?'출발':j===p.calls.length-1?'복귀':c.turn?'회차':c.stop?'정차':'통과'}}<template v-if="c.stop&&p.row.stopTracks?.[j]"> · {{p.row.stopTracks[j]}}번 선로</template></span></div></details>
+    <p v-if="p.error" class="error">{{p.error}}</p><details v-else><summary>정차·통과 목록</summary><div v-for="(c,j) in p.calls" :key="j" class="call-row"><span>{{c.station}}</span><span>{{j===0?'출발':j===p.calls.length-1?'복귀':c.turn?'회차':c.stop?'정차':'통과'}}<template v-if="p.row.stopTracks?.[j]&&(c.stop||c.turn||j===p.calls.length-1)"> · {{p.row.stopTracks[j]}}번 선로</template></span></div></details>
     <div v-if="canEdit" class="heading"><button type="button" @click="edit(t)">수정</button><button type="button" :disabled="busy" @click="remove(t)">삭제</button></div>
    </article>
   </section>
