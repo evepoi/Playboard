@@ -1,6 +1,6 @@
 <script setup>
 import {computed,ref,watch,onUnmounted} from 'vue'
-import {normalizeNodeConfig,NODE_TYPES,isSidingType,sidingAccessRows,normalizeStationLayout,isTrackLayoutType,STATION_TRACK_MAX} from '../lib/rail-network.mjs'
+import {normalizeNodeConfig,NODE_TYPES,isSidingType,sidingAccessRows,normalizeStationLayout,isTrackLayoutType,STATION_TRACK_MAX,directionalStationApproaches} from '../lib/rail-network.mjs'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import RailStationLayoutEditor from './RailStationLayoutEditor.vue'
 const props=defineProps({nodes:{type:Array,required:true},network:{type:Object,required:true},busy:Boolean,saveNode:{type:Function,required:true}})
@@ -8,6 +8,7 @@ const selected=ref(''),type=ref('station'),transfer=ref('auto'),platform=ref('un
 const isPassing=computed(()=>type.value==='passing')
 const nodeTypes=computed(()=>Object.fromEntries(Object.entries(NODE_TYPES).filter(([key])=>key!=='turnback'||type.value==='turnback')))
 const layoutType=computed(()=>isTrackLayoutType(type.value))
+const approachSummary=computed(()=>['up','down'].map(direction=>({direction,sections:directionalStationApproaches(props.network,selected.value,direction)})))
 const turnbackType=computed(()=>type.value==='turnback')
 function resizeLayout(value){const count=Math.max(1,Math.min(STATION_TRACK_MAX,Math.trunc(Number(value)||1)));stationLayout.value=normalizeStationLayout({...stationLayout.value,trackCount:count},type.value)}
 function changeType(value){if(value===type.value)return;type.value=value;if(layoutType.value)stationLayout.value=normalizeStationLayout({...stationLayout.value},value)}
@@ -38,8 +39,9 @@ async function save(){if(!node.value||props.busy)return;try{if(sidingType.value&
    <div class="node-fields">
     <label>유형<select :value="type" aria-label="위치 유형" @change="changeType($event.target.value)"><option v-for="(label,key) in nodeTypes" :key="key" :value="key" :disabled="key==='turnback'">{{key==='turnback'?'기존 회차유치선':label}}</option></select></label>
     <label v-if="type==='station'">환승역<select v-model="transfer" aria-label="환승역 설정"><option value="auto">자동 (공용구간 연결)</option><option value="yes">환승역</option><option value="no">일반역</option></select></label>
-    <label v-if="layoutType">선로 수<input type="number" :value="stationLayout.trackCount" min="1" :max="STATION_TRACK_MAX" step="1" aria-label="위치 선로 수" @change="resizeLayout($event.target.value)" /></label>
+    <label v-if="layoutType">역내 선로 수<input type="number" :value="stationLayout.trackCount" min="1" :max="STATION_TRACK_MAX" step="1" aria-label="위치 선로 수" @change="resizeLayout($event.target.value)" /></label>
    </div>
+   <div v-if="layoutType" class="approach-summary"><span v-for="side in approachSummary" :key="side.direction">{{side.direction==='up'?'상행':'하행'}} 연결 본선: {{side.sections.length?side.sections.map(s=>s.name+' '+s.trackCount+'선').join(' · '):'없음'}}</span><small>역내 선로 수는 앞뒤 본선 수와 별도로 설정됩니다. 단선만 통과하는 역이면 역내 1선, 대피·유치선이 있으면 필요한 선로 수를 추가하세요.</small></div>
    <p v-if="type==='station'&&(transfer==='yes'||transfer==='auto'&&node.routes.length>1)">환승 연결: {{node.routes.join(' · ')}}. 다른 공용구간에 같은 역 이름을 넣으면 연결됩니다.</p>
    <p v-if="type==='junction'">다른 공용구간에 같은 이름을 작성하면 이 위치에서 연결됩니다.</p>
    <p v-if="isPassing">승객용 승강장 없는 교행·통과 지점입니다. 역내 선로에서 본선·대피선 구분을 지정하세요.</p>
@@ -59,7 +61,7 @@ async function save(){if(!node.value||props.busy)return;try{if(sidingType.value&
 </template>
 <style scoped>
 .node-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:16px;border:1px solid #344154;background:#172131;border-radius:10px;min-width:0}.node-header,.node-footer{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.node-header strong{font-size:15px}.node-header span,.node-footer span,p{font:12px/1.5 system-ui;color:#aab8ca;margin:0}.node-footer button{margin-left:auto}
-.node-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}label{display:grid;gap:5px;font:600 12px/1.45 system-ui;color:#b9c7d8;min-width:0}select,input{min-width:0;width:100%;min-height:38px;box-sizing:border-box;padding:7px 10px;background:#101722;color:#e8edf5;border:1px solid #45546a;border-radius:6px;font:14px system-ui}
+.approach-summary{display:flex;flex-wrap:wrap;gap:6px 12px;padding:8px;background:#101722;border-radius:6px;color:#b9c7d8;font-size:12px}.approach-summary small{flex:1 0 100%;color:#aab8ca;font:11px/1.4 system-ui}.node-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}label{display:grid;gap:5px;font:600 12px/1.45 system-ui;color:#b9c7d8;min-width:0}select,input{min-width:0;width:100%;min-height:38px;box-sizing:border-box;padding:7px 10px;background:#101722;color:#e8edf5;border:1px solid #45546a;border-radius:6px;font:14px system-ui}
 button{appearance:none;width:auto;min-width:0;min-height:36px;padding:7px 12px;border:1px solid #d8b97e;background:#d8b97e;color:#172131;border-radius:6px;font:600 12px system-ui;white-space:nowrap;box-shadow:none}button:disabled{opacity:.5}.node-footer .error{color:#eda6a6}
 .platform-tracks{display:grid;gap:8px;border-top:1px solid #344154;padding-top:12px;min-width:0}.platform-tracks>strong{font:600 13px system-ui;color:#e8edf5}.platform-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(90px,150px));gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #344154}.platform-row>span{font:12px/1.45 system-ui;color:#b9c7d8;overflow-wrap:anywhere}
 @media(max-width:450px){.platform-row{grid-template-columns:repeat(2,minmax(0,1fr))}.platform-row>span{grid-column:1/-1}}

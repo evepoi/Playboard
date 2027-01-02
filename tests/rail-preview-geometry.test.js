@@ -147,3 +147,14 @@ test('single-track station siding uses its selected approach and has an actual t
  const through=railStationDecorations(network,railStationProfiles(network,{includeLegacyAttached:true}),point)
  assert.equal(through.fans.filter(x=>x.role==='siding').length,2);assert.equal(through.endStops.filter(x=>x.id==='B:siding:2:end').length,0)
 })
+
+test('single-track approaches at an operating station keep the main line straight even with a secondary siding',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:1},bc={id:'BC',a:'B',b:'C',trackCount:1}
+ const stations=[{name:'A',type:'station'},{name:'B',type:'station',stationLayout:{tracks:[{id:1,role:'main',left:'high'},{id:2,role:'siding',end:'terminal',approach:'AB'}]}},{name:'C',type:'station'}],network={sections:[ab,bc],stations}
+ const profiles=railStationProfiles(network,{includeLegacyAttached:true}),p=profiles.get('B')
+ assert.deepEqual(p.tracks.map(t=>t.offset),[0,10])
+ assert.ok(railTrackPoints(ab,0,point,profiles).every(v=>v.y===point('B').y));assert.ok(railTrackPoints(bc,0,point,profiles).every(v=>v.y===point('B').y))
+ assert.equal(railStationDecorations(network,profiles,point).tracks.filter(t=>t.name==='B').length,2)
+ stations[1].stationLayout.tracks=[{id:1,role:'main',left:'high'}]
+ const single=railStationProfiles(network);assert.equal(single.get('B').tracks[0].offset,0);assert.equal(railStationDecorations(network,single,point).tracks.filter(t=>t.name==='B').length,1)
+})

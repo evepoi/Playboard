@@ -4,7 +4,14 @@ export const STATION_HALF_LENGTH=21,STATION_FAN_LENGTH=40,RAIL_TRACK_SPACING=10
 export function railStationProfiles(network,{includeLegacyAttached=false}={}){
  return new Map(network.stations.filter(n=>n.stationLayout?.tracks?.length).map(n=>{
   const count=n.stationLayout.tracks.length,spacing=Math.min(RAIL_TRACK_SPACING,Math.max(3,150/Math.max(1,count-1)))
-  const tracks=n.stationLayout.tracks.map((t,i)=>({...t,offset:(i-(count-1)/2)*spacing}))
+  let tracks=n.stationLayout.tracks.map((t,i)=>({...t,offset:(i-(count-1)/2)*spacing}))
+  const approaches=network.sections.filter(e=>e.a===n.name||e.b===n.name)
+  // On an entirely single-track approach, the station's primary through
+  // lane remains centered on the actual mainline; additional lanes branch off.
+  if(['station','passing','closed'].includes(n.type)&&approaches.length&&approaches.every(e=>e.trackCount===1)){
+   const primary=mappedStationTrack({type:n.type,tracks,defaultApproach:approaches[0].id},approaches[0],0)
+   if(primary&&primary.role!=='siding')tracks=tracks.map(t=>({...t,offset:t.offset-primary.offset}))
+  }
   const extent=Math.max(0,...tracks.map(t=>Math.abs(t.offset)))
   return [n.name,{name:n.name,type:n.type,tracks,extent,platformSequence:n.stationLayout.platformSequence??'parallel',defaultApproach:network.sections.find(e=>e.a===n.name||e.b===n.name)?.id??'',turnbacks:includeLegacyAttached?n.stationLayout.turnbacks??{}:{}}]
  }))
