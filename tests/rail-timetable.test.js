@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {buildRailNetwork,sectionKey,resizeTrackConfig,defaultTrackConfig,railStationDirectionLabel} from '../src/lib/rail-network.mjs'
-import {railStationProfiles,railStationDecorations,railTurnbackPosition,transitionThroatKey} from '../src/lib/rail-preview-geometry.mjs'
+import {railStationAccessibleTracks,railTrackPoints,railLegPoints,railStationProfiles,railStationDecorations,railTurnbackPosition,transitionThroatKey} from '../src/lib/rail-preview-geometry.mjs'
 import {upsertRailRoute} from '../src/lib/rail-routes.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
 import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes,railTimetableStationChoices,railTimetablePlatformChoices,automaticRailStationOptions,automaticRailStopTrackChoices,buildAutomaticRailLegs,automaticRailTurnback,registerAutomaticRailOperation,rebalanceRailOperations,railOperationStopChoice,railRetiringTerminalNeeded,railOperationGroup,groupedRailOperations,updateRailOperationGroup} from '../src/lib/rail-timetable.mjs'
@@ -496,4 +496,37 @@ test('both terminal arrivals can use a chosen compatible platform even without p
  assert.equal(activeRailTimetables([plan],at(9,4,30))[0].leg.arrivalStationTrack,3)
  assert.equal(plan.flexVisits.some(v=>v.id==='s:1'||v.id==='s:2'),false)
  assert.ok(resolveRailTimetable({...service,stopTracks:[0,2,4]},net,[model]).error)
+})
+
+test('eight-track branch station keeps inner and outer paths physically separate and persists its wiring',()=>{
+ const routes=[{id:'g',name:'경의선',stations:['A','B','G']},{id:'s',name:'서해선',stations:['B','S']}],ids=['A','G','S'].map(n=>sectionKey('B',n)),all=defaultTrackConfig(4);all.tracks=all.tracks.map(t=>({...t,types:['전철']}))
+ const segments=Object.fromEntries(ids.map(id=>[id,all]))
+ const rowOf=(sectionId,stationIds,trackIds)=>({sectionId,lanes:stationIds.map((stationTrackId,i)=>({stationTrackId,trackId:trackIds[i]}))})
+ const layout={trackCount:8,tracks:Array.from({length:8},(_,i)=>({id:i+1,direction:i%2?'up':'down',left:'high'})),approachLinks:[rowOf(ids[0],[1,2,3,4,5,6,7,8],[1,2,1,2,3,4,3,4]),rowOf(ids[1],[1,2,7,8],[1,2,3,4]),rowOf(ids[2],[3,4,5,6],[1,2,3,4])]}
+ const source=normalizeRailNetworkDraft({railRoutes:routes,railNodeSettings:{B:{type:'station',stationLayout:layout}},railSegmentSettings:segments,railTrains:[model],railTimetables:[]})
+ const net=buildRailNetwork(source.railRoutes,source.railSegmentSettings,source.railNodeSettings),b=net.stations.find(n=>n.name==='B'),leg=(to,id)=>({sectionId:sectionKey('B',to),trackCount:4,trackId:id,from:'B',to,travelDirection:'down'})
+ assert.deepEqual(railStationAccessibleTracks(b,leg('G',1),net.sections,model,'pass'),[1])
+ assert.deepEqual(railStationAccessibleTracks(b,leg('S',1),net.sections,model,'pass'),[3])
+ assert.deepEqual(railStationAccessibleTracks(b,leg('G',3),net.sections,model,'pass'),[7])
+ const service=(to,stop)=>({...row,path:['A','B',to,'B','A'],legs:Array.from({length:4},()=>({trackId:1,minutes:1,autoMinutes:true})),dwell:[0,1,0,1,0],turnIndex:2,turnMode:'station',autoRoute:true,stopTracks:[0,stop,0,0,0]})
+ const g=resolveRailTimetable(service('G',7),net,[model]),s=resolveRailTimetable(service('S',5),net,[model])
+ assert.equal(g.error,undefined);assert.equal(g.calls[1].platformTrack,7);assert.equal(s.error,undefined);assert.equal(s.calls[1].platformTrack,5)
+ assert.ok(resolveRailTimetable(service('S',7),net,[model]).error)
+ assert.ok(resolveRailTimetable({...service('S',0),path:['G','B','S','B','G']},net,[model]).error)
+ const profiles=railStationProfiles(net),point=name=>({x:name==='A'?0:name==='B'?150:300,y:name==='S'?200:0}),out=net.sections.find(e=>e.id===ids[1]),points=railTrackPoints(out,5,point,profiles)
+ assert.equal(points[0].y,profiles.get('B').tracks.find(t=>t.id===7).offset)
+ const gmove=g.intervals.find(l=>!l.dwell&&l.from==='B'&&l.to==='G');assert.equal(railLegPoints(out,gmove,point,null,profiles)[0].y,profiles.get('B').tracks.find(t=>t.id===7).offset)
+ const extended=upsertRailRoute(source,{...routes[0],stations:['A','X','B','G']});assert.ok(extended.railNodeSettings.B.stationLayout.approachLinks.some(r=>r.sectionId===sectionKey('B','X')))
+})
+
+test('a waypoint uses its drawn non-stopping junction lanes',()=>{
+ const routes=[{id:'trunk',name:'본선',stations:['A','J','B']},{id:'branch',name:'분기',stations:['J','C']}],ids=['A','B','C'].map(n=>sectionKey(n,'J'))
+ const settings=Object.fromEntries(ids.map(id=>[id,defaultTrackConfig(2)]))
+ const links=(sectionId,lanes)=>({sectionId,lanes:lanes.map(([stationTrackId,trackId])=>({stationTrackId,trackId}))})
+ const nodes={J:{type:'junction',stationLayout:{trackCount:4,tracks:[{id:1,direction:'down'},{id:2,direction:'up'},{id:3,direction:'down'},{id:4,direction:'up'}],approachLinks:[links(ids[0],[[1,1],[2,2],[3,1],[4,2]]),links(ids[1],[[1,1],[2,2]]),links(ids[2],[[3,1],[4,2]])]}}}
+ const net=buildRailNetwork(routes,settings,nodes),service={...row,path:['A','J','C','J','A'],legs:Array.from({length:4},()=>({trackId:1,minutes:1,autoMinutes:true})),dwell:[0,0,0,0,0],turnIndex:2,turnMode:'station',autoRoute:true}
+ const plan=resolveRailTimetable(service,net,[model]);assert.equal(plan.error,undefined)
+ assert.equal(plan.calls[1].stop,false);assert.equal(plan.calls[1].platformTrack,3);assert.equal(plan.calls[3].platformTrack,4)
+ assert.equal(railStationProfiles(net).get('J').type,'junction')
+ assert.equal(railStationDecorations(net,railStationProfiles(net),name=>({x:name==='A'?0:name==='J'?150:300,y:name==='C'?200:0})).platforms.filter(p=>p.id.startsWith('J:')).length,0)
 })

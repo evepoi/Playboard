@@ -1,6 +1,6 @@
 // Illustrative traffic until the actual fleet and timetable exist.
 // Each configured inter-location track is a preview block, not real signalling.
-import {railTrackBlockRanges,railBlockAt,railBoundaryBlockKey} from './rail-network.mjs'
+import {railTrackBlockRanges,railBlockAt,railBoundaryBlockKey,railExplicitApproach} from './rail-network.mjs'
 import {PREVIEW_TRAIN_KINDS,previewTrainKind,railPreviewLegend,normalizeRailTrainList,normalizeRailPreviewSettings} from './rail-trains.mjs'
 import {railStationCanStop,railStationLaneKey,terminalCrossoverTrack,railStationTrackOptions,railStationAccessibleTracks,stationTransitionPairs} from './rail-preview-geometry.mjs'
 export {PREVIEW_TRAIN_KINDS,previewTrainKind}
@@ -34,6 +34,21 @@ function meetingStations(names,paths,nodes,edges,models={}){
   return a&&b&&[a.incoming,a.outgoing,b.incoming,b.outgoing].some(l=>l.single)&&a.lanes.some(x=>b.lanes.some(y=>x!==y))
  }).sort((a,b)=>Math.abs(names.indexOf(a)-(names.length-1)/2)-Math.abs(names.indexOf(b)-(names.length-1)/2))
 }
+function manualPreviewPath(names,edges,nodes,kind,preferred,direction){
+ const ordered=direction==='forward'?names:[...names].reverse(),edgeList=[...edges.values()]
+ let states=[{last:null,legs:[],cost:0}]
+ const allowed=(node,leg,operation)=>railStationAccessibleTracks(node,{...leg,direction},edgeList,kind,operation)
+ for(let i=1;i<ordered.length;i++){
+  const from=ordered[i-1],to=ordered[i],edge=edges.get(key(from,to));if(!edge)return []
+  const node=nodes.get(from),next=[]
+  for(const track of candidates(edge,from,kind)){const leg=makeLeg(edge,track,from,to,kind);let best=null
+   for(const state of states){if(node?.stationLayout?.approachLinks?.length){const leaving=allowed(node,leg,state.last?'pass':'either');if(!leaving.length||state.last&&!allowed(node,state.last,'pass').some(id=>leaving.includes(id)))continue}
+    const cost=state.cost+(preferred[i-1]?.trackId===track.id?0:1)+track.id/1000;if(!best||cost<best.cost)best={last:leg,legs:[...state.legs,leg],cost}
+   }if(best)next.push(best)
+  }states=next;if(!states.length)return []
+ }
+ const end=nodes.get(ordered.at(-1));return states.filter(v=>!end?.stationLayout?.approachLinks?.length||allowed(end,v.last,'either').length).sort((a,b)=>a.cost-b.cost)[0]?.legs??[]
+}
 function makePlan(names,edges,nodes,kind){
  const forward=[],reverse=[]
  let allForward=true,allReverse=true
@@ -47,9 +62,10 @@ function makePlan(names,edges,nodes,kind){
   if(!y)allReverse=false;else reverse.unshift(makeLeg(edge,y,to,from,kind))
  }
  if(!allForward&&!allReverse)return null
- const paths={forward:allForward?forward:[],reverse:allReverse?reverse:[]}
- const both=allForward&&allReverse
- const constrained=both&&forward.some((leg,i)=>leg.single||reverse[reverse.length-1-i].single)
+ const manual=names.some(n=>nodes.get(n)?.stationLayout?.approachLinks?.length),paths={forward:allForward?(manual?manualPreviewPath(names,edges,nodes,kind,forward,'forward'):forward):[],reverse:allReverse?(manual?manualPreviewPath(names,edges,nodes,kind,reverse,'reverse'):reverse):[]}
+ if(!paths.forward.length&&!paths.reverse.length)return null
+ const both=!!paths.forward.length&&!!paths.reverse.length
+ const constrained=both&&paths.forward.some((leg,i)=>leg.single||paths.reverse[paths.reverse.length-1-i].single)
  const passingStations=constrained?meetingStations(names,paths,nodes,edges,{forward:kind,reverse:kind}):[],meeting=passingStations[0]??null
  return {paths,both,constrained,meeting,passingStations,kind:kind.id,kinds:{forward:kind.id,reverse:kind.id},models:{forward:kind,reverse:kind}}
 }
@@ -177,7 +193,7 @@ function freeStationLane(preview,train,leg,name,origin=false,allowBusy=false){
  // platform into a connected fan/X instead of relocating to a different lane.
  if(held&&train.index>0){if(!accessible.includes(held))return null;return {track:held,slot:train.stationSlot}}
  if(held&&(accessible.includes(held)||leg.terminalArrivalTrack))return {track:held,slot:train.stationSlot}
- if(!accessible.length){if(node?.stationLayout?.tracks?.length&&['station','passing'].includes(node.type))return null;return {track:null,slot:stationLane(preview,train,leg,name)}}
+ if(!accessible.length){if(node?.stationLayout?.tracks?.length&&(['station','passing'].includes(node.type)||railExplicitApproach(node.stationLayout,leg.sectionId)!==null))return null;return {track:null,slot:stationLane(preview,train,leg,name)}}
  if(!origin){
   const next=train.paths[train.direction]?.[train.index+1]
   if(next&&next.from===name){

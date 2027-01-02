@@ -89,7 +89,7 @@ function migrateNodeApproaches(settings,replacements){
   if(!node)return [name,node]
   const mapRow=row=>({...row,sectionId:remapApproach(name,row.sectionId,replacements)})
   const layout=node.stationLayout
-  return [name,{...node,...(node.platformTracks?{platformTracks:node.platformTracks.map(mapRow)}:{}),...(node.sidingConnections?{sidingConnections:node.sidingConnections.map(mapRow)}:{}),...(layout?{stationLayout:{...layout,tracks:(layout.tracks??[]).map(t=>t.approach?{...t,approach:remapApproach(name,t.approach,replacements)}:t),turnbacks:Object.fromEntries(Object.entries(layout.turnbacks??{}).map(([dir,t])=>[dir,{...t,approach:remapApproach(name,t.approach,replacements)}]))}}:{})}]
+  return [name,{...node,...(node.platformTracks?{platformTracks:node.platformTracks.map(mapRow)}:{}),...(node.sidingConnections?{sidingConnections:node.sidingConnections.map(mapRow)}:{}),...(layout?{stationLayout:{...layout,...(layout.approachLinks?{approachLinks:layout.approachLinks.map(mapRow)}:{}),tracks:(layout.tracks??[]).map(t=>t.approach?{...t,approach:remapApproach(name,t.approach,replacements)}:t),turnbacks:Object.fromEntries(Object.entries(layout.turnbacks??{}).map(([dir,t])=>[dir,{...t,approach:remapApproach(name,t.approach,replacements)}]))}}:{})}]
  }))
 }
 export function upsertRailRoute(save,draft){

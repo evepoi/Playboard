@@ -57,6 +57,18 @@ export function stationTrainRuleAllows(track,model,operation='pass'){
  if(!rule||rule.mode==='all')return true
  return rule.mode==='selected'&&rule.trainIds?.includes(model.modelId??model.id)
 }
+// Explicit per-approach links are opt-in. An absent row keeps legacy automatic
+// fan mapping; an empty explicit row means physically disconnected.
+export function normalizeRailApproachLinks(input,tracks){
+ if(!Array.isArray(input))return []
+ const valid=new Set(tracks.filter(t=>!['siding','turnback'].includes(t.role)&&t.end!=='terminal').map(t=>t.id)),groups=new Map()
+ for(const row of input){const id=row?.sectionId;if(typeof id!=='string'||!id||id.length>600||!Array.isArray(row.lanes))continue
+  const lanes=new Map();for(const l of row.lanes){if(valid.has(l?.stationTrackId)&&Number.isInteger(l.trackId)&&l.trackId>=1&&l.trackId<=4)lanes.set(l.stationTrackId,{stationTrackId:l.stationTrackId,trackId:l.trackId})}
+  groups.set(id,{sectionId:id,lanes:[...lanes.values()].sort((a,b)=>a.stationTrackId-b.stationTrackId)})
+ }
+ return [...groups.values()].sort((a,b)=>a.sectionId.localeCompare(b.sectionId))
+}
+export function railExplicitApproach(layout,id){return layout?.approachLinks?.find(a=>a.sectionId===id)?.lanes??null}
 export function normalizeStationLayout(input,type='station'){
  if(!input||typeof input!=='object'||Array.isArray(input))return null
  const count=Number(input.trackCount)
@@ -73,7 +85,7 @@ export function normalizeStationLayout(input,type='station'){
   if(role==='passing'){track.hasPlatform=typeof t?.hasPlatform==='boolean'?t.hasPlatform:[left,right].some(x=>['high','low','mixed'].includes(x));track.platformDirection=['up','down','both'].includes(t?.platformDirection)?t.platformDirection:'both'}
   else if(role!=='siding'){if(t?.hasPlatform===true&&[left,right].includes('unspecified')&&!['high','low','mixed'].some(k=>k===left||k===right))track.hasPlatform=true;if(['up','down','both'].includes(t?.platformDirection))track.platformDirection=t.platformDirection}
   if(role!=='siding'){const stopRule=normalizeStationTrainRule(t?.stopRule),passRule=normalizeStationTrainRule(t?.passRule);if(stopRule)track.stopRule=stopRule;if(passRule)track.passRule=passRule}
-  if(role==='passing'&&!track.hasPlatform||type==='passing'||role==='siding'){track.left='none';track.right='none';delete track.leftOrder;delete track.rightOrder;if(role==='passing')track.hasPlatform=false}
+  if(role==='passing'&&!track.hasPlatform||type==='passing'||type==='junction'||role==='siding'){track.left='none';track.right='none';delete track.leftOrder;delete track.rightOrder;if(role==='passing')track.hasPlatform=false}
   return track
  })
  const turnbacks={}
@@ -83,7 +95,8 @@ export function normalizeStationLayout(input,type='station'){
   const count=enabled?Math.max(1,approachTracks.filter(t=>t.role==='turnback').length||Math.min(STATION_TRACK_MAX,n)):0
   turnbacks[direction]={count,approach:count&&typeof raw?.approach==='string'?raw.approach:'',trackIds:count&&Array.isArray(raw?.trackIds)?[...new Set(raw.trackIds.filter(id=>Number.isInteger(id)&&id>=1&&id<=trackCount))].sort((a,b)=>a-b):[],...(count&&/^(left|right|between:[1-3])$/.test(raw?.position??'')?{position:raw.position}:{}),...(approachTracks.some(t=>t.role==='turnback')?{approachTracks}:{}),...(count&&['branch','crossover'].includes(raw?.connection)?{connection:raw.connection}:{})}
  }
- return {trackCount,tracks,turnbacks,...(isStationType(type)&&Object.hasOwn(STATION_PLATFORM_SEQUENCES,input.platformSequence)?{platformSequence:input.platformSequence}:{})}
+ const approachLinks=type==='turnback'?[]:normalizeRailApproachLinks(input.approachLinks,tracks)
+ return {trackCount,tracks,turnbacks,...(approachLinks.length?{approachLinks}:{}),...(isStationType(type)&&Object.hasOwn(STATION_PLATFORM_SEQUENCES,input.platformSequence)?{platformSequence:input.platformSequence}:{})}
 }
 // Side orientation is fixed from the up-direction view; reverse the sides for down trains.
 export function stationTrackPlatforms(track,direction){
@@ -184,7 +197,7 @@ export function normalizeNodeConfig(input){
    if(index<0)platformTracks.push(item);else platformTracks[index]=item
   }
  }
- const stationLayout=isTrackLayoutType(type)?normalizeStationLayout(input?.stationLayout??(type==='turnback'?{trackCount:Math.min(STATION_TRACK_MAX,Math.max(1,Number(input?.sidingCount)||1))}:null),type):null
+ const stationLayout=(isTrackLayoutType(type)||type==='junction'&&input?.stationLayout?.approachLinks?.length)?normalizeStationLayout(input?.stationLayout??(type==='turnback'?{trackCount:Math.min(STATION_TRACK_MAX,Math.max(1,Number(input?.sidingCount)||1))}:null),type):null
  if((type==='passing'||type==='turnback')&&stationLayout){
   for(const t of stationLayout.tracks){t.left='none';t.right='none'}
   for(const direction of ['up','down'])stationLayout.turnbacks[direction]={count:0,approach:'',trackIds:[]}
@@ -269,11 +282,12 @@ export function updateTrackConfig(save,id,config){
  let normalized=normalizeTrackConfig(config);if(current&&physical&&current[0]===physical[1]&&current[1]===physical[0])normalized={...normalized,tracks:normalized.tracks.map(t=>({...t,direction:t.direction==='forward'?'reverse':t.direction==='reverse'?'forward':'both'}))}
  return {...save,railSegmentSettings:{...(existing&&typeof existing==='object'&&!Array.isArray(existing)?existing:{}),[id]:{...normalized,...endpoints}}}
 }
-export function updateNodeConfig(save,name,config,{transferOnly=false}={}){
+export function updateNodeConfig(save,name,config,{transferOnly=false,layoutOnly=false}={}){
  if(typeof name!=='string'||!name.trim())throw Error('역이나 웨이포인트를 선택해 주세요.')
  const old=save?.railNodeSettings
  const previous=Object.hasOwn(old??{},name)?old[name]:null
  if(transferOnly){const {transfer,transferGroup,...rest}=previous??{};config={...rest,transfer:config?.transfer,transferGroup:config?.transferGroup}}
+ if(layoutOnly)config={...previous,type:config?.type??previous?.type??'station',stationLayout:config?.stationLayout}
  return {...save,railNodeSettings:{...(old&&typeof old==='object'&&!Array.isArray(old)?old:{}),[name]:normalizeNodeConfig(config)}}
 }
 // Transfer groups are visual-only relationships; never insert them in network.sections.

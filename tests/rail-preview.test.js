@@ -245,3 +245,11 @@ test('appending unopened stations preserves trains and never previews beyond the
  assert.deepEqual(next.trains.map(t=>t.id),ids);assert.deepEqual(next.trains.map(t=>[t.id,t.progress,t.station]),positions)
  simulate(next,100,x=>assert.ok(x.trains.every(t=>t.station!=='C'&&t.leg?.to!=='C')))
 })
+
+test('preview selects the explicitly connected common mainline at a drawn waypoint branch',()=>{
+ const routes=[{id:'r',name:'분기 운행',stations:['A','J','C']}],aj=sectionKey('A','J'),jc=sectionKey('J','C'),common=defaultTrackConfig(4);common.tracks=common.tracks.map(t=>({...t,types:['전철']}))
+ const net=buildRailNetwork(routes,{[aj]:common,[jc]:defaultTrackConfig(2)},{J:{type:'junction',stationLayout:{trackCount:4,tracks:[{id:1,direction:'down'},{id:2,direction:'up'},{id:3,direction:'down'},{id:4,direction:'up'}],approachLinks:[{sectionId:aj,lanes:[1,2,3,4].map(id=>({stationTrackId:id,trackId:id}))},{sectionId:jc,lanes:[{stationTrackId:3,trackId:1},{stationTrackId:4,trackId:2}]}]}}})
+ const preview=createRailPreview(routes,net,42)
+ assert.ok(preview.trains.length>0);assert.ok(preview.trains.every(t=>t.paths.forward[0].trackId===3&&t.paths.reverse.at(-1).trackId===4))
+ let passed=false;simulate(preview,25,p=>{if(p.trains.some(t=>t.leg?.from==='J'&&t.leg.to==='C'))passed=true});assert.ok(passed)
+})

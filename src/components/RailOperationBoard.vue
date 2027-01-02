@@ -6,9 +6,11 @@ import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,RAIL_T
 import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall,railRetiringTerminalNeeded} from '../lib/rail-timetable.mjs'
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
-const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true},trainModels:{type:Array,default:()=>[]},previewSettings:{type:Object,default:()=>({enabled:true,density:'normal'})},timetables:{type:Array,default:()=>[]},standardClock:{type:Function,default:()=>Date.now()}})
+const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true},trainModels:{type:Array,default:()=>[]},previewSettings:{type:Object,default:()=>({enabled:true,density:'normal'})},timetables:{type:Array,default:()=>[]},standardClock:{type:Function,default:()=>Date.now()},gridMode:Boolean})
 const layout=computed(()=>layoutRailNetwork(props.routes,props.network))
-const VIEW_KEY='playboard-rail-preview-view-v1'
+const worldColors=['#54c99a','#63a8eb','#ed9f57','#c18be8','#e1c75b','#ea8296','#67d1d8','#a6cf73','#a9a3f4','#eaacbd','#93bfd7','#d9a873']
+function routeColor(name){const index=props.routes.findIndex(r=>r.name===name);return worldColors[(index<0?0:index)%worldColors.length]}
+const VIEW_KEY=props.gridMode?'playboard-rail-world-view-v1':'playboard-rail-preview-view-v1'
 function loadView(){
  try{
   const saved=JSON.parse(sessionStorage.getItem(VIEW_KEY)||'null')
@@ -24,7 +26,7 @@ function loadView(){
   selectedSection:props.network.sections.find(s=>s.a+' ↔ '+s.b+' 선로 정보'===section?.getAttribute('aria-label'))?.id??null,
   top:scroll?.scrollTop??0,left:scroll?.scrollLeft??0}
 }
-const savedView=loadView(),networkScroll=ref(null)
+const savedView=loadView(),networkScroll=ref(null),gridZoom=ref([.25,.5,.75,1,1.25,1.5].includes(savedView.zoom)?savedView.zoom:1)
 const selected=ref(props.network.stations.some(n=>n.name===savedView.selected&&n.type==='station')?savedView.selected:null)
 watch(()=>props.network.stations,nodes=>{if(!nodes.some(n=>n.name===selected.value&&n.type==='station'))selected.value=null})
 const station=computed(()=>props.network.stations.find(n=>n.name===selected.value))
@@ -37,9 +39,9 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
 function selectStation(name){if(props.network.stations.some(n=>n.name===name&&n.type==='station')){selected.value=name;saveView()}}
 const profiles=computed(()=>railStationProfiles(props.network,{includeLegacyAttached:true}))
 const maxExtent=computed(()=>Math.max(0,...[...profiles.value.values()].map(p=>p.extent+Math.max(0,...Object.values(p.turnbacks).map(t=>t.count?10+(Math.min(t.count,8)-1)*3.5:0)))))
-const stepX=142,padX=78
-const stepY=computed(()=>Math.max(180,2*maxExtent.value+155))
-const padY=computed(()=>Math.max(42,maxExtent.value+14))
+const stepX=props.gridMode?160:142,padX=props.gridMode?80:78
+const stepY=computed(()=>{const v=Math.max(180,2*maxExtent.value+155);return props.gridMode?Math.ceil(v/16)*16:v})
+const padY=computed(()=>{const v=Math.max(42,maxExtent.value+14);return props.gridMode?Math.ceil(v/16)*16:v})
 const width=computed(()=>Math.max(320,(layout.value.height-1)*stepY.value+padY.value+maxExtent.value+166))
 const height=computed(()=>Math.max(160,(layout.value.width-1)*stepX+2*padX))
 const mapSize=computed(()=>({width:width.value+'px',height:height.value+'px'}))
@@ -65,7 +67,7 @@ const frame=ref(0)
 function saveView(){
  try{
   const scroll=networkScroll.value
-  sessionStorage.setItem(VIEW_KEY,JSON.stringify({selected:selected.value,top:scroll?.scrollTop??0,left:scroll?.scrollLeft??0,preview:captureRailPreview(preview)}))
+  sessionStorage.setItem(VIEW_KEY,JSON.stringify({selected:selected.value,top:scroll?.scrollTop??0,left:scroll?.scrollLeft??0,zoom:gridZoom.value,preview:captureRailPreview(preview)}))
  }catch{}
 }
 watch([()=>props.routes,()=>props.network,()=>props.trainModels,()=>effectivePreviewSettings.value],()=>{
@@ -147,14 +149,15 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
  <section class="rail-board" aria-label="철도 운영판">
   <div v-if="!routes.length" class="empty">노선 에디터에서 노선을 등록하면 이곳에 표시됩니다.</div>
   <template v-else>
-   <div class="network-head"><strong>철도망</strong><span>{{routes.length}}개 공용구간 · {{network.stations.filter(n=>n.type==='station').length}}개 운영역<template v-if="network.stations.some(n=>n.type==='construction')"> · {{network.stations.filter(n=>n.type==='construction').length}}개 건설중</template> · {{network.stations.filter(n=>n.type==='depot').length}}개 차고지 · {{network.stations.filter(n=>isSidingType(n.type)).length}}개 유치시설 · {{network.sections.length}}개 선로 구간</span></div>
-   <div class="route-index" aria-label="공용구간 목록"><span v-for="r in routes" :key="r.id">{{r.name}}</span></div>
+   <div class="network-head"><strong>{{gridMode?'철도 월드판':'철도망'}}</strong><span>{{routes.length}}개 공용구간 · {{network.stations.filter(n=>n.type==='station').length}}개 운영역<template v-if="network.stations.some(n=>n.type==='construction')"> · {{network.stations.filter(n=>n.type==='construction').length}}개 건설중</template> · {{network.stations.filter(n=>n.type==='depot').length}}개 차고지 · {{network.stations.filter(n=>isSidingType(n.type)).length}}개 유치시설 · {{network.sections.length}}개 선로 구간</span></div>
+   <div class="route-index" aria-label="공용구간 목록"><span v-for="r in routes" :key="r.id" :style="gridMode?{borderColor:routeColor(r.name),color:routeColor(r.name)}:null">{{r.name}}</span></div>
    <div class="preview-status" aria-label="시범 운행 현황"><span class="preview-dot"></span><strong>{{timetableMode?'시간표 운행':previewSettings.enabled?'시범 운행':'시범 운행 중지'}}</strong><span>{{timetableMode?'표준시간 기준':'시간표 미설정'}} · {{previewTrains.length}}편성 · 대기/정차 {{waitingCount}}</span><span>↓ 순방향 {{directionCounts.forward}} · ↑ 역방향 {{directionCounts.reverse}}</span></div>
    <div v-if="directionWarnings.length" class="direction-warnings" aria-label="운행 방향 제한"><div v-for="(w,i) in directionWarnings" :key="w.route+w.direction+i"><strong>{{w.route}} · {{w.reason??((w.direction==='forward'?'순방향':'역방향')+' '+(w.partials?'부분 운행':'운행 불가'))}}</strong><span v-if="!w.reason">{{w.blocked.length?w.blocked.join(' · '):'전 구간 공통 허용 열차 종류 없음'}}</span></div><small>노선 설정의 선로별 통행 방향과 허용 열차를 확인하세요.</small></div>
    <div class="train-kind-legend" aria-label="열차 도식 종류"><span v-for="kind in legendModels" :key="kind.modelId??kind.id"><svg width="36" height="16" viewBox="-18 -8 36 16" :style="{width:'36px',height:'16px'}" aria-hidden="true"><RailPreviewGlyph :kind="kind.id" /></svg>{{kind.label}}</span><span v-if="!legendModels.length">{{timetableMode?'유효한 시간표 없음':previewSettings.enabled?'등장 허용 열차 없음':'시범 운행 중지'}}</span></div>
    <div class="network-legend"><span>○ 운영중역</span><span>◌ 건설중역</span><span>⊗ 폐역</span><span>◇ 웨이포인트</span><span>▱ 대피신호장</span><span>□ 차고지</span><span>▤ 유치선</span><span>⇄ 회차유치선</span><span v-if="layout.transferLinks.length">금색 점선: 환승 연결</span><span>금색: 공용구간</span><span>청록: 폐색 점유 · 복선 1km</span><span>보라색: 대피·유치·회차선</span><span>황색/하늘색: 고상/저상홈 · 회색: 승강장</span></div>
+   <label v-if="gridMode" class="grid-zoom">월드판 확대율<select v-model.number="gridZoom" aria-label="월드판 확대율" @change="saveView"><option v-for="z in [.25,.5,.75,1,1.25,1.5]" :key="z" :value="z">{{z*100}}%</option></select></label>
    <div ref="networkScroll" class="network-scroll" data-pb-scroll="rail-network" aria-label="공용 철도망">
-    <div class="network-plane" :style="mapSize">
+    <div class="network-plane" :class="{'world-grid':gridMode}" :style="gridMode?{...mapSize,zoom:gridZoom}:mapSize">
      <svg class="track-map" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="mapSize" aria-label="철도 선로">
       <g class="transfer-connections" aria-hidden="true"><path v-for="link in layout.transferLinks" :key="JSON.stringify([link.group,link.from,link.to])" class="transfer-connection" :d="railPointsPath([boardPoint(link.from),boardPoint(link.to)])"><title>{{link.group}} 환승 · {{link.from}} ↔ {{link.to}} (선로 연결 없음)</title></path></g>
       <g class="station-geometry" aria-hidden="true">
@@ -166,7 +169,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
       </g>
       <g v-for="edge in network.sections" :key="edge.id" aria-hidden="true">
        <title>{{edge.a}} ↔ {{edge.b}} · {{TRACK_LABELS[edge.trackCount]}} · {{edge.routes.join(', ')}}</title>
-       <path v-for="(offset,index) in offsets(edge.trackCount)" :key="offset" :d="path(edge,offset)" :class="{'shared':edge.routes.length>1}" /><path v-for="block in trackBlocks.get(edge.id).filter(b=>blocks.has(b.key))" :key="block.key" :d="block.d" class="reserved" />
+       <path v-for="(offset,index) in offsets(edge.trackCount)" :key="offset" :d="path(edge,offset)" :class="{'shared':edge.routes.length>1,'world-route':gridMode}" :style="gridMode?{'--route-color':routeColor(edge.routes[0])}:null" /><path v-for="block in trackBlocks.get(edge.id).filter(b=>blocks.has(b.key))" :key="block.key" :d="block.d" class="reserved" />
       </g>
       <g class="station-geometry" aria-hidden="true"><path v-for="item in stationDecorations.platforms" :key="item.id" :class="'station-platform-'+item.kind" :d="localPath(item.points)" /></g>
      </svg>
@@ -192,7 +195,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
 <style scoped>
 .rail-board{display:grid;gap:12px;min-width:0}.empty{font-size:12px;color:#aab8ca;padding:14px 0}.network-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}.network-head strong{font-size:16px;color:#f2e3c2}.network-head span{font-size:12px;color:#aab8ca}.route-index{display:flex;gap:6px;flex-wrap:wrap}.route-index span{background:#253347;border:1px solid #45546a;border-radius:5px;padding:4px 7px;color:#b9c7d8;font-size:12px}
 .network-scroll{overflow:auto;scrollbar-width:none;min-width:0;max-height:70dvh;border:1px solid #344154;background:#172131;border-radius:10px}.network-scroll::-webkit-scrollbar{display:none}.network-plane{position:relative;min-width:100%}
-.track-map{position:absolute;inset:0;max-width:none;overflow:visible;pointer-events:none;stroke:none}.track-map path{fill:none;stroke:#7c9db9;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}.track-map path.shared{stroke:#d8b97e}.track-map path.transfer-connection{stroke:#d8b97e;stroke-width:2;stroke-dasharray:4 5;opacity:.8}.track-map path.active{stroke:#f6ead2}.track-map g,.track-map .hit-track{pointer-events:none;cursor:default}.network-legend{display:flex;gap:7px 12px;flex-wrap:wrap;color:#aab8ca;font-size:13px;line-height:1.45}
+.grid-zoom{display:flex;align-items:center;gap:8px;font:12px system-ui;color:#b9c7d8}.grid-zoom select{background:#101722;color:#e8edf5;border:1px solid #45546a;border-radius:6px;padding:5px 8px;width:auto}.network-plane.world-grid{background-color:#111b29;background-image:linear-gradient(to right,#9ab8d017 1px,transparent 1px),linear-gradient(to bottom,#9ab8d017 1px,transparent 1px),linear-gradient(to right,#9ab8d029 1px,transparent 1px),linear-gradient(to bottom,#9ab8d029 1px,transparent 1px);background-size:16px 16px,16px 16px,80px 80px,80px 80px}.track-map{position:absolute;inset:0;max-width:none;overflow:visible;pointer-events:none;stroke:none}.track-map path{fill:none;stroke:#7c9db9;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round} .track-map path.shared{stroke:#d8b97e}.track-map path.world-route{stroke:var(--route-color);stroke-width:2.3}.track-map path.world-route.shared{stroke:#d8b97e}.track-map path.transfer-connection{stroke:#d8b97e;stroke-width:2;stroke-dasharray:4 5;opacity:.8}.track-map path.active{stroke:#f6ead2}.track-map g,.track-map .hit-track{pointer-events:none;cursor:default}.network-legend{display:flex;gap:7px 12px;flex-wrap:wrap;color:#aab8ca;font-size:13px;line-height:1.45}
 .station{position:absolute;transform:translate(-9px,-9px);appearance:none;display:block;padding:0;margin:0;width:18px;height:18px;min-height:0;min-width:0;max-width:18px;background:transparent;border:0;color:#e8edf5;font:600 12px/1.35 system-ui;white-space:normal;overflow-wrap:anywhere;z-index:1;box-shadow:none;pointer-events:auto}.station>span{pointer-events:auto}.station>span:not(.station-node){position:absolute;left:var(--station-label-offset,25px);top:0;display:block;width:max-content;max-width:136px;padding:0 3px;background:#172131;text-align:left;border-radius:3px}.station:active{transform:translate(-9px,-9px)}.station-node{display:block;box-sizing:border-box;width:18px;height:18px;border:3px solid #83a6c3;border-radius:50%;background:#172131}.station.transfer .station-node{border-color:#d8b97e}.transfer-label{display:inline-block;color:#d8b97e;font-size:10px;margin-left:5px;white-space:nowrap}.station.closed .station-node{border-color:#8590a0;position:relative}.station.closed .station-node::after{content:'×';position:absolute;inset:-3px;text-align:center;color:#8590a0;font-size:15px;line-height:18px}.station.closed{color:#9aa6b4}.station.junction .station-node{border-radius:2px;transform:rotate(45deg);border-color:#d8b97e}.station.chosen .station-node{background:#d8b97e;box-shadow:0 0 0 3px #d8b97e44}.station-info{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid #344154;border-radius:8px;background:#172131}.station-info strong{color:#f2e3c2}.station-info span{font-size:12px;color:#aab8ca}.section-detail{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}.track-detail{display:flex;gap:8px 16px;flex-wrap:wrap;border-top:1px solid #344154;padding:8px 0 2px;align-items:center}.track-detail strong{font-size:12px}
 .station.depot .station-node{border-radius:2px;border-color:#8fcbb6}.station.depot{color:#8fcbb6}.platform-summary{flex:1 0 100%;min-width:0;display:grid;gap:3px}
 .station.siding .station-node,.station.turnback .station-node{border-radius:2px;border-color:#b8a4e1;position:relative}.station.siding .station-node::after,.station.turnback .station-node::after{position:absolute;inset:-2px;text-align:center;font-size:13px;line-height:16px;color:#b8a4e1;content:'≡'}.station.turnback .station-node::after{content:'↔'}.station.siding,.station.turnback{color:#d3c5f3}.siding-count{display:block;font:500 11px/1.3 system-ui;color:#b8a4e1;margin:1px 0 0}

@@ -59,7 +59,7 @@ async function save(){if(!node.value||props.busy)return;try{if(['station','const
     <p>실제 연결된 인접 구간의 선로와 진입·출고 방향을 선택하세요. 본선 최대 4선과는 별도입니다.</p>
     <label v-for="row in sidingRows" :key="row.sectionId+':'+row.trackId+':'+row.direction" class="siding-option"><input type="checkbox" :checked="row.enabled" @change="toggleSiding(row,$event.target.checked)" /><span>{{row.direction==='toward'?'진입':'출고'}} · {{row.trackId}}번 선로 · {{row.label}}</span></label>
    </div>
-   <RailStationLayoutEditor v-if="layoutType" v-model="stationLayout" :network="network" :models="models" :name="node.name" :node-type="type" :pass-only="isPassing" :turnback-only="turnbackType" />
+   <RailStationLayoutEditor v-if="layoutType" v-model="stationLayout" :network="network" :models="models" :name="node.name" :node-type="type" :pass-only="isPassing" :turnback-only="turnbackType" hide-turnbacks />
    <div class="node-footer"><span v-if="notice" role="status">{{notice}}</span><span v-if="error" class="error" role="alert">{{error}}</span><button v-if="dirtyForm" type="button" :disabled="busy" @click="cancelEdit">편집 취소</button><button type="button" :disabled="busy" @click="save">위치 저장</button></div>
   </template>
  </section>

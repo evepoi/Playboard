@@ -1,5 +1,5 @@
 import {previewTrainKind} from './rail-trains.mjs'
-import {sectionKey,railTrackBlockRanges,railBlockAt,railBoundaryBlockKey} from './rail-network.mjs'
+import {sectionKey,railTrackBlockRanges,railBlockAt,railBoundaryBlockKey,railExplicitApproach} from './rail-network.mjs'
 import {railStationCanStop,railStationLaneKey,terminalCrossoverTrack,railStationTrackOptions,railStationAccessibleTracks,stationTrackForLeg,transitionThroatKey} from './rail-preview-geometry.mjs'
 const DAY=1440
 const clean=(v,max=120)=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=max&&!/[\x00-\x1f\x7f]/.test(v)?v.trim():null
@@ -58,7 +58,7 @@ export function findRailTimetablePath(network,from,to,model=null){
  if(model){
   const edges=new Map(network.sections.map(e=>[e.id,e])),pair=(a,b)=>JSON.stringify([a,b]),moves=(a,b)=>{const edge=edges.get(sectionKey(a,b));return allowedTimetableTracks(network,a,b,model).map(track=>({sectionId:edge.id,trackId:track.id,trackCount:edge.trackCount,from:a,to:b,travelDirection:(edge.topologyFrom??edge.a)===a?'down':'up'}))}
   function legalVisit(before,current,after){
-   const node=nodes.get(current);if(!node?.stationLayout?.tracks?.length||!['station','passing'].includes(node.type))return true
+   const node=nodes.get(current);if(!node?.stationLayout?.tracks?.length||!['station','passing'].includes(node.type)&&!node.stationLayout.approachLinks?.length)return true
    const one=(a,b)=>moves(a,current).some(incoming=>moves(current,b).some(outgoing=>{
     for(const stop of [false,true]){
      const options=leg=>stop?railStationTrackOptions(node,leg,network.sections,model,true):railStationAccessibleTracks(node,leg,network.sections,model,'pass')
@@ -96,7 +96,8 @@ export function railTimetableCommonSections(network,path){
 export function allowedTimetableTracks(network,from,to,model){
  const edge=network.sections.find(e=>e.id===sectionKey(from,to));if(!edge||!model)return []
  const direction=edge.a===from?'forward':'reverse',kind=previewTrainKind(model.kind)
- return edge.tracks.filter(t=>(t.direction==='both'||t.direction===direction)&&t.types.includes(kind.trackType))
+ const nodes=[from,to].map(name=>network.stations.find(n=>n.name===name))
+ return edge.tracks.filter(t=>(t.direction==='both'||t.direction===direction)&&t.types.includes(kind.trackType)&&nodes.every(n=>railExplicitApproach(n?.stationLayout,edge.id)===null||railStationAccessibleTracks(n,{sectionId:edge.id,trackCount:edge.trackCount,trackId:t.id,from,to,travelDirection:(edge.topologyFrom??edge.a)===from?'down':'up'},[edge],null,'either').length))
 }
 export function railTimetableTrackError(network,from,to,model,trackId){
  const edge=network.sections.find(e=>e.id===sectionKey(from,to)),label=from+' → '+to+' : '
@@ -169,7 +170,7 @@ function automaticVisitAllowed(row,network,model,i,incoming,outgoing,stop,ignore
  if(!node)return false
  const terminal=i===row.turnIndex||i===row.path.length-1,explicit=(stop||terminal)&&!ignoreStopTrack?row.stopTracks?.[i]??0:0,requiresPlatform=stop||!!explicit
  if(!node.stationLayout?.tracks?.length)return !explicit&&(!stop||railStationCanStop(node,model,incoming??outgoing,{allowUnconfigured:true}))
- if(!['station','passing'].includes(node.type))return !requiresPlatform
+ if(!['station','passing'].includes(node.type)&&!node.stationLayout.approachLinks?.length)return !requiresPlatform
  const ids=automaticVisitTracks(row,network,model,i,node,incoming,outgoing,requiresPlatform)
  return explicit?ids.includes(explicit):ids.length>0
 }
@@ -281,7 +282,7 @@ export function resolveRailTimetable(raw,network,models){
  const moves=intervals.filter(l=>!l.dwell),flexStation=new Set(),fixedStation=new Map()
  for(let i=0;i<row.path.length;i++){
   const node=nodes.get(row.path[i]),incoming=moves[i-1],outgoing=moves[i]
-  if(!['station','passing'].includes(node?.type)||i===row.turnIndex&&(row.turnMode!=='station'||outgoing?.terminalArrivalTrack))continue
+  if(!['station','passing'].includes(node?.type)&&!node?.stationLayout?.approachLinks?.length||i===row.turnIndex&&(row.turnMode!=='station'||outgoing?.terminalArrivalTrack))continue
   if(selectedStationTracks.has(i)){fixedStation.set(i,selectedStationTracks.get(i));continue}
   const stop=i>0&&row.dwell[i]>0,options=leg=>stop?railStationTrackOptions(node,leg,network.sections,model,true):railStationAccessibleTracks(node,leg,network.sections,model,(i===0||i===row.turnIndex||i===row.path.length-1)?'either':'pass'),a=incoming?options(incoming):null,b=outgoing?options(outgoing):null,ids=a&&b?a.filter(id=>b.includes(id)):a??b??[]
   if(node.stationLayout?.tracks?.length&&!ids.length)return {error:node.name+' : '+(stop?'정차 후 연결할 수 있는 승강장':'통과·진출입이 허용된 선로')+'를 찾을 수 없습니다.'}
