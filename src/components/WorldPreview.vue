@@ -6,7 +6,7 @@ import LunaProjectCard from './LunaProjectCard.vue'
 import RailRouteEditor from './RailRouteEditor.vue'
 import RailOperationBoard from './RailOperationBoard.vue'
 import {readRailRoutes,upsertRailRoute,removeRailRoute} from '../lib/rail-routes.mjs'
-import {buildRailNetwork,updateTrackConfig} from '../lib/rail-network.mjs'
+import {buildRailNetwork,updateTrackConfig,updateNodeConfig} from '../lib/rail-network.mjs'
 import {visibleProjectQueue} from '../lib/luna-project-schedule.mjs'
 import lunaNpcs from '../data/luna-npcs.json'
 import lunaDialogues from '../data/luna-dialogues.json'
@@ -30,7 +30,8 @@ function onNpcImageClosed(){selectedNpc.value=null;releaseImagePreview?.();relea
 const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
 const now=ref(props.standardClock()),world=ref(null)
 const railRoutes=computed(()=>readRailRoutes(world.value))
-const railNetwork=computed(()=>buildRailNetwork(railRoutes.value,world.value?.railSegmentSettings))
+const railNetwork=computed(()=>buildRailNetwork(railRoutes.value,world.value?.railSegmentSettings,world.value?.railNodeSettings))
+function saveNode(name,config){if(props.syncBusy)throw Error('동기화가 완료된 뒤 다시 시도해 주세요.');if(!railNetwork.value.stations.some(n=>n.name===name))throw Error('등록된 위치를 선택해 주세요.');updateRailSave(updateNodeConfig(world.value,name,config))}
 function saveSection(id,config){if(props.syncBusy)throw Error('동기화가 완료된 뒤 다시 시도해 주세요.');if(!railNetwork.value.sections.some(s=>s.id===id))throw Error('등록된 구간을 선택해 주세요.');updateRailSave(updateTrackConfig(world.value,id,config))}
 function updateRailSave(next){const saved=exportBoardSave(next,props.standardClock());writeBoardSave(localStorage,saved);world.value=saved}
 function saveRoute(draft){if(props.syncBusy)throw Error('동기화가 완료된 뒤 다시 시도해 주세요.');updateRailSave(upsertRailRoute(world.value,draft))}
@@ -117,7 +118,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <LunaProjectCard v-for="(project,index) in visibleProjects" :key="project.id" :project="project" :now="now" :number="index+1" />
      </div>
     </template>
-    <RailRouteEditor v-else-if="currentMenu==='rail-editor'" :routes="railRoutes" :busy="syncBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" />
+    <RailRouteEditor v-else-if="currentMenu==='rail-editor'" :routes="railRoutes" :busy="syncBusy" :save-route="saveRoute" :remove-route="removeRoute" :network="railNetwork" :save-section="saveSection" :save-node="saveNode" />
     <RailOperationBoard v-else-if="currentMenu==='rail'" :routes="railRoutes" :network="railNetwork" />
     <div v-else class="project-empty"><p>준비 중</p></div>
     </div>

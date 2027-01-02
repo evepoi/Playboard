@@ -2,8 +2,9 @@
 import {computed,ref,watch,onUnmounted} from 'vue'
 import {parseStationLines} from '../lib/rail-routes.mjs'
 import RailSectionEditor from './RailSectionEditor.vue'
+import RailNodeEditor from './RailNodeEditor.vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
-const props=defineProps({routes:{type:Array,required:true},busy:Boolean,saveRoute:{type:Function,required:true},removeRoute:{type:Function,required:true},network:{type:Object,required:true},saveSection:{type:Function,required:true}})
+const props=defineProps({routes:{type:Array,required:true},busy:Boolean,saveRoute:{type:Function,required:true},removeRoute:{type:Function,required:true},network:{type:Object,required:true},saveSection:{type:Function,required:true},saveNode:{type:Function,required:true}})
 const editId=ref(null),name=ref(''),stationsText=ref(''),notice=ref(''),error=ref('')
 const stations=computed(()=>parseStationLines(stationsText.value))
 const original=computed(()=>props.routes.find(r=>r.id===editId.value))
@@ -26,20 +27,21 @@ function remove(route){if(props.busy||!confirm(route.name+' 노선을 삭제할�
 <template>
  <div class="route-editor">
   <form class="route-form" @submit.prevent="submit">
-   <div class="section-head"><strong>{{editId?'노선 수정':'새 노선'}}</strong><button v-if="editId" type="button" @click="startNew">새 노선</button></div>
-   <label>노선명<input v-model="name" aria-label="노선명" placeholder="예: 경부선" required /></label>
-   <label>역명 순서<textarea v-model="stationsText" aria-label="역명 순서" placeholder="서울역&#10;용산역&#10;영등포역" rows="9" required /></label>
-   <div class="form-foot"><span>한 줄에 한 역 · {{stations.length}}개 역</span><button class="route-save" type="submit" :disabled="busy||!name.trim()||stations.length<2">{{editId?'수정 저장':'노선 저장'}}</button></div>
+   <div class="section-head"><strong>{{editId?'공용구간 수정':'새 공용구간'}}</strong><button v-if="editId" type="button" @click="startNew">새 구간</button></div>
+   <label>공용구간명<input v-model="name" aria-label="노선명" placeholder="예: 경부선 서울~수원" required /></label>
+   <label>역·갈림길 순서<textarea v-model="stationsText" aria-label="역명 순서" placeholder="서울역&#10;용산역&#10;영등포역" rows="9" required /></label>
+   <div class="form-foot"><span>한 줄에 한 위치 · {{stations.length}}개</span><button class="route-save" type="submit" :disabled="busy||!name.trim()||stations.length<2">{{editId?'수정 저장':'구간 저장'}}</button></div>
    <p v-if="error" class="error" role="alert">{{error}}</p><p v-if="notice" class="notice" role="status">{{notice}}</p>
   </form>
-  <section class="route-list" aria-label="저장된 노선">
-   <div class="section-head"><strong>등록 노선</strong><span>{{routes.length}}개</span></div>
-   <p v-if="!routes.length" class="empty">등록한 노선이 없습니다.</p>
+  <section class="route-list" aria-label="저장된 공용구간">
+   <div class="section-head"><strong>등록 공용구간</strong><span>{{routes.length}}개</span></div>
+   <p v-if="!routes.length" class="empty">등록한 공용구간이 없습니다.</p>
    <div v-for="r in routes" :key="r.id" class="saved-route" :class="{selected:editId===r.id}">
-    <div class="route-meta"><strong>{{r.name}}</strong><small>{{r.stations[0]}} ↔ {{r.stations.at(-1)}} · {{r.stations.length}}개 역</small></div>
+    <div class="route-meta"><strong>{{r.name}}</strong><small>{{r.stations[0]}} ↔ {{r.stations.at(-1)}} · {{r.stations.length}}개 위치</small></div>
     <button type="button" @click="edit(r)">수정</button><button type="button" class="delete" :aria-label="r.name+' 삭제'" :disabled="busy" @click="remove(r)">삭제</button>
    </div>
   </section>
+  <RailNodeEditor class="section-settings" :nodes="network.stations" :busy="busy" :save-node="saveNode" />
   <RailSectionEditor class="section-settings" :network="network" :busy="busy" :save-section="saveSection" />
  </div>
 </template>

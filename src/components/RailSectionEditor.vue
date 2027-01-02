@@ -1,34 +1,45 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
-import {defaultTrackConfig,normalizeTrackConfig,TRAIN_TYPES,TRACK_LABELS} from '../lib/rail-network.mjs'
+import {defaultTrackConfig,normalizeTrackConfig,resizeTrackConfig,trackGroup,TRAIN_TYPES,TRACK_LABELS} from '../lib/rail-network.mjs'
 const props=defineProps({network:{type:Object,required:true},busy:Boolean,saveSection:{type:Function,required:true}})
 const selected=ref(''),draft=ref(defaultTrackConfig()),notice=ref(''),error=ref('')
 const section=computed(()=>props.network.sections.find(s=>s.id===selected.value))
 watch(()=>props.network.sections,sections=>{if(!sections.some(s=>s.id===selected.value))selected.value=sections[0]?.id??''},{immediate:true})
 watch(section,(value,previous)=>{draft.value=normalizeTrackConfig(value);if(value?.id!==previous?.id){notice.value='';error.value=''}},{immediate:true})
-function setCount(value){draft.value=defaultTrackConfig(Number(value));notice.value=''}
-function save(){if(!section.value||props.busy)return;try{props.saveSection(section.value.id,draft.value);notice.value='구간 설정을 저장했습니다.';error.value=''}catch(e){error.value=e.message||'저장하지 못했습니다.'}}
-const groupName=id=>id==='outer'?'외측 복선':id==='inner'?'내측 복선':'본선'
+function setCount(value){draft.value=resizeTrackConfig(draft.value,Number(value));notice.value=''}
+function save(){
+ if(!section.value||props.busy)return
+ try{
+  if(draft.value.tracks.some(t=>t.speed!==null&&t.speed!==''&&(!Number.isInteger(Number(t.speed))||Number(t.speed)<1||Number(t.speed)>999)))throw Error('속도는 1~999 km/h의 정수로 입력해 주세요.')
+  props.saveSection(section.value.id,{...draft.value,endpoints:[section.value.a,section.value.b]});notice.value='구간 설정을 저장했습니다.';error.value=''
+ }catch(e){error.value=e.message||'저장하지 못했습니다.'}
+}
+function groupName(i){const group=trackGroup(draft.value.trackCount,i);return group==='outer'?'외측':group==='inner'?'내측':'본선'}
 </script>
 <template>
  <section v-if="network.sections.length" class="section-editor" aria-label="선로 구간 설정">
-  <div class="seg-title"><strong>선로 구간 설정</strong><span>{{network.sections.length}}개 구간</span></div>
-  <label>구간<select v-model="selected" aria-label="선로 구간"><option v-for="s in network.sections" :key="s.id" :value="s.id">{{s.a}} ↔ {{s.b}}{{s.routes.length>1?' · 공용':''}}</option></select></label>
+  <div class="seg-title"><strong>역 사이 선로 설정</strong><span>{{network.sections.length}}개 구간</span></div>
+  <label>역 사이 구간<select v-model="selected" aria-label="선로 구간"><option v-for="s in network.sections" :key="s.id" :value="s.id">{{s.a}} ↔ {{s.b}}{{s.routes.length>1?' · 공용':''}}</option></select></label>
   <template v-if="section">
-   <p class="route-names">이용 노선: {{section.routes.join(' · ')}}</p>
-   <label>선로 구성<select :value="draft.trackCount" aria-label="선로 구성" @change="setCount($event.target.value)"><option v-for="count in [1,2,4]" :key="count" :value="count">{{TRACK_LABELS[count]}}</option></select></label>
-   <div v-for="group in draft.groups" :key="group.id" class="track-group">
-    <strong>{{groupName(group.id)}} · 이용 가능 열차</strong>
-    <div class="train-types"><label v-for="type in TRAIN_TYPES" :key="type"><input v-model="group.types" type="checkbox" :value="type" />{{type}}</label></div>
+   <p class="route-names">이용 구간: {{section.routes.join(' · ')}}</p>
+   <label>선로 수<select :value="draft.trackCount" aria-label="선로 구성" @change="setCount($event.target.value)"><option v-for="count in 12" :key="count" :value="count">{{count}}개 · {{TRACK_LABELS[count]}}</option></select></label>
+   <div v-for="(track,i) in draft.tracks" :key="track.id" class="track-group">
+    <strong>{{track.id}}번 선로 · {{groupName(i)}}</strong>
+    <div class="track-fields">
+     <label>통행 방향<select v-model="track.direction" :aria-label="track.id+'번 선로 통행 방향'"><option value="forward">{{section.a}} → {{section.b}}</option><option value="reverse">{{section.b}} → {{section.a}}</option><option value="both">양방향</option></select></label>
+     <label>제한속도 (km/h)<input v-model.number="track.speed" type="number" min="1" max="999" step="1" :aria-label="track.id+'번 선로 제한속도'" placeholder="미설정" /></label>
+    </div>
+    <div class="train-types"><label v-for="type in TRAIN_TYPES" :key="type"><input v-model="track.types" type="checkbox" :value="type" />{{type}}</label></div>
    </div>
-   <div class="seg-footer"><span v-if="notice" role="status">{{notice}}</span><span v-if="error" role="alert">{{error}}</span><button type="button" :disabled="busy" @click="save">구간 저장</button></div>
+   <div class="seg-footer"><span v-if="notice" role="status">{{notice}}</span><span v-if="error" class="error" role="alert">{{error}}</span><button type="button" :disabled="busy" @click="save">구간 저장</button></div>
   </template>
  </section>
 </template>
 <style scoped>
 .section-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:16px;border:1px solid #344154;background:#172131;border-radius:10px;min-width:0}
 .seg-title,.seg-footer{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.seg-title strong{font-size:15px}.seg-title span,.route-names,.seg-footer span{font:12px/1.5 system-ui;color:#aab8ca;margin:0}.seg-footer button{margin-left:auto}
-label{display:grid;gap:5px;font:600 12px/1.45 system-ui;color:#b9c7d8;min-width:0}select{box-sizing:border-box;min-width:0;width:100%;min-height:38px;padding:7px 10px;background:#101722;color:#e8edf5;border:1px solid #45546a;border-radius:6px;font:14px system-ui}
-.track-group{display:grid;gap:8px;padding:10px;background:#101722;border:1px solid #344154;border-radius:6px}.track-group>strong{font:600 13px system-ui;color:#e8edf5}.train-types{display:flex;gap:8px 14px;flex-wrap:wrap}.train-types label{display:flex;align-items:center;gap:6px;white-space:nowrap}.train-types input{appearance:auto;flex:none;width:16px;height:16px;min-height:0;min-width:0;margin:0;padding:0;accent-color:#d8b97e}
-button{appearance:none;box-sizing:border-box;width:auto;min-width:0;min-height:36px;padding:7px 12px;border:1px solid #d8b97e;background:#d8b97e;color:#172131;border-radius:6px;font:600 12px system-ui;white-space:nowrap;box-shadow:none}button:disabled{opacity:.5}
+label{display:grid;gap:5px;font:600 12px/1.45 system-ui;color:#b9c7d8;min-width:0}select,.track-fields input{box-sizing:border-box;min-width:0;width:100%;min-height:38px;max-width:100%;padding:7px 10px;background:#101722;color:#e8edf5;border:1px solid #45546a;border-radius:6px;font:14px system-ui}
+.track-group{display:grid;gap:8px;padding:10px;background:#101722;border:1px solid #344154;border-radius:6px;min-width:0}.track-group>strong{font:600 13px system-ui;color:#e8edf5}.track-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}.train-types{display:flex;gap:8px 14px;flex-wrap:wrap}.train-types label{display:flex;align-items:center;gap:6px;white-space:nowrap}.train-types input{appearance:auto;flex:none;width:16px;height:16px;min-height:0;min-width:0;margin:0;padding:0;accent-color:#d8b97e}
+button{appearance:none;box-sizing:border-box;width:auto;min-width:0;min-height:36px;padding:7px 12px;border:1px solid #d8b97e;background:#d8b97e;color:#172131;border-radius:6px;font:600 12px system-ui;white-space:nowrap;box-shadow:none}button:disabled{opacity:.5}.seg-footer .error{color:#eda6a6}
+@media(max-width:450px){.track-fields{grid-template-columns:minmax(0,1fr)}}
 </style>
