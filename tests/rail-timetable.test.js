@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {buildRailNetwork,sectionKey} from '../src/lib/rail-network.mjs'
+import {railStationProfiles,railStationDecorations,railTurnbackPosition} from '../src/lib/rail-preview-geometry.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
-import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable} from '../src/lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet} from '../src/lib/rail-timetable.mjs'
 const model={id:'train',name:'완행',kind:'metro-local',cars:6,maxSpeed:100,platform:'high',weight:3,enabled:true}
 const route={id:'route',name:'노선',stations:['A','W','B','Y']}
 const nodes={A:{type:'station',platform:'high'},W:{type:'junction'},B:{type:'station',platform:'high'},Y:{type:'turnback',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'turnback',approach:sectionKey('B','Y'),end:'terminal'}]}}}
@@ -109,4 +110,22 @@ test('automatic frequency leaves room and explicit fleet count sets capacity fro
  assert.equal(normalizeRailTimetable({...row,fleetSize:2,headway:10}),null)
  const fixed=placeUntimedRailTimetable({...row,id:'fixed',autoDispatch:true,departure:'10:00'},network,[model],[other],at(9,0))
  assert.equal(fixed.departure,'10:00');assert.equal(railTimetableConflicts(resolveRailTimetable(fixed,network,[model]),[other]),null)
+})
+
+test('configured approach turnback enters, waits at the siding end and exits before departure',()=>{
+ const configured=buildRailNetwork([route],{}, {...nodes,B:{type:'station',stationLayout:{trackCount:2,turnbacks:{up:{count:1,approach:sectionKey('W','B'),trackIds:[1]}}}}})
+ const p=resolveRailTimetable({...row,turnMode:'up',turnWaitOnly:true},configured,[model]);assert.equal(p.error,undefined);assert.equal(p.cycle,17)
+ const enter=activeRailTimetables([p],at(9,7,15))[0],wait=activeRailTimetables([p],at(9,8))[0],exit=activeRailTimetables([p],at(9,9,45))[0]
+ assert.equal(enter.turnPhase,'enter');assert.equal(wait.turnPhase,'wait');assert.equal(exit.turnPhase,'exit')
+ assert.equal(activeRailTimetables([p],at(9,10))[0].direction,'reverse')
+ const point=name=>({x:['A','W','B','Y'].indexOf(name)*150,y:0}),profile=railStationProfiles(configured,{includeLegacyAttached:true}),yard=railStationDecorations(configured,profile,point).turnbacks.find(t=>t.id==='B:up:0')
+ assert.ok(yard)
+ const arrival={x:300,y:0},departure={x:300,y:5},a=railTurnbackPosition(yard,arrival,departure,'wait',.1),b=railTurnbackPosition(yard,arrival,departure,'wait',.9)
+ assert.deepEqual(a,b);assert.equal(a.x,yard.connections[0].points.at(-1).x);assert.equal(a.y,yard.connections[0].points.at(-1).y)
+ assert.ok(Math.abs(railTurnbackPosition(yard,arrival,departure,'exit',1).y-departure.y)<1e-8)
+ const legacy=resolveRailTimetable({...row,turnMode:'up'},configured,[model]);assert.equal(legacy.cycle,16)
+})
+test('fleet recommendation fits current reservations and matches its derived dispatch interval',()=>{
+ const suggested=recommendRailFleet({...row,departure:''},network,[model],[],at(9,0));assert.ok(suggested?.fleet>=1)
+ const p=resolveRailTimetable({...row,departure:'',fleetSize:suggested.fleet},network,[model]);assert.equal(p.headway,suggested.headway);assert.equal(railTimetableConflicts(p,[]),null)
 })

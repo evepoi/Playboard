@@ -128,7 +128,7 @@ export function createRailPreview(routes,network,seed=Math.floor(Math.random()*4
    if(plan.paths.reverse.length&&(!plan.paths.forward.length||two)){const n=density('reverse');for(let slot=0;slot<n;slot++)add(compatible,route,index,'reverse',pairId,slot,n,seed)}
   }
  }
- return {nodes,trains,blocks,stationSlots,warnings,signature:railPreviewSignature(routes,network,safeCatalog,config),rngState:seed>>>0,nextQueue:trains.length}
+ return {nodes,edges,trains,blocks,stationSlots,warnings,signature:railPreviewSignature(routes,network,safeCatalog,config),rngState:seed>>>0,nextQueue:trains.length}
 }
 export function previewPassengerStop(node,train,meeting=false){
  return railStationCanStop(node,{kind:train.kind,platform:train.model?.platform},{...(train.lastLeg??train.leg),direction:train.lastDirection??train.direction},{loop:meeting&&train.direction==='forward'})
@@ -169,6 +169,28 @@ function startLeg(preview,train){
  train.departureSlots=[...new Set([train.stationSlot,origin].filter(Boolean))];train.stationSlot=null;train.arrivalSlot=arrival;train.blockedFor=0
  train.leg=leg;train.progress=0;train.wait='';return true
 }
+function previewTurnbackChoice(preview,train){
+ const node=preview.nodes.get(train.station),edge=preview.edges.get(train.lastLeg?.sectionId)
+ if(node?.type!=='station'||!edge)return null
+ const forward=edge.b===node.name?'down':'up',reverse=forward==='down'?'up':'down'
+ for(const direction of [forward,reverse]){
+  const config=node.stationLayout?.turnbacks?.[direction]
+  if(config?.count&&config.approach)return {direction,count:config.count}
+ }
+ return null
+}
+function reservePreviewTurnback(preview,train){
+ const choice=previewTurnbackChoice(preview,train)
+ if(!choice)return true
+ for(let track=1;track<=choice.count;track++){
+  const slot=JSON.stringify([train.station,'turnback:'+choice.direction+':'+track])
+  if(preview.stationSlots.has(slot)&&preview.stationSlots.get(slot)!==train.id)continue
+  preview.stationSlots.set(slot,train.id)
+  train.turnback={direction:choice.direction,track,slot,duration:train.dwell+1}
+  train.dwell=train.turnback.duration;train.turnbackPending=false;return true
+ }
+ return false
+}
 export function advanceRailPreview(preview,seconds){
  const dt=Math.max(0,Math.min(.5,seconds))
  if(!dt)return preview
@@ -195,6 +217,7 @@ export function advanceRailPreview(preview,seconds){
     if(turn){train.direction=reverse;train.repeatRuns=0;train.wait=preview.nodes.get(train.station)?.type==='junction'?'재출발 대기':'회차 대기'}
     else{train.wait='재출발 대기';train.repeatRuns++}
     train.index=0;train.dwell=1.2+random(preview)*1.6
+    if(turn&&train.wait==='회차 대기')train.turnbackPending=!reservePreviewTurnback(preview,train)
     if(train.wait==='재출발 대기'){releaseSlots(preview,train,[train.stationSlot]);train.stationSlot=null}
     // Choose another legal type, not a fixed cycle through the legend.
     if(train.plans.length>1){
@@ -214,7 +237,8 @@ export function advanceRailPreview(preview,seconds){
    }
    continue
   }
-  if(train.dwell>0){train.dwell=Math.max(0,train.dwell-dt);continue}
+  if(train.turnbackPending&&!reservePreviewTurnback(preview,train)){train.wait='회차선 대기';continue}
+  if(train.dwell>0){train.dwell=Math.max(0,train.dwell-dt);if(train.turnback&&train.dwell<=0){releaseSlots(preview,train,[train.turnback.slot]);train.turnback=null}continue}
   if(train.meeting===train.station&&train.pairId){
    const other=preview.trains.find(t=>t.pairId===train.pairId&&t!==train)
    if(other&&other.meetRound<train.meetRound){train.wait='대피선 교행 대기';continue}
@@ -240,7 +264,7 @@ export function captureRailPreview(preview){
  return {version:SNAPSHOT_VERSION,signature:preview.signature,rngState:preview.rngState,nextQueue:preview.nextQueue,trains:preview.trains.map(t=>({
   id:t.id,planIndex:t.planIndex,direction:t.direction,index:t.index,station:t.station,
   moving:!!t.leg,lastLeg:t.lastLeg,lastDirection:t.lastDirection,progress:t.progress,dwell:t.dwell,wait:t.wait,
-  meetRound:t.meetRound,repeatRuns:t.repeatRuns,queueOrder:t.queueOrder,held:[...t.held],heldThrough:t.heldThrough,stationSlot:t.stationSlot,arrivalSlot:t.arrivalSlot,departureSlots:[...t.departureSlots],blockedFor:t.blockedFor
+  meetRound:t.meetRound,repeatRuns:t.repeatRuns,queueOrder:t.queueOrder,held:[...t.held],heldThrough:t.heldThrough,stationSlot:t.stationSlot,arrivalSlot:t.arrivalSlot,departureSlots:[...t.departureSlots],blockedFor:t.blockedFor,turnback:t.turnback??null,turnbackPending:!!t.turnbackPending
  }))}
 }
 export function restoreRailPreview(routes,network,snapshot,catalog=[],settings={enabled:true,density:'normal'}){
@@ -266,9 +290,11 @@ export function restoreRailPreview(routes,network,snapshot,catalog=[],settings={
    lastLeg={sectionId:l.sectionId,trackId:l.trackId,trackCount:edge.trackCount,from:l.from,to:l.to,single:!!l.single,duration:l.duration}
   }
   if(!Array.isArray(old.departureSlots)||![old.stationSlot,old.arrivalSlot,...old.departureSlots].every(id=>id===null||typeof id==='string'))return fresh()
-  const slots=[...new Set([old.stationSlot,old.arrivalSlot,...old.departureSlots].filter(Boolean))];if(slots.some(id=>preview.stationSlots.has(id)))return fresh()
+  const turnback=old.turnback??null
+  if(turnback&&(!['up','down'].includes(turnback.direction)||!Number.isInteger(turnback.track)||turnback.track<1||turnback.track>(preview.nodes.get(old.station)?.stationLayout?.turnbacks?.[turnback.direction]?.count??0)||turnback.slot!==JSON.stringify([old.station,'turnback:'+turnback.direction+':'+turnback.track])||!Number.isFinite(turnback.duration)||turnback.duration<1||turnback.duration>10||old.dwell>turnback.duration||old.moving))return fresh()
+  const slots=[...new Set([old.stationSlot,old.arrivalSlot,...old.departureSlots,turnback?.slot].filter(Boolean))];if(slots.some(id=>preview.stationSlots.has(id)))return fresh()
   for(const id of slots)preview.stationSlots.set(id,t.id)
-  Object.assign(t,{stationSlot:old.stationSlot,arrivalSlot:old.arrivalSlot,departureSlots:[...old.departureSlots],blockedFor:Number.isFinite(old.blockedFor)?old.blockedFor:0,planIndex:old.planIndex,kind:plan.kinds[old.direction],model:plan.models[old.direction],paths:plan.paths,direction:old.direction,index:old.index,station:old.station,leg:old.moving?legs[old.index]:null,lastLeg,lastDirection:old.lastDirection,progress:old.progress,dwell:old.dwell,wait:typeof old.wait==='string'?old.wait:'출발 대기',meetRound:old.meetRound,repeatRuns:Number.isInteger(old.repeatRuns)&&old.repeatRuns>=0?old.repeatRuns:0,queueOrder:Number.isSafeInteger(old.queueOrder)&&old.queueOrder>=0?old.queueOrder:t.queueOrder,held:[...old.held],heldThrough:old.heldThrough})
+  Object.assign(t,{turnback,turnbackPending:!!old.turnbackPending,stationSlot:old.stationSlot,arrivalSlot:old.arrivalSlot,departureSlots:[...old.departureSlots],blockedFor:Number.isFinite(old.blockedFor)?old.blockedFor:0,planIndex:old.planIndex,kind:plan.kinds[old.direction],model:plan.models[old.direction],paths:plan.paths,direction:old.direction,index:old.index,station:old.station,leg:old.moving?legs[old.index]:null,lastLeg,lastDirection:old.lastDirection,progress:old.progress,dwell:old.dwell,wait:typeof old.wait==='string'?old.wait:'출발 대기',meetRound:old.meetRound,repeatRuns:Number.isInteger(old.repeatRuns)&&old.repeatRuns>=0?old.repeatRuns:0,queueOrder:Number.isSafeInteger(old.queueOrder)&&old.queueOrder>=0?old.queueOrder:t.queueOrder,held:[...old.held],heldThrough:old.heldThrough})
   for(const id of t.held)preview.blocks.set(id,t.id)
  }
  return preview

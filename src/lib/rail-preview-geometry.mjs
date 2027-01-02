@@ -127,7 +127,7 @@ export function railStationDecorations(network,profiles,point){
    connected.sort((a,b)=>a.offset-b.offset);const from=connected[0]
    const central=centralTurnbackLayout(profile,approach)
    if(virtual){for(let i=0;i<approach.trackCount;i++){const offset=trackOffset(approach,i),track=mappedStationTrack(profile,approach,offset)??from;const y=p.y+offset,x=p.x+side*63;const mainPoints=[...stationEndpoint(p,p.x+side*66,offset,track.offset,widenedOffset(profile,approach,offset)),{x,y}];fans.push({id:name+':'+direction+':extension:'+i,name,role:'main',points:mainPoints});endStops.push({id:name+':'+direction+':extension:'+i+':end',points:[{x,y:y-2.5},{x,y:y+2.5}]})}}
-   const count=Math.min(config.count,8),laneCenters=Array.from({length:approach.trackCount},(_,i)=>p.y+(central?.offsets[i]??trackOffset(approach,i)))
+   const count=config.count,laneCenters=Array.from({length:approach.trackCount},(_,i)=>p.y+(central?.offsets[i]??trackOffset(approach,i)))
    for(let i=0;i<count;i++){
     const placement=config.positions?.[i],position=placement?.position??config.position??(direction==='up'?'left':'right'),order=position==='left'?-1:position==='right'?1:direction==='up'?-1:1
     const center=central?.turnbacks.get(direction+':'+i)
@@ -240,6 +240,16 @@ export function railPointOnPath(points,progress){
   remaining-=length
  }
  return {...points.at(-1),angle:lastAngle}
+}
+export function railTurnbackPosition(yard,arrival,departure,phase,progress){
+ if(!yard||!arrival)return arrival
+ const next=departure??arrival
+ const nearest=y=>[...(yard.connections??[])].sort((a,b)=>Math.abs(a.stationY-y)-Math.abs(b.stationY-y))[0]?.points??(yard.through?yard.points.slice(0,-1):yard.points)
+ const outward=[arrival,...nearest(arrival.y)],back=[...nearest(next.y)].reverse().concat(next)
+ if(phase==='enter')return railPointOnPath(outward,progress)
+ if(phase==='wait')return railPointOnPath(back,0)
+ if(phase==='exit')return railPointOnPath(back,progress)
+ return railPointOnPath([...outward,...back],progress)
 }
 export function railPreviewPosition(train,edges,point,profiles=null){
  const leg=train.leg??train.lastLeg??train.paths[train.direction]?.[train.index]

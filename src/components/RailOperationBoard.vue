@@ -2,7 +2,7 @@
 import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 'vue'
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES} from '../lib/rail-network.mjs'
 import {createRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
-import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,railStationCanStop,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLegPoints,railPointOnPath,railTurnbackPosition,railStationProfiles,railStationCanStop,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
 import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,formatRailTime,nextRailTimetableCall} from '../lib/rail-timetable.mjs'
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
@@ -86,18 +86,17 @@ const previewTrains=computed(()=>{
   const overrides=t.leg.yard?new Map([[t.leg.yard,t.leg.yardTrack]]):null
   let position=railPointOnPath(railLegPoints(edge,t.leg,point,null,profiles.value,overrides,t.platform),t.progress)
   if(position&&(t.turn==='up'||t.turn==='down')){
-   const yard=stationDecorations.value.turnbacks.find(x=>x.id===t.leg.to+':'+t.turn+':'+(Math.min(t.turnTrack,8)-1))
+   const yard=stationDecorations.value.turnbacks.find(x=>x.id===t.leg.to+':'+t.turn+':'+(t.turnTrack-1))
    if(yard){
     const edge2=t.nextLeg&&edgeIndex.value.get(t.nextLeg.sectionId),next=edge2?railLegPoints(edge2,t.nextLeg,point,null,profiles.value,null,t.platform)[0]:position
-    const nearest=y=>[...(yard.connections??[])].sort((a,b)=>Math.abs(a.stationY-y)-Math.abs(b.stationY-y))[0]?.points??(yard.through?yard.points.slice(0,-1):yard.points)
-    const outward=[position,...nearest(position.y)],back=nearest(next.y).slice().reverse()
-    position=railPointOnPath([...outward,...back,next],t.dwellProgress)
+    position=railTurnbackPosition(yard,position,next,t.turnPhase,t.dwellProgress)
    }
   }
   return position?{...t,kindLabel:previewTrainKind(t.kind).label,...verticalRailMarker(position)}:null
  }).filter(Boolean)
  return preview.trains.filter(t=>t.wait!=='재출발 대기'&&(t.leg||t.stationSlot)).map(t=>{
-  const position=railPreviewPosition(t,edgeIndex.value,point,profiles.value)
+  let position=railPreviewPosition(t,edgeIndex.value,point,profiles.value)
+  if(position&&t.turnback){const yard=stationDecorations.value.turnbacks.find(x=>x.id===t.station+':'+t.turnback.direction+':'+(t.turnback.track-1)),elapsed=t.turnback.duration-t.dwell,phase=elapsed<.5?'enter':t.dwell<=.5?'exit':'wait',progress=phase==='enter'?elapsed/.5:phase==='exit'?1-t.dwell/.5:0;position=railTurnbackPosition(yard,position,position,phase,progress)}
   return position?{id:t.id,route:t.route,kind:t.kind,kindLabel:previewTrainKind(t.kind).label,modelName:t.model?.modelName??previewTrainKind(t.kind).label,cars:t.model?.cars,maxSpeed:t.model?.maxSpeed,wait:t.leg||t.wait==='진행 대기'?'운행 중':t.wait,...verticalRailMarker(position)}:null
  }).filter(Boolean)
 })

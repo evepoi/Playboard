@@ -158,3 +158,10 @@ test('configured track platform overrides removed location-level and legacy appr
  assert.equal(previewPassengerStop(node,t),false)
  assert.equal(previewPassengerStop({...node,stationLayout:{tracks:[{id:1,role:'main',left:'high',right:'none'}]}},t),true)
 })
+
+test('preview round trips reserve a real configured turnback and restore mid-wait',()=>{
+ const routes=[{id:'turn',name:'회차',stations:['A','B']}],nodes={B:{type:'station',stationLayout:{trackCount:2,turnbacks:{down:{count:1,approach:'@terminal:down',trackIds:[1,2]}}}}}
+ const network=buildRailNetwork(routes,{},nodes),preview=createRailPreview(routes,network,123);let seen=false
+ simulate(preview,100,p=>{for(const t of p.trains.filter(t=>t.turnback)){assert.equal(p.stationSlots.get(t.turnback.slot),t.id);if(!seen){seen=true;const restored=restoreRailPreview(routes,network,captureRailPreview(p));assert.equal(restored.trains.find(n=>n.id===t.id).turnback.slot,t.turnback.slot);assert.equal(restored.stationSlots.get(t.turnback.slot),t.id)}}})
+ assert.ok(seen)
+})
