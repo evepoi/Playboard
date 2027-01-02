@@ -4,7 +4,7 @@ import {buildRailNetwork,sectionKey,resizeTrackConfig} from '../src/lib/rail-net
 import {railStationProfiles,railStationDecorations,railTurnbackPosition} from '../src/lib/rail-preview-geometry.mjs'
 import {upsertRailRoute} from '../src/lib/rail-routes.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
-import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes} from '../src/lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes,defaultRailTravelMinutes} from '../src/lib/rail-timetable.mjs'
 const model={id:'train',name:'완행',kind:'metro-local',cars:6,maxSpeed:100,platform:'high',weight:3,enabled:true}
 const route={id:'route',name:'노선',stations:['A','W','B','Y']}
 const nodes={A:{type:'station',platform:'high'},W:{type:'junction'},B:{type:'station',platform:'high'},Y:{type:'turnback',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'turnback',approach:sectionKey('B','Y'),end:'terminal'}]}}}
@@ -166,4 +166,15 @@ test('route registration saves shared section distances atomically and preserves
  assert.equal(resizeTrackConfig(save.railSegmentSettings[id],4).distanceKm,2.75)
  assert.throws(()=>upsertRailRoute(save,{id:'b',name:'노선B',stations:['B','A'],distances:{[id]:-1}}))
  const cleared=upsertRailRoute(save,{id:'b',name:'노선B',stations:['B','A'],distances:{[id]:''}});assert.equal(cleared.railSegmentSettings[id].distanceKm,undefined)
+})
+
+test('new automatic travel defaults to one minute without distance and uses the slower speed once distance exists',()=>{
+ const id=sectionKey('A','W'),settings={[id]:{trackCount:2,distanceKm:12,tracks:[{id:1,direction:'forward',speed:80},{id:2,direction:'reverse',speed:120}]}},net=buildRailNetwork([route],settings,nodes)
+ assert.equal(defaultRailTravelMinutes(undefined,1,model),1)
+ assert.equal(defaultRailTravelMinutes(net.sections.find(e=>e.id===id),1,model),9)
+ assert.equal(defaultRailTravelMinutes(net.sections.find(e=>e.id===id),2,model),8)
+ const service={...row,legs:row.legs.map(l=>({...l,autoMinutes:true}))},p=resolveRailTimetable(service,net,[model]);assert.equal(p.error,undefined)
+ assert.deepEqual(p.row.legs.map(l=>l.minutes),[9,1,1,8])
+ assert.deepEqual(resolveRailTimetable(row,net,[model]).row.legs.map(l=>l.minutes),[3,4,4,3])
+ assert.equal(normalizeRailNetworkDraft({railRoutes:[route],railNodeSettings:nodes,railTrains:[model],railTimetables:[service]}).railTimetables[0].legs[0].autoMinutes,true)
 })

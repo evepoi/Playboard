@@ -10,7 +10,7 @@ export function normalizeRailTimetable(raw){
  const id=clean(raw?.id),name=clean(raw?.name),modelId=clean(raw?.modelId)
  if(!id||!name||!modelId||(raw.departure!==''&&parseRailTime(raw.departure)===null)||typeof raw.enabled!=='boolean'||!Array.isArray(raw.path)||raw.path.length<2||raw.path.length>500||!Array.isArray(raw.legs)||raw.legs.length!==raw.path.length-1||!Array.isArray(raw.dwell)||raw.dwell.length!==raw.path.length)return null
  const path=raw.path.map(n=>clean(n));if(path.some((n,i)=>!n||i>0&&n===path[i-1]))return null
- const legs=raw.legs.map(l=>({trackId:l?.trackId,minutes:l?.minutes}));if(legs.some(l=>!integer(l.trackId,1,4)||!integer(l.minutes,1,720))||raw.dwell.some((n,i)=>!integer(n,0,120)||(i===path.length-1&&n!==0)))return null
+ const legs=raw.legs.map(l=>({trackId:l?.trackId,minutes:l?.minutes,...(l?.autoMinutes===true?{autoMinutes:true}:{})}));if(legs.some(l=>!integer(l.trackId,1,4)||!integer(l.minutes,1,720))||raw.dwell.some((n,i)=>!integer(n,0,120)||(i===path.length-1&&n!==0)))return null
  const turnIndex=raw.turnIndex,turnMinutes=raw.turnMinutes,turnMode=raw.turnMode,turnTrack=turnMode==='station'?1:raw.turnTrack??1
  if(!integer(turnIndex,1,path.length-2)||path.length!==2*turnIndex+1||path.some((n,i)=>n!==path[path.length-1-i])||!integer(turnMinutes,1,120)||!['station','up','down','yard'].includes(turnMode)||!integer(turnTrack,1,64))return null
  const turnWaitOnly=raw.turnWaitOnly===true,turnTransit=turnWaitOnly&&['up','down'].includes(turnMode)?1:0,totalCycle=legs.reduce((s,l)=>s+l.minutes,0)+raw.dwell.reduce((s,n)=>s+n,0)+turnMinutes+turnTransit
@@ -53,11 +53,21 @@ export function allowedTimetableTracks(network,from,to,model){
  const direction=edge.a===from?'forward':'reverse',kind=previewTrainKind(model.kind)
  return edge.tracks.filter(t=>(t.direction==='both'||t.direction===direction)&&t.types.includes(kind.trackType))
 }
+// Until acceleration and finer block geometry are configured, use the
+// most restrictive known speed as an estimate; unknown distance defaults to one minute.
+export function defaultRailTravelMinutes(edge,trackId,model){
+ const km=Number(edge?.distanceKm),track=edge?.tracks?.find(t=>t.id===trackId),speeds=[model?.maxSpeed,track?.speed].filter(v=>Number.isFinite(v)&&v>0)
+ return Number.isFinite(km)&&km>0&&speeds.length?Math.max(1,Math.ceil(km*60/Math.min(...speeds)-1e-8)):1
+}
 export function defaultRailDwell(node,model,leg){return model?.kind==='metro-local'&&railStationCanStop(node,model,leg)?1:0}
 export function resolveRailTimetable(raw,network,models){
  const row=normalizeRailTimetable(raw);if(!row)return {error:'시간표 형식을 확인해 주세요.'}
  const model=models.find(t=>t.id===row.modelId);if(!model)return {error:'등록 열차가 삭제되었거나 없습니다.'}
  const nodes=new Map(network.stations.map(n=>[n.name,n])),edges=new Map(network.sections.map(e=>[e.id,e]))
+ row.legs=row.legs.map((leg,i)=>leg.autoMinutes?{...leg,minutes:defaultRailTravelMinutes(edges.get(sectionKey(row.path[i],row.path[i+1])),leg.trackId,model)}:leg)
+ const cycleMinutes=row.legs.reduce((sum,l)=>sum+l.minutes,0)+row.dwell.reduce((sum,n)=>sum+n,0)+row.turnMinutes+(row.turnWaitOnly&&['up','down'].includes(row.turnMode)?1:0)
+ if(row.legs.some(l=>l.minutes>720)||cycleMinutes>=DAY)return {error:'거리·속도 기준 이동시간 또는 왕복시간이 등록 가능한 범위를 초과합니다.'}
+ if(row.autoHeadway&&row.autoHeadway<cycleMinutes)delete row.autoHeadway
  if(nodes.get(row.path[0])?.type!=='station')return {error:'운영역을 출발역으로 지정해 주세요.'}
  const turnNode=nodes.get(row.path[row.turnIndex])
  if(row.turnMode==='yard'&&(turnNode?.type!=='turnback'||!turnNode.stationLayout?.tracks?.some(t=>t.id===row.turnTrack&&t.role==='turnback'&&(!t.approach||t.approach===sectionKey(row.path[row.turnIndex-1],turnNode.name)))))return {error:'회차유치선을 확인해 주세요.'}
