@@ -1,6 +1,6 @@
 import {previewTrainKind} from './rail-trains.mjs'
 import {sectionKey} from './rail-network.mjs'
-import {railStationCanStop,railStationLaneKey} from './rail-preview-geometry.mjs'
+import {railStationCanStop,railStationLaneKey,terminalCrossoverTrack} from './rail-preview-geometry.mjs'
 const DAY=1440
 const clean=(v,max=120)=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=max&&!/[\x00-\x1f\x7f]/.test(v)?v.trim():null
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max
@@ -69,6 +69,10 @@ export function resolveRailTimetable(raw,network,models){
   if(!edge||!node||!fromNode||!allowedTimetableTracks(network,from,to,model).some(t=>t.id===leg.trackId))return {error:from+' → '+to+' : 통행 가능한 선로를 확인해 주세요.'}
   if(i>0&&i!==row.turnIndex&&fromNode.type==='turnback'&&!fromNode.stationLayout?.tracks?.some(t=>t.end==='through'))return {error:from+' : 종단 회차유치선은 통과할 수 없습니다.'}
   const move={sectionId:edge.id,trackId:leg.trackId,trackCount:edge.trackCount,from,to,start:at,end:at+leg.minutes,direction:i<row.turnIndex?'forward':'reverse'}
+  if(i===row.turnIndex&&row.turnMode==='station'){
+   const previous=intervals.findLast(l=>!l.dwell),track=terminalCrossoverTrack(fromNode,network.sections,previous,move)
+   if(track){move.terminalArrivalTrack=track;resources.push({key:JSON.stringify([edge.id,track]),start:move.start,end:move.start+leg.minutes*.5});const slot=railStationLaneKey(fromNode,previous);if(slot)resources.push({key:JSON.stringify(['station',slot]),start:move.start,end:move.start+leg.minutes*.5})}
+  }
   if(row.turnMode==='yard'&&(i+1===row.turnIndex||i===row.turnIndex)){move.yard=row.path[row.turnIndex];move.yardTrack=row.turnTrack}
   intervals.push(move);at=move.end
   const originSlot=railStationLaneKey(fromNode,move,{override:move.yard===from?move.yardTrack:null}),arrivalSlot=railStationLaneKey(node,move,{override:move.yard===to?move.yardTrack:null})

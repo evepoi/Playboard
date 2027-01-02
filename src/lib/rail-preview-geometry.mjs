@@ -66,6 +66,49 @@ export function railTrackPoints(edge,offset,point,profiles=null,overrides=null){
  const end=tb?stationEndpoint(b,mid,offset,tb.offset,widenedOffset(profiles?.get(edge.b),edge,offset)).reverse():profiles?.get(edge.b)?.type==='turnback'?disconnectedEndpoint(b,mid,offset):[{x:b.x,y:b.y+offset}]
  return [...start,{x:mid,y:a.y+offset},{x:mid,y:b.y+offset},...end]
 }
+// Real physical end of a shared network section, not a timetable's
+// arbitrary last station. Only connect compatible opposing terminal lanes.
+export function terminalCrossoverPairs(node,edges){
+ if(node?.type!=='station'||node.stationLayout?.turnbacks?.up?.count||node.stationLayout?.turnbacks?.down?.count)return []
+ const connected=Array.from(edges).filter(e=>e.a===node.name||e.b===node.name)
+ if(connected.length!==1)return []
+ const edge=connected[0];if(edge.trackCount<2||!Array.isArray(edge.tracks))return []
+ const arriving=edge.b===node.name?'forward':'reverse',leaving=arriving==='forward'?'reverse':'forward'
+ const inbound=edge.tracks.filter(t=>t.direction==='both'||t.direction===arriving),outbound=edge.tracks.filter(t=>t.direction==='both'||t.direction===leaving)
+ const pairs=new Map()
+ const add=(a,list)=>{const b=list.filter(t=>t.id!==a.id&&a.types.some(k=>t.types.includes(k))).sort((x,y)=>Math.abs(x.id-a.id)-Math.abs(y.id-a.id))[0];if(b){const ids=[a.id,b.id].sort((x,y)=>x-y);pairs.set(ids.join(':'),{name:node.name,sectionId:edge.id,a:ids[0],b:ids[1]})}}
+ for(const a of inbound)add(a,outbound)
+ for(const b of outbound)add(b,inbound)
+ return [...pairs.values()]
+}
+export function terminalCrossoverTrack(node,edges,previous,next){
+ if(!previous||!next||previous.to!==next.from||previous.sectionId!==next.sectionId||previous.trackId===next.trackId)return null
+ return terminalCrossoverPairs(node,edges).some(p=>p.sectionId===next.sectionId&&((p.a===previous.trackId&&p.b===next.trackId)||(p.b===previous.trackId&&p.a===next.trackId)))?previous.trackId:null
+}
+function terminalSwitchPositions(edge,name,point){
+ const p=point(name),other=point(edge.a===name?edge.b:edge.a),side=Math.sign(other.x-p.x),half=Math.abs(other.x-p.x)/2
+ if(!side||half<12)return null
+ return {inner:p.x+side*Math.min(STATION_HALF_LENGTH,half*.35),outer:p.x+side*Math.min(54,half*.85)}
+}
+function splitTrackAtX(points,x){
+ for(let i=0;i<points.length-1;i++){
+  const a=points[i],b=points[i+1],dx=b.x-a.x
+  if(!dx||(x-a.x)*(x-b.x)>1e-8)continue
+  const ratio=(x-a.x)/dx,point={x,y:a.y+(b.y-a.y)*ratio}
+  return {before:[...points.slice(0,i+1),point],after:[point,...points.slice(i+1)]}
+ }
+ return null
+}
+function terminalTrackPath(edge,name,trackId,point,profiles){
+ const points=railTrackPoints(edge,trackOffset(edge,trackId-1),point,profiles)
+ return edge.a===name?points:points.reverse()
+}
+function terminalCrossingGeometry(edge,name,fromTrack,toTrack,point,profiles){
+ const x=terminalSwitchPositions(edge,name,point);if(!x)return null
+ const inTrack=splitTrackAtX(terminalTrackPath(edge,name,fromTrack,point,profiles),x.inner),outTrack=splitTrackAtX(terminalTrackPath(edge,name,toTrack,point,profiles),x.outer)
+ if(!inTrack||!outTrack)return null
+ return [inTrack.before.at(-1),outTrack.after[0]]
+}
 // Drawing geometry uses the declared station track order; connection fans are
 // schematic because detailed switch positions are not part of the route data.
 // One physical platform geometry drives both the drawn bands and marker stops.
@@ -150,6 +193,13 @@ export function railStationDecorations(network,profiles,point){
    }
   }
  }
+ for(const node of network.stations){
+  const edges=sectionsByNode.get(node.name)??[],pairs=terminalCrossoverPairs(node,edges)
+  if(!pairs.length)continue
+  const edge=edges[0],p=point(node.name),other=point(edge.a===node.name?edge.b:edge.a),side=Math.sign(other.x-p.x),profile=profiles.get(node.name),ends=new Set()
+  for(const pair of pairs)for(const [a,b] of [[pair.a,pair.b],[pair.b,pair.a]]){const points=terminalCrossingGeometry(edge,node.name,a,b,point,profiles);if(points)crossovers.push({id:node.name+':terminal:'+a+':'+b,name:node.name,terminal:true,points})
+   if(!ends.has(a)){ends.add(a);const t=mappedStationTrack(profile,edge,trackOffset(edge,a-1)),y=p.y+(t?.offset??trackOffset(edge,a-1)),x=p.x-(t?side*STATION_HALF_LENGTH:0);endStops.push({id:node.name+':terminal:'+a+':end',points:[{x,y:y-3},{x,y:y+3}]})}}
+ }
  return {tracks,fans,platforms,turnbacks,endStops,crossovers}
 }
 export function railLoopPoints(p){
@@ -225,6 +275,10 @@ export function railLegPoints(edge,leg,point,loopStation=null,profiles=null,stat
  if(!profiles&&loopStation===edge.b&&edge.trackCount===1)points=[...points.slice(0,-1),...loopEntry(point(edge.b),point(edge.a)).reverse()]
  if(points.length&&platform){const a=platformStopOffset(profiles?.get(edge.a),edge,offset,platform,overrides?.get(edge.a)),b=platformStopOffset(profiles?.get(edge.b),edge,offset,platform,overrides?.get(edge.b));if(a)points[0]={...points[0],x:points[0].x+a};if(b)points[points.length-1]={...points.at(-1),x:points.at(-1).x+b}}
  if(leg.from!==edge.a)points.reverse()
+ if(leg.terminalArrivalTrack&&leg.terminalArrivalTrack!==leg.trackId){
+  const switchX=terminalSwitchPositions(edge,leg.from,point)
+  if(switchX){const arrival=railLegPoints(edge,{...leg,trackId:leg.terminalArrivalTrack,terminalArrivalTrack:null},point,loopStation,profiles,stationOverrides,platform),a=splitTrackAtX(arrival,switchX.inner),b=splitTrackAtX(points,switchX.outer);if(a&&b)points=[...a.before,...b.after]}
+ }
  return points
 }
 export function railPointOnPath(points,progress){

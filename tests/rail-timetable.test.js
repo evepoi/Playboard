@@ -129,3 +129,11 @@ test('fleet recommendation fits current reservations and matches its derived dis
  const suggested=recommendRailFleet({...row,departure:''},network,[model],[],at(9,0));assert.ok(suggested?.fleet>=1)
  const p=resolveRailTimetable({...row,departure:'',fleetSize:suggested.fleet},network,[model]);assert.equal(p.headway,suggested.headway);assert.equal(railTimetableConflicts(p,[]),null)
 })
+
+test('terminal station reversal reserves both crossing lanes until it clears the throat',()=>{
+ const net=buildRailNetwork([{name:'단거리',stations:['A','B']}],{}, {A:{type:'station',platform:'high'},B:{type:'station',platform:'high'}})
+ const service={...row,path:['A','B','A'],legs:[{trackId:1,minutes:4},{trackId:2,minutes:4}],dwell:[0,0,0],turnIndex:1},p=resolveRailTimetable(service,net,[model])
+ assert.equal(p.error,undefined);const depart=p.intervals.find(l=>!l.dwell&&l.from==='B')
+ assert.equal(depart.terminalArrivalTrack,1)
+ assert.ok(p.resources.some(r=>r.key===JSON.stringify([sectionKey('A','B'),1])&&r.start===depart.start&&r.end===depart.start+2))
+})

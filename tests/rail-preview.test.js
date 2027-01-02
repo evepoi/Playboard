@@ -165,3 +165,9 @@ test('preview round trips reserve a real configured turnback and restore mid-wai
  simulate(preview,100,p=>{for(const t of p.trains.filter(t=>t.turnback)){assert.equal(p.stationSlots.get(t.turnback.slot),t.id);if(!seen){seen=true;const restored=restoreRailPreview(routes,network,captureRailPreview(p));assert.equal(restored.trains.find(n=>n.id===t.id).turnback.slot,t.turnback.slot);assert.equal(restored.stationSlots.get(t.turnback.slot),t.id)}}})
  assert.ok(seen)
 })
+
+test('terminal preview reverses through X and reserves its incoming track during the crossing',()=>{
+ const routes=[{id:'terminal',name:'종단',stations:['A','B']}],network=buildRailNetwork(routes),preview=createRailPreview(routes,network,345);let seen=false
+ simulate(preview,120,p=>{for(const t of p.trains.filter(t=>t.leg?.terminalArrivalTrack&&t.progress<.5)){seen=true;assert.equal(p.blocks.get(railPreviewBlockKey(t.leg.sectionId,t.leg.terminalArrivalTrack)),t.id);if(t.progress>.1){const restored=restoreRailPreview(routes,network,captureRailPreview(p));assert.equal(restored.trains.find(n=>n.id===t.id).leg.terminalArrivalTrack,t.leg.terminalArrivalTrack)}}})
+ assert.ok(seen)
+})

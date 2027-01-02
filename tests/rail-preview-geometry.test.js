@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout} from '../src/lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack} from '../src/lib/rail-preview-geometry.mjs'
 const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
 const point=name=>positions[name]
 const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
@@ -122,4 +122,17 @@ test('configured X crossover joins opposite station and approach lanes',()=>{
  assert.equal(g.crossovers.length,2);assert.ok(a.points[0].y<b.points[0].y);assert.ok(a.points[1].y>b.points[1].y)
  assert.equal(g.turnbacks[0].connections.length,2);assert.equal(g.turnbacks[0].connections[0].points.at(-1).y,g.turnbacks[0].connections[1].points.at(-1).y)
  network.stations[1].stationLayout.turnbacks.up.connection='branch';assert.equal(railStationDecorations(network,railStationProfiles(network,{includeLegacyAttached:true}),point).crossovers.length,0)
+})
+
+test('physical two-track termini draw X crossovers and the departing train follows the same diagonal',()=>{
+ const e={...edge,tracks:[{id:1,direction:'forward',types:['전철']},{id:2,direction:'reverse',types:['전철']}]},network={sections:[e],stations:[{name:'A',type:'station'},{name:'B',type:'station'}]}
+ const geo=railStationDecorations(network,railStationProfiles(network),point),x=geo.crossovers.filter(x=>x.name==='B')
+ assert.equal(x.length,2);assert.equal(geo.endStops.length,4)
+ const inbound={...leg,trackId:1},outbound={...leg,from:'B',to:'A',trackId:2},track=terminalCrossoverTrack(network.stations[1],network.sections,inbound,outbound)
+ assert.equal(track,1)
+ const path=railLegPoints(e,{...outbound,terminalArrivalTrack:track},point),diagonal=x.find(t=>t.id==='B:terminal:1:2')
+ assert.deepEqual(path[0],railLegPoints(e,inbound,point).at(-1))
+ assert.ok(path.some((p,i)=>p.x===diagonal.points[0].x&&p.y===diagonal.points[0].y&&path[i+1]?.x===diagonal.points[1].x&&path[i+1]?.y===diagonal.points[1].y))
+ assert.equal(terminalCrossoverPairs(network.stations[1],[e,{id:'BC',a:'B',b:'C'}]).length,0)
+ assert.equal(terminalCrossoverPairs(network.stations[1],[{...e,tracks:[{...e.tracks[0],direction:'forward'},{...e.tracks[1],direction:'forward'}]}]).length,0)
 })

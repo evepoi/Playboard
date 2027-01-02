@@ -1,7 +1,7 @@
 // Illustrative traffic until the actual fleet and timetable exist.
 // Each configured inter-location track is a preview block, not real signalling.
 import {PREVIEW_TRAIN_KINDS,previewTrainKind,railPreviewLegend,normalizeRailTrainList,normalizeRailPreviewSettings} from './rail-trains.mjs'
-import {railStationCanStop,railStationLaneKey} from './rail-preview-geometry.mjs'
+import {railStationCanStop,railStationLaneKey,terminalCrossoverTrack} from './rail-preview-geometry.mjs'
 export {PREVIEW_TRAIN_KINDS,previewTrainKind}
 const key=(a,b)=>JSON.stringify([a,b].sort())
 const blockKey=leg=>JSON.stringify([leg.sectionId,leg.trackId])
@@ -144,8 +144,10 @@ function release(preview,train){
 function stationLane(preview,train,leg,name){return railStationLaneKey(preview.nodes.get(name),leg,{loop:train.direction==='forward'&&train.meeting===name&&leg.trackCount===1})}
 function releaseSlots(preview,train,ids){for(const id of ids)if(id&&preview.stationSlots.get(id)===train.id)preview.stationSlots.delete(id)}
 function startLeg(preview,train){
- const legs=train.paths[train.direction],leg=legs[train.index]
+ const legs=train.paths[train.direction];let leg=legs[train.index]
  if(!leg)return false
+ const crossover=train.index===0&&train.lastDirection!==train.direction?terminalCrossoverTrack(preview.nodes.get(leg.from),preview.edges.values(),train.lastLeg,leg):null
+ if(crossover)leg={...leg,terminalArrivalTrack:crossover}
  const origin=stationLane(preview,train,leg,leg.from),arrival=stationLane(preview,train,leg,leg.to)
  const slots=[origin,arrival].filter(Boolean)
  if(slots.some(id=>preview.stationSlots.has(id)&&preview.stationSlots.get(id)!==train.id)){train.wait='역내 선로 대기';return false}
@@ -160,7 +162,7 @@ function startLeg(preview,train){
   if(leg.single){
    while(end+1<legs.length&&legs[end+1].single&&!passingNode(preview.nodes.get(legs[end].to)))end++
   }
-  const ids=[...new Set(legs.slice(train.index,end+1).map(blockKey))]
+  const ids=[...new Set([...legs.slice(train.index,end+1).map(blockKey),...(crossover?[JSON.stringify([leg.sectionId,crossover])]:[])])]
   if(ids.some(id=>preview.blocks.has(id)&&preview.blocks.get(id)!==train.id)){train.wait='폐색 예약 대기';return false}
   for(const id of ids)preview.blocks.set(id,train.id)
   train.held=ids;train.heldThrough=end
@@ -197,6 +199,7 @@ export function advanceRailPreview(preview,seconds){
  for(const train of preview.trains){
   if(train.leg){
    train.progress=Math.min(1,train.progress+dt/train.leg.duration)
+   if(train.progress>=.5&&train.leg.terminalArrivalTrack){const cross=JSON.stringify([train.leg.sectionId,train.leg.terminalArrivalTrack]);if(preview.blocks.get(cross)===train.id)preview.blocks.delete(cross);train.held=train.held.filter(id=>id!==cross)}
    if(train.progress>=.25&&train.departureSlots.length){releaseSlots(preview,train,train.departureSlots.filter(id=>id!==train.arrivalSlot));train.departureSlots=[]}
    if(train.progress<1)continue
    train.stationSlot=train.arrivalSlot;train.arrivalSlot=null
@@ -263,7 +266,7 @@ const SNAPSHOT_VERSION=2
 export function captureRailPreview(preview){
  return {version:SNAPSHOT_VERSION,signature:preview.signature,rngState:preview.rngState,nextQueue:preview.nextQueue,trains:preview.trains.map(t=>({
   id:t.id,planIndex:t.planIndex,direction:t.direction,index:t.index,station:t.station,
-  moving:!!t.leg,lastLeg:t.lastLeg,lastDirection:t.lastDirection,progress:t.progress,dwell:t.dwell,wait:t.wait,
+  moving:!!t.leg,terminalArrivalTrack:t.leg?.terminalArrivalTrack??null,lastLeg:t.lastLeg,lastDirection:t.lastDirection,progress:t.progress,dwell:t.dwell,wait:t.wait,
   meetRound:t.meetRound,repeatRuns:t.repeatRuns,queueOrder:t.queueOrder,held:[...t.held],heldThrough:t.heldThrough,stationSlot:t.stationSlot,arrivalSlot:t.arrivalSlot,departureSlots:[...t.departureSlots],blockedFor:t.blockedFor,turnback:t.turnback??null,turnbackPending:!!t.turnbackPending
  }))}
 }
@@ -280,7 +283,9 @@ export function restoreRailPreview(routes,network,snapshot,catalog=[],settings={
   if(!old||!['forward','reverse'].includes(old.direction)||!Number.isInteger(old.planIndex)||!t.plans[old.planIndex])return fresh()
   const plan=t.plans[old.planIndex],legs=plan.paths[old.direction]
   if(!Number.isInteger(old.index)||!legs[old.index]||!preview.nodes.has(old.station)||!Number.isFinite(old.progress)||old.progress<0||old.progress>1||!Number.isFinite(old.dwell)||old.dwell<0||old.dwell>10||!Number.isInteger(old.meetRound)||old.meetRound<0||!Array.isArray(old.held)||!Number.isInteger(old.heldThrough))return fresh()
-  const possibleBlocks=new Set(legs.map(blockKey))
+  const possibleBlocks=new Set(legs.map(blockKey)),cross=old.moving&&old.terminalArrivalTrack?terminalCrossoverTrack(preview.nodes.get(legs[old.index].from),preview.edges.values(),old.lastLeg,legs[old.index]):null
+  if(old.terminalArrivalTrack&&cross!==old.terminalArrivalTrack)return fresh()
+  if(cross&&old.progress<.5)possibleBlocks.add(JSON.stringify([legs[old.index].sectionId,cross]))
   if(old.held.some(id=>!possibleBlocks.has(id)||preview.blocks.has(id))||old.moving&&!old.held.includes(blockKey(legs[old.index])))return fresh()
   if(old.held.length&&(old.heldThrough<old.index||old.heldThrough>=legs.length))return fresh()
   let lastLeg=null
@@ -294,7 +299,7 @@ export function restoreRailPreview(routes,network,snapshot,catalog=[],settings={
   if(turnback&&(!['up','down'].includes(turnback.direction)||!Number.isInteger(turnback.track)||turnback.track<1||turnback.track>(preview.nodes.get(old.station)?.stationLayout?.turnbacks?.[turnback.direction]?.count??0)||turnback.slot!==JSON.stringify([old.station,'turnback:'+turnback.direction+':'+turnback.track])||!Number.isFinite(turnback.duration)||turnback.duration<1||turnback.duration>10||old.dwell>turnback.duration||old.moving))return fresh()
   const slots=[...new Set([old.stationSlot,old.arrivalSlot,...old.departureSlots,turnback?.slot].filter(Boolean))];if(slots.some(id=>preview.stationSlots.has(id)))return fresh()
   for(const id of slots)preview.stationSlots.set(id,t.id)
-  Object.assign(t,{turnback,turnbackPending:!!old.turnbackPending,stationSlot:old.stationSlot,arrivalSlot:old.arrivalSlot,departureSlots:[...old.departureSlots],blockedFor:Number.isFinite(old.blockedFor)?old.blockedFor:0,planIndex:old.planIndex,kind:plan.kinds[old.direction],model:plan.models[old.direction],paths:plan.paths,direction:old.direction,index:old.index,station:old.station,leg:old.moving?legs[old.index]:null,lastLeg,lastDirection:old.lastDirection,progress:old.progress,dwell:old.dwell,wait:typeof old.wait==='string'?old.wait:'출발 대기',meetRound:old.meetRound,repeatRuns:Number.isInteger(old.repeatRuns)&&old.repeatRuns>=0?old.repeatRuns:0,queueOrder:Number.isSafeInteger(old.queueOrder)&&old.queueOrder>=0?old.queueOrder:t.queueOrder,held:[...old.held],heldThrough:old.heldThrough})
+  Object.assign(t,{turnback,turnbackPending:!!old.turnbackPending,stationSlot:old.stationSlot,arrivalSlot:old.arrivalSlot,departureSlots:[...old.departureSlots],blockedFor:Number.isFinite(old.blockedFor)?old.blockedFor:0,planIndex:old.planIndex,kind:plan.kinds[old.direction],model:plan.models[old.direction],paths:plan.paths,direction:old.direction,index:old.index,station:old.station,leg:old.moving?{...legs[old.index],...(cross?{terminalArrivalTrack:cross}:{})}:null,lastLeg,lastDirection:old.lastDirection,progress:old.progress,dwell:old.dwell,wait:typeof old.wait==='string'?old.wait:'출발 대기',meetRound:old.meetRound,repeatRuns:Number.isInteger(old.repeatRuns)&&old.repeatRuns>=0?old.repeatRuns:0,queueOrder:Number.isSafeInteger(old.queueOrder)&&old.queueOrder>=0?old.queueOrder:t.queueOrder,held:[...old.held],heldThrough:old.heldThrough})
   for(const id of t.held)preview.blocks.set(id,t.id)
  }
  return preview
