@@ -1,0 +1,31 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {parseStationLines,readRailRoutes,upsertRailRoute,removeRailRoute} from '../src/lib/rail-routes.mjs'
+import {exportBoardSave,isPristineBoardSave} from '../src/lib/board-save.mjs'
+import {readFile} from 'node:fs/promises'
+const base={timeModel:'server-standard-v1',custom:{keep:true}}
+test('route editor saves ordered station names and supports multiple routes',()=>{
+ let save=upsertRailRoute(base,{id:'a',name:' 경부선 ',stations:parseStationLines('서울역\n 용산역\r\n\n 영등포역')})
+ save=upsertRailRoute(save,{id:'b',name:'경인선',stations:['구로','인천']})
+ assert.deepEqual(readRailRoutes(save),[{id:'a',name:'경부선',stations:['서울역','용산역','영등포역']},{id:'b',name:'경인선',stations:['구로','인천']}])
+ assert.deepEqual(save.custom,base.custom);assert.equal(isPristineBoardSave(save),false)
+ assert.deepEqual(readRailRoutes(exportBoardSave(save,Date.now())),readRailRoutes(save))
+ save=upsertRailRoute(save,{id:'a',name:'경부선',stations:['영등포역','용산역','서울역']})
+ assert.deepEqual(readRailRoutes(save)[0].stations,['영등포역','용산역','서울역'])
+ assert.deepEqual(readRailRoutes(removeRailRoute(save,'a')).map(r=>r.id),['b'])
+ assert.deepEqual(removeRailRoute(removeRailRoute(save,'a'),'b'),base)
+})
+test('reject invalid and duplicate names while preserving existing data',()=>{
+ assert.throws(()=>upsertRailRoute(base,{id:'a',name:'',stations:['A','B']}))
+ assert.throws(()=>upsertRailRoute(base,{id:'a',name:'A',stations:['A']}))
+ const save=upsertRailRoute(base,{id:'a',name:'A',stations:['A','B']})
+ assert.throws(()=>upsertRailRoute(save,{id:'b',name:'a',stations:['C','D']}))
+ assert.deepEqual(readRailRoutes(save)[0].stations,['A','B'])
+})
+test('both rail pages use the same saved route data without restoring DTS graphics',async()=>{
+ const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8')
+ assert.match(world,/<RailRouteEditor v-else-if="currentMenu==='rail-editor'" :routes="railRoutes"/)
+ assert.match(world,/<RailOperationBoard v-else-if="currentMenu==='rail'" :routes="railRoutes"/)
+ assert.match(world,/writeBoardSave\(localStorage,saved\)/)
+ assert.doesNotMatch(world,/DtsGraphicsEditor|RailFormationBoard/)
+})

@@ -1,0 +1,50 @@
+<script setup>
+import {computed,ref,watch,onUnmounted} from 'vue'
+import {parseStationLines} from '../lib/rail-routes.mjs'
+import {beginProtectedRequest} from '../lib/update-safety.mjs'
+const props=defineProps({routes:{type:Array,required:true},busy:Boolean,saveRoute:{type:Function,required:true},removeRoute:{type:Function,required:true}})
+const editId=ref(null),name=ref(''),stationsText=ref(''),notice=ref(''),error=ref('')
+const stations=computed(()=>parseStationLines(stationsText.value))
+const original=computed(()=>props.routes.find(r=>r.id===editId.value))
+const dirty=computed(()=>name.value!==(original.value?.name??'')||stationsText.value!==(original.value?.stations.join('\n')??''))
+let release
+watch(dirty,value=>{if(value&&!release)release=beginProtectedRequest();else if(!value&&release){release();release=null}})
+onUnmounted(()=>release?.())
+function reset(){editId.value=null;name.value='';stationsText.value='';error.value=''}
+function edit(route){if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return;editId.value=route.id;name.value=route.name;stationsText.value=route.stations.join('\n');notice.value='';error.value=''}
+function startNew(){if(dirty.value&&!confirm('편집 중인 내용을 취소할까요?'))return;reset();notice.value=''}
+function submit(){
+ if(props.busy)return
+ try{
+  props.saveRoute({id:editId.value??crypto.randomUUID(),name:name.value,stations:stations.value})
+  notice.value='노선을 저장했습니다.';reset()
+ }catch(e){error.value=e?.message||'저장에 실패했습니다.';notice.value=''}
+}
+function remove(route){if(props.busy||!confirm(route.name+' 노선을 삭제할까요?'))return;try{props.removeRoute(route.id);if(editId.value===route.id)reset();notice.value='노선을 삭제했습니다.'}catch(e){error.value=e?.message||'삭제에 실패했습니다.'}}
+</script>
+<template>
+ <div class="route-editor">
+  <form class="route-form" @submit.prevent="submit">
+   <div class="section-head"><strong>{{editId?'노선 수정':'새 노선'}}</strong><button v-if="editId" type="button" @click="startNew">새 노선</button></div>
+   <label>노선명<input v-model="name" aria-label="노선명" placeholder="예: 경부선" required /></label>
+   <label>역명 순서<textarea v-model="stationsText" aria-label="역명 순서" placeholder="서울역&#10;용산역&#10;영등포역" rows="9" required /></label>
+   <div class="form-foot"><span>한 줄에 한 역 · {{stations.length}}개 역</span><button class="primary" type="submit" :disabled="busy||!name.trim()||stations.length<2">{{editId?'수정 저장':'노선 저장'}}</button></div>
+   <p v-if="error" class="error" role="alert">{{error}}</p><p v-if="notice" class="notice" role="status">{{notice}}</p>
+  </form>
+  <section class="route-list" aria-label="저장된 노선">
+   <div class="section-head"><strong>등록 노선</strong><span>{{routes.length}}개</span></div>
+   <p v-if="!routes.length" class="empty">등록한 노선이 없습니다.</p>
+   <div v-for="r in routes" :key="r.id" class="saved-route" :class="{selected:editId===r.id}">
+    <div class="route-meta"><strong>{{r.name}}</strong><small>{{r.stations[0]}} ↔ {{r.stations.at(-1)}} · {{r.stations.length}}개 역</small></div>
+    <button type="button" @click="edit(r)">수정</button><button type="button" class="delete" :aria-label="r.name+' 삭제'" :disabled="busy" @click="remove(r)">삭제</button>
+   </div>
+  </section>
+ </div>
+</template>
+<style scoped>
+.route-editor{display:grid;grid-template-columns:minmax(280px,1fr) minmax(280px,1fr);gap:18px;align-items:start;min-width:0}
+.route-form,.route-list{display:grid;gap:14px;padding:18px;border:1px solid #344154;background:#172131;border-radius:10px;min-width:0}
+.section-head,.form-foot,.saved-route{display:flex;align-items:center;gap:8px;justify-content:space-between}.section-head>strong{font-size:15px;color:#e8edf5}.section-head>span,.form-foot>span,.empty{color:#aab8ca;font-size:12px;margin:0}
+label{display:grid;gap:6px;color:#b9c7d8;font-weight:600;font-size:12px}input,textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #45546a;border-radius:6px;background:#101722;color:#e8edf5;font:14px/1.6 system-ui,sans-serif}textarea{resize:vertical;min-height:120px}button{white-space:nowrap;flex:none;border:1px solid #45546a;background:#253347;color:#e8edf5;border-radius:6px;padding:7px 11px;font:600 12px system-ui;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.primary{background:#d8b97e;border-color:#d8b97e;color:#15202c}.saved-route{padding:10px 0;border-bottom:1px solid #344154}.saved-route:last-child{border-bottom:0}.route-meta{display:grid;gap:4px;min-width:0;flex:1;overflow-wrap:anywhere}.route-meta small{color:#aab8ca}.selected .route-meta strong{color:#d8b97e}.delete{color:#eda6a6}.error,.notice{font-size:12px;margin:0}.error{color:#eda6a6}.notice{color:#a6ddbc}
+@media(max-width:1000px){.route-editor{grid-template-columns:minmax(0,1fr)}}
+</style>

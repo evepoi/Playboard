@@ -3,6 +3,9 @@ import {ref,computed,onMounted,onUnmounted,nextTick} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import projectEntries from '../data/project-entries.json'
 import LunaProjectCard from './LunaProjectCard.vue'
+import RailRouteEditor from './RailRouteEditor.vue'
+import RailOperationBoard from './RailOperationBoard.vue'
+import {readRailRoutes,upsertRailRoute,removeRailRoute} from '../lib/rail-routes.mjs'
 import {visibleProjectQueue} from '../lib/luna-project-schedule.mjs'
 import lunaNpcs from '../data/luna-npcs.json'
 import lunaDialogues from '../data/luna-dialogues.json'
@@ -25,6 +28,10 @@ function onNpcImageClosed(){selectedNpc.value=null;releaseImagePreview?.();relea
 
 const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
 const now=ref(props.standardClock()),world=ref(null)
+const railRoutes=computed(()=>readRailRoutes(world.value))
+function updateRailSave(next){const saved=exportBoardSave(next,props.standardClock());writeBoardSave(localStorage,saved);world.value=saved}
+function saveRoute(draft){if(props.syncBusy)throw Error('동기화가 완료된 뒤 다시 시도해 주세요.');updateRailSave(upsertRailRoute(world.value,draft))}
+function removeRoute(id){if(props.syncBusy)throw Error('동기화가 완료된 뒤 다시 시도해 주세요.');updateRailSave(removeRailRoute(world.value,id))}
 const visibleProjects=computed(()=>visibleProjectQueue(projectEntries,now.value))
 const currentDialogue=computed(()=>resolveLunaDialogue(lunaDialogues,lunaNpcs,visibleProjects.value,now.value))
 const minyoungPhotos=computed(()=>lunaPhotos.filter(photo=>photo.npcId==='park-min-young'&&photo.fictional===true&&Number.isFinite(Date.parse(photo.capturedAt))&&Date.parse(photo.capturedAt)<=now.value).sort((a,b)=>Date.parse(b.capturedAt)-Date.parse(a.capturedAt)))
@@ -106,7 +113,9 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <LunaProjectCard v-for="(project,index) in visibleProjects" :key="project.id" :project="project" :now="now" :number="index+1" />
      </div>
     </template>
-    <div v-else-if="currentMenu!=='rail'&&currentMenu!=='rail-editor'" class="project-empty"><p>준비 중</p></div>
+    <RailRouteEditor v-else-if="currentMenu==='rail-editor'" :routes="railRoutes" :busy="syncBusy" :save-route="saveRoute" :remove-route="removeRoute" />
+    <RailOperationBoard v-else-if="currentMenu==='rail'" :routes="railRoutes" />
+    <div v-else class="project-empty"><p>준비 중</p></div>
     </div>
    </section>
   </main>
