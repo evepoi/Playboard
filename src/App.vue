@@ -1,8 +1,9 @@
 <script setup>
 import {ref,onMounted,onUnmounted,nextTick,computed,watch} from 'vue'
 import WorldPreview from './components/WorldPreview.vue'
-import {beginProtectedRequest,setPendingSave} from './lib/update-safety.mjs'
+import {beginProtectedRequest,setPendingSave,canApplyUpdate} from './lib/update-safety.mjs'
 import {decideLoginSync,saveDigest,validRemote} from './lib/login-sync.mjs'
+import {createPlayboardWindowLink} from './lib/window-session.mjs'
 import {createStandardClock} from './lib/standard-clock.mjs'
 const API='https://playboard-api.evepoi.workers.dev'
 const clock=window.__playboardStandardClockV2??=createStandardClock({fetchTime:async()=>{
@@ -22,6 +23,7 @@ function readJson(storage,key){try{return JSON.parse(storage.getItem(key)||'null
 function writeJson(storage,key,data){storage.setItem(key,JSON.stringify(data))}
 const oldSession=readJson(sessionStorage,SESSION)
 let token=oldSession?.expiresAt>Date.now()?oldSession.token:''
+let sessionExpiresAt=token?oldSession.expiresAt:0,windowLink=null,sharedDraftPending=false,windowTimer=null
 const user=ref(token?oldSession.user:null),busy=ref(false),notice=ref(''),error=ref(''),conflict=ref(null),googleButton=ref(null),view=ref(null)
 const base=ref(user.value?readJson(localStorage,metaKey(user.value.id)):null)
 const readySession=computed(()=>!!user.value&&!!token)
@@ -61,7 +63,7 @@ async function stageRailNetwork(network){
  railBusy.value=true;const done=beginProtectedRequest()
  try{
   const data=await request('/api/rail/network',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({network:{railRoutes:network.railRoutes??[],railSegmentSettings:network.railSegmentSettings??{},railNodeSettings:network.railNodeSettings??{},railTrains:network.railTrains??[],railPreviewSettings:network.railPreviewSettings??{enabled:true,density:'normal'}},expectedSavedAt:railDraft.value?.savedAt??0})})
-  rememberRail(data.network);railNotice.value='임시저장 완료 · 한국시간 자정 발행 대기'
+  rememberRail(data.network);railNotice.value='임시저장 완료 · 한국시간 자정 발행 대기';windowLink?.announceRailDraft()
   return data.network
  }catch(e){
   if(e.status===409){await refreshRailPublisher();throw Error('다른 기기에서 철도망을 수정했어요. 최신 내용을 확인 후 다시 저장해 주세요.')}
@@ -74,11 +76,11 @@ function remember(revision,digest){
  writeJson(localStorage,metaKey(user.value.id),data);localStorage.setItem(OWNER,user.value.id);base.value=data
 }
 function setSession(data){
- token=data.token;user.value=data.user
+ token=data.token;sessionExpiresAt=data.expiresAt;user.value=data.user
  writeJson(sessionStorage,SESSION,{token,user:data.user,expiresAt:data.expiresAt})
  base.value=readJson(localStorage,metaKey(data.user.id))
 }
-function clearSession(){token='';user.value=null;base.value=null;sessionStorage.removeItem(SESSION);nextTick(loadGoogle)}
+function clearSession(){token='';sessionExpiresAt=0;user.value=null;base.value=null;sessionStorage.removeItem(SESSION);nextTick(loadGoogle)}
 function fail(e){if(e.status===401){error.value='인증이 만료됐어요. 기기 저장은 유지됩니다. 다시 로그인해 주세요.';clearSession()}else error.value='서버 저장 확인 실패 · 기기 기록은 유지됩니다.'}
 function localSave(){return view.value?.exportSave?.()}
 async function remoteSave(){const data=await request('/api/save');if(!validRemote(data))throw Error('invalid save');return data}
@@ -105,7 +107,7 @@ async function synchronizeLogin(){
 async function signIn(response){
  if(busy.value)return
  busy.value=true;error.value='';notice.value='로그인 및 세이브 비교 중';const done=beginProtectedRequest()
- try{await clock.sync();const data=await request('/api/auth/google',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({credential:response.credential})});setSession(data);await synchronizeLogin()}
+ try{await clock.sync();const data=await request('/api/auth/google',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({credential:response.credential})});setSession(data);await synchronizeLogin();windowLink?.announceLogin()}
  catch(e){if(e.status===409){try{conflict.value=await remoteSave();notice.value='서버 기록이 변경됨 · 선택 필요'}catch(err){fail(err)}}else fail(e)}
  finally{busy.value=false;done()}
 }
@@ -129,7 +131,7 @@ async function saveRemote({logout=false}={}){
   if(!base.value){await synchronizeLogin();if(conflict.value)return}
   else if(digest!==base.value.digest)await push(current,base.value.revision)
   else notice.value='변경된 세이브 없음'
-  if(logout){await request('/api/auth/logout',{method:'POST'});clearSession();notice.value='저장 후 로그아웃 완료';window.google?.accounts?.id?.disableAutoSelect()}
+  if(logout){await request('/api/auth/logout',{method:'POST'});windowLink?.announceLogout(token);clearSession();notice.value='저장 후 로그아웃 완료';window.google?.accounts?.id?.disableAutoSelect()}
  }catch(e){if(e.status===409){try{conflict.value=await remoteSave();notice.value='다른 기기에서 저장됨 · 선택 필요'}catch(err){fail(err)}}else fail(e)}
  finally{busy.value=false;done()}
 }
@@ -147,12 +149,33 @@ async function resolveConflict(choice){
 }
 async function continueLocal(){
  if(busy.value)return;busy.value=true;const done=beginProtectedRequest()
- try{if(token)await request('/api/auth/logout',{method:'POST'})}catch{}
+ try{if(token){await request('/api/auth/logout',{method:'POST'});windowLink?.announceLogout(token)}}catch{}
  finally{conflict.value=null;clearSession();notice.value='기기 기록 유지';busy.value=false;done()}
 }
 function updateClockMode(mode){if(alive)clockMode.value=mode}
 function recoverClock(){if(!document.hidden&&navigator.onLine!==false)clock.resume().then(updateClockMode)}
+function processSharedDraft(){
+ if(!sharedDraftPending||!readySession.value||!railPublisher.value||busy.value||railBusy.value||!canApplyUpdate())return
+ sharedDraftPending=false;refreshRailPublisher()
+}
 onMounted(()=>{
+ windowLink=createPlayboardWindowLink({
+  getSession:()=>token&&user.value?{token,user:user.value,expiresAt:sessionExpiresAt}:null,
+  acceptSession:async data=>{
+   if(busy.value||token&&sessionExpiresAt>Date.now())return
+   try{
+    const res=await fetch(API+'/api/auth/me',{cache:'no-store',headers:{Authorization:'Bearer '+data.token}})
+    if(!res.ok)return
+    const verified=await res.json()
+    if(!alive||busy.value||token&&sessionExpiresAt>Date.now()||verified.user?.id!==data.user.id)return
+    setSession({...data,user:verified.user});notice.value='다른 창의 로그인 연결됨'
+   }catch{}
+  },
+  acceptLogout:otherToken=>{if(token&&token===otherToken){clearSession();notice.value='다른 창에서 로그아웃됨'}},
+  onRailDraft:()=>{if(readySession.value&&railPublisher.value){sharedDraftPending=true;if(!canApplyUpdate())railNotice.value='다른 창에서 공용 철도망 수정 · 현재 편집 완료 후 갱신';processSharedDraft()}}
+ })
+ if(!token)windowLink.requestSession()
+ windowTimer=setInterval(processSharedDraft,1500)
  clock.sync().then(updateClockMode);if(!token)loadGoogle();else refreshRailPublisher()
  document.addEventListener('visibilitychange',recoverClock)
  window.addEventListener('pageshow',recoverClock)
@@ -160,6 +183,7 @@ onMounted(()=>{
  window.addEventListener('online',recoverClock)
 })
 onUnmounted(()=>{
+ windowLink?.close();windowLink=null;clearInterval(windowTimer)
  alive=false;document.removeEventListener('visibilitychange',recoverClock)
  window.removeEventListener('pageshow',recoverClock);window.removeEventListener('focus',recoverClock);window.removeEventListener('online',recoverClock)
 })

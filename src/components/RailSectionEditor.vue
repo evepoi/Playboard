@@ -1,11 +1,16 @@
 <script setup>
-import {computed,ref,watch} from 'vue'
+import {computed,ref,watch,onUnmounted} from 'vue'
 import {defaultTrackConfig,normalizeTrackConfig,resizeTrackConfig,trackGroup,TRAIN_TYPES,TRACK_LABELS} from '../lib/rail-network.mjs'
+import {beginProtectedRequest} from '../lib/update-safety.mjs'
 const props=defineProps({network:{type:Object,required:true},busy:Boolean,saveSection:{type:Function,required:true}})
 const selected=ref(''),draft=ref(defaultTrackConfig()),notice=ref(''),error=ref('')
 const section=computed(()=>props.network.sections.find(s=>s.id===selected.value))
+const original=ref(JSON.stringify(draft.value))
+let release
+watch(()=>JSON.stringify(draft.value)!==original.value,dirty=>{if(dirty&&!release)release=beginProtectedRequest();else if(!dirty&&release){release();release=null}})
+onUnmounted(()=>release?.())
 watch(()=>props.network.sections,sections=>{if(!sections.some(s=>s.id===selected.value))selected.value=sections[0]?.id??''},{immediate:true})
-watch(section,(value,previous)=>{draft.value=normalizeTrackConfig(value);if(value?.id!==previous?.id){notice.value='';error.value=''}},{immediate:true})
+watch(section,(value,previous)=>{draft.value=normalizeTrackConfig(value);original.value=JSON.stringify(draft.value);if(value?.id!==previous?.id){notice.value='';error.value=''}},{immediate:true})
 function setCount(value){draft.value=resizeTrackConfig(draft.value,Number(value));notice.value=''}
 async function save(){
  if(!section.value||props.busy)return
