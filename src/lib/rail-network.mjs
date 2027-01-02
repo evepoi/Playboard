@@ -117,6 +117,11 @@ export function turnbackLayoutForSection(section,node){
  }
  return normalizeTurnbackLayouts([{name:node.name,tracks}],section.trackCount)[0]
 }
+export function normalizeRailDistance(value){
+ if(!['number','string'].includes(typeof value)||typeof value==='string'&&!value.trim())return null
+ const km=Number(value)
+ return Number.isFinite(km)&&km>=.001&&km<=20000?Math.round(km*1000)/1000:null
+}
 export function normalizeTrackConfig(input){
  const base=defaultTrackConfig(input?.trackCount)
  const tracks=base.tracks.map((t,i)=>{
@@ -127,11 +132,12 @@ export function normalizeTrackConfig(input){
   return {...t,direction:TRACK_DIRECTIONS.includes(old?.direction)?old.direction:t.direction,speed:Number.isFinite(speed)&&speed>0&&speed<=999?Math.round(speed):null,types:Array.isArray(source?.types)?TRAIN_TYPES.filter(type=>source.types.includes(type)):t.types}
  })
  const turnbackLayouts=normalizeTurnbackLayouts(input?.turnbackLayouts,base.trackCount)
- return {trackCount:base.trackCount,tracks,groups:trackGroups(base.trackCount,tracks),...(turnbackLayouts.length?{turnbackLayouts}:{})}
+ const distanceKm=normalizeRailDistance(input?.distanceKm)
+ return {trackCount:base.trackCount,tracks,groups:trackGroups(base.trackCount,tracks),...(distanceKm===null?{}:{distanceKm}),...(turnbackLayouts.length?{turnbackLayouts}:{})}
 }
 export function resizeTrackConfig(previous,count){
  const base=defaultTrackConfig(count),old=normalizeTrackConfig(previous)
- return normalizeTrackConfig({...base,turnbackLayouts:old.turnbackLayouts,tracks:base.tracks.map(t=>{const found=old.tracks.find(x=>x.id===t.id);return found?{...t,direction:base.trackCount===1&&old.trackCount>1?'both':found.direction,speed:found.speed,...(old.trackCount===4||base.trackCount!==4?{types:found.types}:{})}:t})})
+ return normalizeTrackConfig({...base,distanceKm:old.distanceKm,turnbackLayouts:old.turnbackLayouts,tracks:base.tracks.map(t=>{const found=old.tracks.find(x=>x.id===t.id);return found?{...t,direction:base.trackCount===1&&old.trackCount>1?'both':found.direction,speed:found.speed,...(old.trackCount===4||base.trackCount!==4?{types:found.types}:{})}:t})})
 }
 export function normalizeNodeConfig(input){
  const type=Object.hasOwn(NODE_TYPES,input?.type)?input.type:'station'

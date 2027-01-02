@@ -24,6 +24,7 @@ const turnOptions=computed(()=>{
 const yardTracks=computed(()=>{const n=props.network.stations.find(n=>n.name===outbound.value.at(-1));return (n?.stationLayout?.tracks??[]).filter(t=>t.role==='turnback'&&(!t.approach||stationApproaches(props.network,n.name).some(a=>a.id===t.approach&&a.name===outbound.value.at(-2))))})
 const turnSelection=computed(()=>draft.value.turnMode==='yard'?'yard:'+outbound.value.at(-1):draft.value.turnMode)
 const commonSections=computed(()=>railTimetableCommonSections(props.network,basePath.value))
+const sectionDistance=i=>props.network.sections.find(s=>s.id===sectionKey(draft.value.path[i],draft.value.path[i+1]))?.distanceKm
 const trackChoices=(i)=>allowedTimetableTracks(props.network,draft.value.path[i],draft.value.path[i+1],model.value)
 function resetLegs(path,previous=null){const oldLegs=new Map(),oldStops=new Map();if(previous)for(let i=0;i<previous.path.length-1;i++){oldLegs.set(JSON.stringify([previous.path[i],previous.path[i+1]]),previous.legs[i]);oldStops.set(JSON.stringify([previous.path[i],previous.path[i+1]]),previous.dwell[i+1])}draft.value.path=path;draft.value.legs=path.slice(1).map((n,i)=>{const old=oldLegs.get(JSON.stringify([path[i],n])),choices=allowedTimetableTracks(props.network,path[i],n,model.value);return {trackId:choices.find(t=>t.id===old?.trackId)?.id??choices[0]?.id??0,minutes:old?.minutes??3}});draft.value.dwell=path.map((n,i)=>i===0?(previous?.path[0]===n?previous.dwell[0]:(draft.value.stationDwell??1)):i<path.length-1?(oldStops.get(JSON.stringify([path[i-1],n]))??defaultDwell(i)):0)}
 function setOutbound(path,mode='station',yard='',preserve=false){const previous=preserve?JSON.parse(JSON.stringify(draft.value)):null;const out=mode==='yard'&&yard&&path.at(-1)!==yard?[...path,yard]:path;draft.value.turnIndex=out.length-1;draft.value.turnMode=mode;draft.value.turnTrack=1;resetLegs([...out,...out.slice(0,-1).reverse()],previous);if(mode==='yard')draft.value.turnTrack=yardTracks.value[0]?.id??1}
@@ -80,7 +81,7 @@ const displayTime=(value,t)=>t.departure===''?(value+(t.dwell[0]??0))+'분':form
      <div class="station-row"><div><span class="step-tag">{{index===0?'출발역':'회차 후 출발'}}</span><strong>{{draft.path[group.start]}}</strong></div><label v-if="index===0">출발역 정차 시간 (분)<input aria-label="출발역 정차 시간" v-model.number="draft.dwell[0]" type="number" min="0" max="120" /></label><small v-else>회차가 끝나면 역방향으로 출발</small></div>
      <template v-for="i in routeLegs(group.start,group.end)" :key="i">
       <div class="leg-row">
-       <span>↓ 이동구간 · {{draft.path[i]}} → {{draft.path[i+1]}}</span><label>선로<select :value="draft.legs[i].trackId" @change="changeTrack(i,$event.target.value)"><option v-if="!trackChoices(i).length" :value="0">통행 불가</option><option v-for="t in trackChoices(i)" :key="t.id" :value="t.id">{{t.id}}번 · {{t.speed||'미설정'}}km/h</option></select></label><label>이동 소요시간 (분)<input v-model.number="draft.legs[i].minutes" type="number" min="1" max="720" /></label>
+       <span>↓ 이동구간 · {{draft.path[i]}} → {{draft.path[i+1]}}<template v-if="sectionDistance(i)"> · {{sectionDistance(i)}}km</template></span><label>선로<select :value="draft.legs[i].trackId" @change="changeTrack(i,$event.target.value)"><option v-if="!trackChoices(i).length" :value="0">통행 불가</option><option v-for="t in trackChoices(i)" :key="t.id" :value="t.id">{{t.id}}번 · {{t.speed||'미설정'}}km/h</option></select></label><label>이동 소요시간 (분)<input v-model.number="draft.legs[i].minutes" type="number" min="1" max="720" /></label>
       </div>
       <div class="station-row">
        <div><span class="step-tag">{{i+1===draft.path.length-1?'최초 출발역 복귀':draft.path[i+1]===to&&index===0?'종착역':i+1===draft.turnIndex?'회차 위치':'다음 위치'}}</span><strong>{{draft.path[i+1]}}</strong></div>
@@ -90,7 +91,7 @@ const displayTime=(value,t)=>t.departure===''?(value+(t.dwell[0]??0))+'분':form
       </div>
      </template>
      <div v-if="index===0" class="turn-row"><div class="direction-title"><strong>↶ 회차선 설정</strong></div><div class="fields"><label>종착 회차<select :value="turnSelection" @change="chooseTurn($event.target.value)"><option v-for="o in turnOptions" :key="o.id" :value="o.id">{{o.label}}</option></select></label>
-    <label v-if="['up','down'].includes(draft.turnMode)">회차선 번호<select v-model.number="draft.turnTrack"><option v-for="n in terminal.stationLayout.turnbacks[draft.turnMode].count" :key="n" :value="n">{{n}}번</option></select></label>
+    <label v-if="['up','down'].includes(draft.turnMode)">우선 회차선<select v-model.number="draft.turnTrack"><option v-for="n in terminal.stationLayout.turnbacks[draft.turnMode].count" :key="n" :value="n">{{n}}번</option></select><small>점유 중이면 다른 빈 회차선 자동 사용</small></label>
     <label v-if="draft.turnMode==='yard'">회차유치선 번호<select v-model.number="draft.turnTrack"><option v-for="t in yardTracks" :key="t.id" :value="t.id">{{t.id}}번</option></select></label>
     </div></div>
     </section>

@@ -3,7 +3,7 @@ import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES} from '../lib/rail-network.mjs'
 import {createRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
 import {railTrackPoints,railLegPoints,railPointOnPath,railTurnbackPosition,railStationProfiles,railStationCanStop,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
-import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,formatRailTime,nextRailTimetableCall} from '../lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall} from '../lib/rail-timetable.mjs'
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
 const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true},trainModels:{type:Array,default:()=>[]},previewSettings:{type:Object,default:()=>({enabled:true,density:'normal'})},timetables:{type:Array,default:()=>[]},standardClock:{type:Function,default:()=>Date.now()}})
@@ -74,9 +74,9 @@ const timetableMode=computed(()=>props.timetables.length>0)
 const timetablePlans=computed(()=>{
  const accepted=[],warnings=[]
  for(const row of props.timetables.filter(t=>t.enabled)){const plan=resolveRailTimetable(row,props.network,props.trainModels),error=plan.error??railTimetableConflicts(plan,accepted);if(error)warnings.push({route:row.name,reason:error});else accepted.push(plan)}
- return {accepted,warnings}
+ return {accepted,warnings,allocation:allocateRailFlexibleLanes(accepted)}
 })
-const scheduled=computed(()=>{frame.value;return timetableMode.value?activeRailTimetables(timetablePlans.value.accepted,props.standardClock()):[]})
+const scheduled=computed(()=>{frame.value;return timetableMode.value?activeRailTimetables(timetablePlans.value.accepted,props.standardClock(),timetablePlans.value.allocation):[]})
 const blocks=computed(()=>{frame.value;return timetableMode.value?new Set(scheduled.value.map(t=>t.block).filter(Boolean)):new Set(preview.blocks.keys())})
 const edgeIndex=computed(()=>new Map(props.network.sections.map(e=>[e.id,e])))
 const previewTrains=computed(()=>{

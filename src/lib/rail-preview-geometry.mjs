@@ -32,7 +32,7 @@ export function centralTurnbackLayout(profile,edge){
  const slots=Array.from({length:Math.max(0,edge.trackCount-1)},()=>[])
  for(const dir of ['up','down']){
   const t=profile?.turnbacks?.[dir]
-  if(t?.approach===edge.id&&t.count)for(let i=0;i<Math.min(t.count,8);i++){const position=t.positions?.[i]?.position??t.position,gap=Number(position?.split(':')[1])-1;if(position?.startsWith('between:')&&slots[gap])slots[gap].push({dir,index:i,order:t.positions?.[i]?.order??i})}
+  if(t?.approach===edge.id&&t.count)for(let i=0;i<t.count;i++){const position=t.positions?.[i]?.position??t.position,gap=Number(position?.split(':')[1])-1;if(position?.startsWith('between:')&&slots[gap])slots[gap].push({dir,index:i,order:t.positions?.[i]?.order??i})}
  }
  if(!slots.some(g=>g.length))return null
  const widths=slots.map(g=>g.length?Math.max(RAIL_TRACK_SPACING,(g.length+1)*RAIL_TRACK_SPACING):RAIL_TRACK_SPACING),total=widths.reduce((a,b)=>a+b,0),offsets=[-total/2]
@@ -226,6 +226,18 @@ export function stationTrackForLeg(node,leg){
  const profile={type:node.type,tracks:node.stationLayout.tracks.map((t,i)=>({...t,offset:i-(node.stationLayout.tracks.length-1)/2}))}
  return mappedStationTrack(profile,{id:leg.sectionId,trackCount:leg.trackCount},(leg.trackId-1-(leg.trackCount-1)/2)*RAIL_TRACK_SPACING)
 }
+// Only equivalent platform/role and travel-direction lanes are interchangeable.
+export function railStationTrackOptions(node,leg){
+ const base=stationTrackForLeg(node,leg)
+ if(!base||node?.type!=='station')return base?[base.id]:[]
+ const dir=leg.direction==='forward'?'down':leg.direction==='reverse'?'up':leg.direction
+ const role=t=>['main','secondary','unspecified'].includes(t.role)?'main':t.role
+ const signature=t=>JSON.stringify([role(t),[t.left,t.right].sort(),t.role==='passing'?!!t.hasPlatform:null])
+ const allowed=t=>(!dir||!['up','down'].includes(t.direction)||t.direction===dir)&&(!dir||t.role!=='passing'||!['up','down'].includes(t.platformDirection)||t.platformDirection===dir)
+ const mapped=Array.from({length:leg.trackCount},(_,i)=>stationTrackForLeg(node,{...leg,trackId:i+1})).filter(Boolean)
+ const choices=node.stationLayout.tracks.filter(t=>allowed(t)&&signature(t)===signature(base)&&mapped.every(other=>Math.abs(other.id-t.id)>=Math.abs(base.id-t.id))).sort((a,b)=>Math.abs(a.id-base.id)-Math.abs(b.id-base.id)||a.id-b.id).map(t=>t.id)
+ return choices.length?choices:[base.id]
+}
 export function railStationLaneKey(node,leg,{loop=false,override=null}={}){
  if(!node||!leg)return null
  const track=override?node.stationLayout?.tracks?.find(t=>t.id===override):loop?node.stationLayout?.tracks?.find(t=>t.role==='loop'):stationTrackForLeg(node,leg)
@@ -234,10 +246,10 @@ export function railStationLaneKey(node,leg,{loop=false,override=null}={}){
  const offset=(leg.trackId-1-(leg.trackCount-1)/2)*RAIL_TRACK_SPACING
  return JSON.stringify([node.name,track?'station:'+track.id:'offset:'+offset])
 }
-export function railStationCanStop(node,model,leg,{loop=false}={}){
+export function railStationCanStop(node,model,leg,{loop=false,override=null}={}){
  if(node?.type!=='station'||model?.kind==='freight'||model?.platform==='none')return false
  const height=model?.platform,known=v=>['high','low','mixed'].includes(v),match=v=>known(v)&&(!height||height==='unspecified'||height==='mixed'||v==='mixed'||v===height)
- const track=loop?node.stationLayout?.tracks?.find(t=>t.role==='loop'):stationTrackForLeg(node,leg)
+ const track=override?node.stationLayout?.tracks?.find(t=>t.id===override):loop?node.stationLayout?.tracks?.find(t=>t.role==='loop'):stationTrackForLeg(node,leg)
  if(loop&&!track)return false
  if(track){
   if(track.role==='siding'||track.role==='passing'&&!track.hasPlatform)return false
@@ -269,7 +281,7 @@ function platformStopOffset(profile,edge,trackOffset,platform,override){
 export function railLegPoints(edge,leg,point,loopStation=null,profiles=null,stationOverrides=null,platform=null){
  const offset=(leg.trackId-1-(edge.trackCount-1)/2)*RAIL_TRACK_SPACING
  const loop=profiles?.get(loopStation)?.tracks.find(t=>t.role==='loop')
- const overrides=stationOverrides??(loop?new Map([[loopStation,loop.id]]):null)
+ const overrides=new Map(stationOverrides??(loop?[[loopStation,loop.id]]:[]));if(leg.originStationTrack)overrides.set(leg.from,leg.originStationTrack);if(leg.arrivalStationTrack)overrides.set(leg.to,leg.arrivalStationTrack)
  let points=railTrackPoints(edge,offset,point,profiles,overrides)
  if(!profiles&&loopStation===edge.a&&edge.trackCount===1)points=[...loopEntry(point(edge.a),point(edge.b)),...points.slice(1)]
  if(!profiles&&loopStation===edge.b&&edge.trackCount===1)points=[...points.slice(0,-1),...loopEntry(point(edge.b),point(edge.a)).reverse()]

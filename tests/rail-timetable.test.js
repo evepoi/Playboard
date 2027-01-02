@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildRailNetwork,sectionKey} from '../src/lib/rail-network.mjs'
+import {buildRailNetwork,sectionKey,resizeTrackConfig} from '../src/lib/rail-network.mjs'
 import {railStationProfiles,railStationDecorations,railTurnbackPosition} from '../src/lib/rail-preview-geometry.mjs'
+import {upsertRailRoute} from '../src/lib/rail-routes.mjs'
 import {normalizeRailNetworkDraft} from '../worker/src/rail-network-stage.mjs'
-import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet} from '../src/lib/rail-timetable.mjs'
+import {resolveRailTimetable,activeRailTimetables,upsertRailTimetable,railTimetableConflicts,normalizeRailTimetable,formatRailTime,findRailTimetablePath,railTimetableCommonSections,defaultRailDwell,nextRailTimetableCall,placeUntimedRailTimetable,recommendRailFleet,allocateRailFlexibleLanes} from '../src/lib/rail-timetable.mjs'
 const model={id:'train',name:'완행',kind:'metro-local',cars:6,maxSpeed:100,platform:'high',weight:3,enabled:true}
 const route={id:'route',name:'노선',stations:['A','W','B','Y']}
 const nodes={A:{type:'station',platform:'high'},W:{type:'junction'},B:{type:'station',platform:'high'},Y:{type:'turnback',stationLayout:{trackCount:2,tracks:[{id:1,role:'main'},{id:2,role:'turnback',approach:sectionKey('B','Y'),end:'terminal'}]}}}
@@ -136,4 +137,33 @@ test('terminal station reversal reserves both crossing lanes until it clears the
  assert.equal(p.error,undefined);const depart=p.intervals.find(l=>!l.dwell&&l.from==='B')
  assert.equal(depart.terminalArrivalTrack,1)
  assert.ok(p.resources.some(r=>r.key===JSON.stringify([sectionKey('A','B'),1])&&r.start===depart.start&&r.end===depart.start+2))
+})
+
+test('simultaneous turnaround trains use different free sidings and keep each assignment stable',()=>{
+ const routes=[{name:'복복선',stations:['A','B']}],id=sectionKey('A','B'),settings={[id]:{trackCount:4,tracks:[1,2,3,4].map((id,i)=>({id,direction:i%2?'reverse':'forward',types:['전철']}))}}
+ const nodes={A:{type:'station',platform:'high'},B:{type:'station',stationLayout:{trackCount:4,tracks:[1,2,3,4].map(id=>({id,role:'main',left:'high'})),turnbacks:{down:{count:2,approach:'@terminal:down',trackIds:[1,2,3,4]}}}}}
+ const net=buildRailNetwork(routes,settings,nodes),first={...row,path:['A','B','A'],legs:[{trackId:1,minutes:4},{trackId:2,minutes:4}],dwell:[0,0,0],turnIndex:1,turnMode:'down',turnWaitOnly:true,turnMinutes:3},second={...first,id:'second',legs:[{trackId:3,minutes:4},{trackId:4,minutes:4}]}
+ const plans=[first,second].map(s=>resolveRailTimetable(s,net,[model]));assert.equal(plans[0].error,undefined);assert.equal(plans[1].error,undefined)
+ assert.equal(railTimetableConflicts(plans[1],[plans[0]]),null)
+ const allocation=allocateRailFlexibleLanes(plans);assert.equal(allocation.error,undefined)
+ const a=activeRailTimetables(plans,at(9,5),allocation),b=activeRailTimetables(plans,at(9,6),allocation)
+ assert.equal(a.length,2);assert.equal(new Set(a.map(t=>t.turnTrack)).size,2);assert.deepEqual(a.map(t=>t.turnTrack),b.map(t=>t.turnTrack))
+})
+test('two trains can dwell at equivalent spare station platform lanes without occupying the same block',()=>{
+ const routes=[{name:'복선',stations:['A','B','C']}],nodes={A:{type:'station',platform:'high'},B:{type:'station',stationLayout:{trackCount:4,tracks:[1,2,3,4].map(id=>({id,role:'main',left:'high'}))}},C:{type:'station',platform:'high'}}
+ const net=buildRailNetwork(routes,{},nodes),first={...row,path:['A','B','C','B','A'],legs:[{trackId:1,minutes:2},{trackId:1,minutes:2},{trackId:2,minutes:2},{trackId:2,minutes:2}],dwell:[0,6,0,6,0],turnIndex:2,turnMode:'station',turnMinutes:1},second={...first,id:'second',departure:'09:04'}
+ const plans=[first,second].map(s=>resolveRailTimetable(s,net,[model]));assert.equal(plans[0].error,undefined);assert.equal(railTimetableConflicts(plans[1],[plans[0]]),null)
+ const trains=activeRailTimetables(plans,at(9,7));assert.equal(trains.length,2);assert.ok(trains.every(t=>t.wait==='정차'));assert.equal(new Set(trains.map(t=>t.leg.arrivalStationTrack)).size,2)
+})
+
+test('route registration saves shared section distances atomically and preserves speeds when editing reverse route',()=>{
+ const id=sectionKey('A','B'),ab={trackCount:2,from:'A',to:'B',tracks:[{id:1,direction:'forward',speed:150},{id:2,direction:'reverse',speed:160}]}
+ let save=upsertRailRoute({railSegmentSettings:{[id]:ab}},{id:'a',name:'노선A',stations:['A','B','C'],distances:{[id]:'2.345',[sectionKey('B','C')]:4.5}})
+ save=upsertRailRoute(save,{id:'b',name:'노선B',stations:['B','A'],distances:{[id]:2.75}})
+ assert.equal(save.railSegmentSettings[id].distanceKm,2.75);assert.equal(save.railSegmentSettings[id].from,'A');assert.equal(save.railSegmentSettings[id].tracks[0].speed,150)
+ const published=normalizeRailNetworkDraft(save),net=buildRailNetwork(published.railRoutes,published.railSegmentSettings,published.railNodeSettings)
+ assert.equal(net.sections.find(s=>s.id===id).distanceKm,2.75);assert.equal(net.sections.find(s=>s.id===sectionKey('B','C')).distanceKm,4.5)
+ assert.equal(resizeTrackConfig(save.railSegmentSettings[id],4).distanceKm,2.75)
+ assert.throws(()=>upsertRailRoute(save,{id:'b',name:'노선B',stations:['B','A'],distances:{[id]:-1}}))
+ const cleared=upsertRailRoute(save,{id:'b',name:'노선B',stations:['B','A'],distances:{[id]:''}});assert.equal(cleared.railSegmentSettings[id].distanceKm,undefined)
 })

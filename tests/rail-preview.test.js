@@ -171,3 +171,13 @@ test('terminal preview reverses through X and reserves its incoming track during
  simulate(preview,120,p=>{for(const t of p.trains.filter(t=>t.leg?.terminalArrivalTrack&&t.progress<.5)){seen=true;assert.equal(p.blocks.get(railPreviewBlockKey(t.leg.sectionId,t.leg.terminalArrivalTrack)),t.id);if(t.progress>.1){const restored=restoreRailPreview(routes,network,captureRailPreview(p));assert.equal(restored.trains.find(n=>n.id===t.id).leg.terminalArrivalTrack,t.leg.terminalArrivalTrack)}}})
  assert.ok(seen)
 })
+
+test('equivalent station lanes can admit another train while primary arrival lane is occupied',()=>{
+ const routes=[{name:'공용',stations:['A','B','C']}],nodes={B:{type:'station',stationLayout:{trackCount:4,tracks:[1,2,3,4].map(id=>({id,role:'main',left:'high'}))}}},net=buildRailNetwork(routes,{},nodes),preview=createRailPreview(routes,net,123)
+ const train=preview.trains.find(t=>t.paths[t.direction][t.index]?.to==='B'&&t.direction==='forward')
+ assert.ok(train)
+ const key=JSON.stringify(['B','station:1']);preview.stationSlots.set(key,'occupied');train.dwell=0
+ advanceRailPreview(preview,.1)
+ assert.equal(train.leg?.arrivalStationTrack,2)
+ assert.equal(preview.stationSlots.get(JSON.stringify(['B','station:2'])),train.id)
+})

@@ -1,3 +1,4 @@
+import {sectionKey,normalizeRailDistance,normalizeTrackConfig} from './rail-network.mjs'
 const clean=value=>typeof value==='string'?value.trim():''
 export function parseStationLines(value){
  return typeof value==='string'?value.split(/\r?\n/).map(clean).filter(Boolean):[]
@@ -15,7 +16,18 @@ export function upsertRailRoute(save,draft){
  const route={id,name,stations}
  const index=routes.findIndex(r=>r.id===id)
  if(index===-1)routes.push(route);else routes[index]=route
- return {...save,railRoutes:routes}
+ const result={...save,railRoutes:routes}
+ if(draft?.distances&&typeof draft.distances==='object'&&!Array.isArray(draft.distances)){
+  const settings={...(save?.railSegmentSettings??{})},seen=new Set()
+  for(let i=1;i<stations.length;i++){const a=stations[i-1],b=stations[i],key=sectionKey(a,b);if(a===b||seen.has(key)||!Object.hasOwn(draft.distances,key))continue;seen.add(key)
+   const input=draft.distances[key],km=normalizeRailDistance(input);if(input!==''&&input!==null&&km===null)throw Error(a+' ↔ '+b+' 거리는 0.001~20,000km로 입력해 주세요.')
+   const old=settings[key]??{},config=normalizeTrackConfig({...old,distanceKm:km})
+   const first=routes.flatMap(route=>route.stations.slice(1).map((to,i)=>({from:route.stations[i],to}))).find(pair=>sectionKey(pair.from,pair.to)===key)??{from:a,to:b}
+   settings[key]={...config,from:old.from??first.from,to:old.to??first.to}
+  }
+  if(seen.size)result.railSegmentSettings=settings
+ }
+ return result
 }
 export function removeRailRoute(save,id){
  const routes=readRailRoutes(save).filter(r=>r.id!==id)
