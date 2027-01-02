@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {parseStationLines,readRailRoutes,upsertRailRoute,removeRailRoute} from '../src/lib/rail-routes.mjs'
-import {buildRailNetwork,sectionKey,defaultTrackConfig,initialRailStationLayout,railStationDirectionLabel} from '../src/lib/rail-network.mjs'
+import {buildRailNetwork,sectionKey,defaultTrackConfig,initialRailStationLayout,railStationDirectionLabel,normalizeStationLayout} from '../src/lib/rail-network.mjs'
+import {railStationProfiles,railStationDecorations} from '../src/lib/rail-preview-geometry.mjs'
 import {exportBoardSave,isPristineBoardSave} from '../src/lib/board-save.mjs'
 import {readFile} from 'node:fs/promises'
 const base={timeModel:'server-standard-v1',custom:{keep:true}}
@@ -87,4 +88,20 @@ test('station wiring traces a guide from the existing node without creating a st
  assert.match(diagram,/@pointerup.stop="endWire\(\$event,line\)"/)
  assert.match(diagram,/guide.value.setAttribute\('d'/)
  assert.doesNotMatch(diagram,/newDrawingNode|upsertRailRoute/)
+})
+
+test('siding endpoint links preserve the selected physical approach track in station wiring',()=>{
+ const route={id:'r',name:'경의선',stations:['파주','월롱','금촌']},network=buildRailNetwork([route],{},{}),node=network.stations.find(n=>n.name==='월롱'),edge=network.sections.find(e=>e.a==='파주'||e.b==='파주')
+ const stationLayout=normalizeStationLayout({trackCount:3,tracks:[{id:1,role:'main'},{id:2,role:'main'},{id:3,role:'siding',end:'terminal',approach:edge.id,sidingLinks:[{sectionId:edge.id,trackId:1}]}]})
+ assert.deepEqual(stationLayout.tracks[2].sidingLinks,[{sectionId:edge.id,trackId:1}])
+ const point=name=>({x:({파주:-112,월롱:0,금촌:112})[name],y:0}),make=trackId=>{const layout=normalizeStationLayout({...stationLayout,tracks:stationLayout.tracks.map(t=>t.id===3?{...t,sidingLinks:[{sectionId:edge.id,trackId}]}:t)}),local={...network,stations:[{...node,stationLayout:layout}]};return railStationDecorations(local,railStationProfiles(local),point).fans.find(f=>f.id.includes(':siding:3:'))}
+ assert.notEqual(make(1).points.at(-1).y,make(2).points.at(-1).y)
+})
+test('the station layout preview draws paired rails, a grid, and selectable station and siding nodes',async()=>{
+ const diagram=await readFile(new URL('../src/components/RailStationDiagram.vue',import.meta.url),'utf8')
+ assert.match(diagram,/station-grid-tile/)
+ assert.match(diagram,/class="rail-inner"/)
+ assert.match(diagram,/class="station-tile"/)
+ assert.match(diagram,/if\(t.role==='siding'\)\{connectSiding\(t,line\);return\}/)
+ assert.match(diagram,/text-rendering="geometricPrecision"/)
 })

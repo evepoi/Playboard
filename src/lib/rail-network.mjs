@@ -81,7 +81,15 @@ export function normalizeStationLayout(input,type='station'){
   if(type==='turnback')return {...track,left:'none',right:'none',end:role==='turnback'&&t?.end!=='through'?'terminal':'through',approach:role==='turnback'&&t?.end!=='through'&&typeof t?.approach==='string'?t.approach:''}
   // A passing track only needs a yes/no platform choice. Preserve previous
   // platform heights for old data, but never let an explicit "none" stop trains.
-  if(role==='siding'){track.end=t?.end==='through'?'through':'terminal';if(track.end==='terminal'&&typeof t?.approach==='string'&&t.approach)track.approach=t.approach}
+  if(role==='siding'){
+   track.end=t?.end==='through'?'through':'terminal'
+   const links=new Map()
+   if(Array.isArray(t?.sidingLinks))for(const link of t.sidingLinks){if(typeof link?.sectionId==='string'&&link.sectionId&&link.sectionId.length<=600&&Number.isInteger(link.trackId)&&link.trackId>=1&&link.trackId<=4)links.set(link.sectionId,{sectionId:link.sectionId,trackId:link.trackId})}
+   if(track.end==='terminal'&&typeof t?.approach==='string'&&t.approach)track.approach=t.approach
+   if(track.end==='terminal'&&!track.approach&&links.size)track.approach=links.keys().next().value
+   const sidingLinks=[...links.values()].filter(l=>track.end==='through'||l.sectionId===track.approach)
+   if(sidingLinks.length)track.sidingLinks=sidingLinks
+  }
   if(role==='passing'){track.hasPlatform=typeof t?.hasPlatform==='boolean'?t.hasPlatform:[left,right].some(x=>['high','low','mixed'].includes(x));track.platformDirection=['up','down','both'].includes(t?.platformDirection)?t.platformDirection:'both'}
   else if(role!=='siding'){if(t?.hasPlatform===true&&[left,right].includes('unspecified')&&!['high','low','mixed'].some(k=>k===left||k===right))track.hasPlatform=true;if(['up','down','both'].includes(t?.platformDirection))track.platformDirection=t.platformDirection}
   if(role!=='siding'){const stopRule=normalizeStationTrainRule(t?.stopRule),passRule=normalizeStationTrainRule(t?.passRule);if(stopRule)track.stopRule=stopRule;if(passRule)track.passRule=passRule}

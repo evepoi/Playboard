@@ -210,11 +210,11 @@ export function railStationDecorations(network,profiles,point,operatingEnds=null
    tracks.push({id:name+':'+t.id,name,role:profile.type==='turnback'?t.role:t.role==='siding'?'siding':'main',points:[{x:p.x-STATION_HALF_LENGTH,y},{x:p.x+STATION_HALF_LENGTH,y}]})
    if(t.hasPlatform&&!['high','low','mixed'].includes(t.left)&&!['high','low','mixed'].includes(t.right))platforms.push({id:name+':'+t.id+':platform',kind:'present',points:[{x:p.x-16,y:y-2.8},{x:p.x+16,y:y-2.8}]})
    if(t.role==='siding'){
-    const selected=edges.find(e=>e.id===t.approach)??edges.find(e=>e.id===profile.defaultApproach)??edges[0],connected=t.end==='through'?edges:selected?[selected]:[],sides=new Set()
+    const selected=edges.find(e=>e.id===t.approach)??edges.find(e=>e.id===profile.defaultApproach)??edges[0],preferred=edges.filter(e=>t.sidingLinks?.some(l=>l.sectionId===e.id)),connected=t.end==='through'?[...preferred,...edges.filter(e=>!preferred.includes(e))]:selected?[selected]:[],sides=new Set()
     for(const edge of connected){const other=edge.a===name?edge.b:edge.a,mid=(p.x+point(other).x)/2,side=Math.sign(mid-p.x);if(!side||sides.has(side))continue;sides.add(side)
      const mapped=Array.from({length:edge.trackCount},(_,i)=>({id:i+1,offset:trackOffset(edge,i),track:mappedStationTrack(profile,edge,trackOffset(edge,i))})).filter(m=>m.track&&m.track.role!=='siding')
-     const closest=[...mapped].sort((a,b)=>Math.abs(a.track.offset-t.offset)-Math.abs(b.track.offset-t.offset))[0]
-     if(closest)fans.push({id:name+':siding:'+t.id+':'+side,name,role:'siding',points:stationEndpoint(p,mid,closest.offset,t.offset,widenedOffset(profile,edge,closest.offset))})
+     const requested=t.sidingLinks?.find(l=>l.sectionId===edge.id),closest=mapped.find(m=>requested&&Math.round(m.offset/RAIL_TRACK_SPACING+(edge.trackCount-1)/2)+1===requested.trackId)??[...mapped].sort((a,b)=>Math.abs(a.track.offset-t.offset)-Math.abs(b.track.offset-t.offset))[0]
+     if(closest){const mergeOffset=railExplicitApproach(profile,edge.id)!==null?closest.track.offset:closest.offset;fans.push({id:name+':siding:'+t.id+':'+side,name,role:'siding',points:stationEndpoint(p,mid,mergeOffset,t.offset,widenedOffset(profile,edge,closest.offset))})}
     }
     if(t.end!=='through'||sides.size<2){const side=[...sides][0]??-1,x=p.x-side*STATION_HALF_LENGTH;endStops.push({id:name+':siding:'+t.id+':end',points:[{x,y:y-3},{x,y:y+3}]})}
    }
