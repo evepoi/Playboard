@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {parseStationLines,readRailRoutes,upsertRailRoute,removeRailRoute} from '../src/lib/rail-routes.mjs'
 import {buildRailNetwork,sectionKey,defaultTrackConfig,initialRailStationLayout,railStationDirectionLabel,normalizeStationLayout} from '../src/lib/rail-network.mjs'
-import {createRailStationTiles,editRailStationTile,placeRailStationTile,railStationTileFrame,resizeRailStationTileArea,moveRailApproachTile,editRailPlatformTile,railPlatformTiles,railTileConnections,railStationTileGeometry,applyRailStationTiles} from '../src/lib/rail-station-tiles.mjs'
+import {createRailStationTiles,editRailStationTile,placeRailStationTile,railStationTileFrame,resizeRailStationTileArea,moveRailApproachTile,moveRailTurnbackTile,editRailPlatformTile,railPlatformTiles,railTileConnections,railStationTileGeometry,applyRailStationTiles} from '../src/lib/rail-station-tiles.mjs'
 import {railStationProfiles,railStationDecorations,railTrackPoints} from '../src/lib/rail-preview-geometry.mjs'
 import {exportBoardSave,isPristineBoardSave} from '../src/lib/board-save.mjs'
 import {readFile} from 'node:fs/promises'
@@ -283,4 +283,25 @@ test('world board uses the same uniform scale on both axes and offers deeper zoo
  assert.match(board,/crossScale=props.gridMode\?WORLD_TILE/)
  assert.match(board,/background-size:5px 5px,5px 5px,25px 25px,25px 25px/)
  assert.match(tile,/Math.min\(6,value\)/)
+})
+
+test('turnback endpoint can be moved, saved, normalized and rendered while preserving its rail connections',()=>{
+ const network=buildRailNetwork([{id:'r',name:'본선',stations:['A','B','C']}],{},{}),node=network.stations.find(n=>n.name==='B'),layout=normalizeStationLayout({trackCount:2,tracks:[{id:1,role:'main',direction:'up'},{id:2,role:'main',direction:'down'}],turnbacks:{up:{count:1,trackIds:[1]}}})
+ const initial=createRailStationTiles(node,network,layout),frame=initial.frame,a=frame.turnbacks[0],moved=moveRailTurnbackTile(node,network,{...layout,tileLayout:initial.draft},initial.draft,a.direction,a.index,a.x+2,a.y-2)
+ const updatedFrame=railStationTileFrame(node,network,{...layout,tileLayout:moved})
+ assert.notEqual(moved,initial.draft)
+ assert.deepEqual(moved.turnbackOrigins,[{direction:'up',index:0,x:a.x+2,y:a.y-2,port:'S'}])
+ assert.equal(railTileConnections(updatedFrame,moved).length,railTileConnections(frame,initial.draft).length)
+ const applied=applyRailStationTiles(node,network,{...layout,tileLayout:moved},moved)
+ assert.deepEqual(normalizeStationLayout(applied).tileLayout.turnbackOrigins,moved.turnbackOrigins)
+ assert.equal(railStationTileGeometry({...node,stationLayout:applied},network).routes.filter(r=>r.to.kind==='turnback').length,1)
+ assert.equal(moveRailTurnbackTile(node,network,{...layout,tileLayout:moved},moved,a.direction,a.index,updatedFrame.external[0].x,updatedFrame.external[0].y),moved)
+})
+test('turnback anchor and its visible badge both support dragging and keyboard selection',async()=>{
+ const tile=await readFile(new URL('../src/components/RailStationTileBoard.vue',import.meta.url),'utf8')
+ assert.match(tile,/turnbackLabels=computed/)
+ assert.match(tile,/class="turnback-hit"/)
+ assert.match(tile,/@pointerdown="startApproachDrag\(\$event,turnbackHandleId\(a\)\)"/)
+ assert.match(tile,/@keydown.enter.prevent="chooseApproach\(turnbackHandleId\(a\)\)"/)
+ assert.match(tile,/moveRailTurnbackTile\(current.value/)
 })

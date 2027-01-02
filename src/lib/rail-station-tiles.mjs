@@ -25,12 +25,15 @@ export function railStationTileFrame(node,network,layout){
    i+=edge.tracks.length+1
   }
   const direction=side===-1?'up':'down',turn=layout.turnbacks?.[direction]
-  for(let n=0;n<(turn?.count??0);n++)turnbacks.push({kind:'turnback',side,x:i++*stride,y:side*depth,port:side===-1?'S':'N',direction,index:n})
+  for(let n=0;n<(turn?.count??0);n++){
+   const defaultX=i++*stride,override=rawDraft?.turnbackOrigins?.find(o=>o.direction===direction&&o.index===n)
+   turnbacks.push({kind:'turnback',side,x:override?.x??defaultX,y:override?.y??side*depth,port:gridVersion===2&&override?.port?override.port:side===-1?'S':'N',direction,index:n})
+  }
  }
  const sockets=station.flatMap(t=>[-1,1].map(side=>({...t,side,y:origin.y+side*half,port:side===-1?'N':'S'})))
  const cells=rawDraft?.cells??[],allX=[...station.map(t=>t.x),...external.map(t=>t.x),...turnbacks.map(t=>t.x),...cells.map(t=>t.x)],allY=[origin.y-half,origin.y+half,...external.map(t=>t.y),...turnbacks.map(t=>t.y),...cells.map(t=>t.y)]
  const maxX=Math.min(260,Math.max(2,...allX)+4),minX=Math.max(-260,Math.min(-4,...allX)-4),extentY=Math.min(260,Math.max(depth,...allY.map(Math.abs))+4),minY=Math.max(-260,Math.min(-depth,...allY)-4),maxY=Math.min(260,Math.max(depth,...allY)+4)
- const signature=JSON.stringify([node.name,count,depth,external.map(t=>[t.sectionId,t.trackId,t.side,t.x,...(t.y!==t.side*depth?[t.y]:[]),...(gridVersion===2?[t.port]:[])]),turnbacks.map(t=>[t.direction,t.index,t.x]),...(origin.x||origin.y?[[origin.x,origin.y]]:[]),...(stationLength!==3?[stationLength]:[]),...(gridVersion===2?[2,stationColumns]:[])])
+ const signature=JSON.stringify([node.name,count,depth,external.map(t=>[t.sectionId,t.trackId,t.side,t.x,...(t.y!==t.side*depth?[t.y]:[]),...(gridVersion===2?[t.port]:[])]),turnbacks.map(t=>[t.direction,t.index,t.x,...(t.y!==t.side*depth?[t.y]:[]),...(t.port!==(t.side===-1?'S':'N')?[t.port]:[])]),...(origin.x||origin.y?[[origin.x,origin.y]]:[]),...(stationLength!==3?[stationLength]:[]),...(gridVersion===2?[2,stationColumns]:[])])
  return {station,sockets,external,turnbacks,edges,depth,minX,maxX,minY,maxY,signature,origin,stationLength,half,extentY,gridVersion,stationColumns}
 }
 function addPiece(map,x,y,piece){
@@ -137,8 +140,8 @@ function connectionSignature(frame,draft){return JSON.stringify(railTileConnecti
 export function resizeRailStationTileArea(node,network,layout,draft,length=7){
  const frame=railStationTileFrame(node,network,{...layout,tileLayout:draft}),target=Math.max(frame.stationLength,Math.min(61,Math.trunc(length)|1)),amount=(target-frame.stationLength)/2
  if(!amount)return draft
- const approachOrigins=(draft.approachOrigins??[]).map(a=>({...a,y:a.y+Math.sign(a.y-frame.origin.y)*amount}))
- const next={...draft,stationLength:target,...(frame.gridVersion===2?{baseDepth:frame.depth+amount}:{}),approachOrigins,cells:draft.cells.map(c=>Math.abs(c.y-frame.origin.y)<=frame.half?c:{...c,y:c.y+Math.sign(c.y-frame.origin.y)*amount})},nextFrame=railStationTileFrame(node,network,{...layout,tileLayout:next})
+ const approachOrigins=(draft.approachOrigins??[]).map(a=>({...a,y:a.y+Math.sign(a.y-frame.origin.y)*amount})),turnbackOrigins=(draft.turnbackOrigins??[]).map(a=>({...a,y:a.y+Math.sign(a.y-frame.origin.y)*amount}))
+ const next={...draft,stationLength:target,...(frame.gridVersion===2?{baseDepth:frame.depth+amount}:{}),approachOrigins,turnbackOrigins,cells:draft.cells.map(c=>Math.abs(c.y-frame.origin.y)<=frame.half?c:{...c,y:c.y+Math.sign(c.y-frame.origin.y)*amount})},nextFrame=railStationTileFrame(node,network,{...layout,tileLayout:next})
  if(frame.gridVersion===2){const map=new Map(next.cells.map(c=>[cellKey(c.x,c.y),c]));for(const t of nextFrame.station)for(let y=nextFrame.origin.y-nextFrame.half;y<=nextFrame.origin.y+nextFrame.half;y++)if(Math.abs(y-frame.origin.y)>frame.half&&!map.has(cellKey(t.x,y)))addPiece(map,t.x,y,'NS');next.cells=[...map.values()]}
  return normalizeRailTileDraft({...next,signature:nextFrame.signature})
 }
@@ -170,6 +173,28 @@ export function moveRailApproachTile(node,network,layout,draft,sectionId,x,y){
    if(connectionSignature(frame,draft)===connectionSignature(nextFrame,linked))return linked}
  }
  return normalizeRailTileDraft({...next,signature:nextFrame.signature,cells:draft.cells.filter(c=>!anchors.some(a=>a.x===c.x&&a.y===c.y)),editedSides:frame.gridVersion===2?[-1,1]:[...draft.editedSides,group[0].side]})
+}
+export function moveRailTurnbackTile(node,network,layout,draft,direction,index,x,y){
+ const frame=railStationTileFrame(node,network,{...layout,tileLayout:draft}),previous=frame.turnbacks.find(t=>t.direction===direction&&t.index===index)
+ if(!previous||!Number.isInteger(x)||!Number.isInteger(y)||x<frame.minX||x>frame.maxX||y<frame.minY||y>frame.maxY||Math.abs(x)>128||Math.abs(y)>240||(frame.gridVersion!==2&&previous.side*(y-frame.origin.y)<=frame.half+2))return draft
+ const center=frame.origin.x+Math.round((Math.min(...frame.stationColumns)+Math.max(...frame.stationColumns))/2),dx=x-center,dy=y-frame.origin.y
+ const port=frame.gridVersion===2&&Math.abs(dx)>Math.abs(dy)?(dx>0?'W':'E'):(frame.gridVersion===2?dy<0?'S':'N':previous.port)
+ if(previous.x===x&&previous.y===y&&previous.port===port)return draft
+ if(frame.station.some(t=>t.x===x&&Math.abs(y-t.y)<=frame.half)||[...frame.external,...frame.turnbacks.filter(t=>t!==previous)].some(a=>a.x===x&&a.y===y))return draft
+ const turnbackOrigins=[...(draft.turnbackOrigins??[]).filter(o=>o.direction!==direction||o.index!==index),{direction,index,x,y,port}],next={...draft,turnbackOrigins},nextLayout={...layout,tileLayout:next},nextFrame=railStationTileFrame(node,network,nextLayout),target=nextFrame.turnbacks.find(t=>t.direction===direction&&t.index===index)
+ if(!draft.editedSides.length){const auto=createRailStationTiles(node,network,nextLayout);if(connectionSignature(frame,draft)===connectionSignature(auto.frame,auto.draft))return auto.draft}
+ // Preserve existing hand-built pieces and try to extend the old buffer to
+ // its new position without joining unrelated tracks.
+ if(frame.gridVersion===2&&!draft.cells.some(c=>c.x===x&&c.y===y)){
+  const map=new Map(draft.cells.map(c=>[cellKey(c.x,c.y),{...c,pieces:[...c.pieces]}])),owners=new Map()
+  for(const c of draft.cells)for(const piece of c.pieces)for(const p of piece)owners.set(portKey(c.x,c.y,p),'existing')
+  const [px,py]=delta[previous.port],from={x:previous.x+px,y:previous.y+py,port:opposite[previous.port]},path=routeTilePath(nextFrame,from,target,'turnback:'+direction+':'+index,owners)
+  if(path){for(const tile of path)addPiece(map,tile.x,tile.y,tile.piece)
+   const linked=normalizeRailTileDraft({...next,signature:nextFrame.signature,cells:[...map.values()],editedSides:[-1,1]})
+   if(connectionSignature(frame,draft)===connectionSignature(nextFrame,linked))return linked
+  }
+ }
+ return normalizeRailTileDraft({...next,signature:nextFrame.signature,cells:draft.cells.filter(c=>c.x!==x||c.y!==y),editedSides:frame.gridVersion===2?[-1,1]:[...draft.editedSides,previous.side]})
 }
 export function moveRailStationLaneTile(node,network,layout,draft,id,x){
  const frame=railStationTileFrame(node,network,{...layout,tileLayout:draft}),lane=frame.station.find(t=>t.id===id),index=frame.station.indexOf(lane)
