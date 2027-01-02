@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows} from '../src/lib/rail-network.mjs'
+import {buildRailNetwork,layoutRailNetwork,sectionKey,updateTrackConfig,defaultTrackConfig,normalizeTrackConfig,updateNodeConfig,resizeTrackConfig,nodePlatformRows,sidingAccessRows} from '../src/lib/rail-network.mjs'
 import {exportBoardSave} from '../src/lib/board-save.mjs'
 const routes=[{id:'a',name:'경부선',stations:['서울','용산','구로','수원']},{id:'b',name:'경인선',stations:['용산','서울','구로','인천']},{id:'c',name:'지선',stations:['구로','용산','서울','인천']}]
 test('shared station and reverse segment are deduplicated, unrelated edges remain distinct',()=>{
@@ -86,4 +86,28 @@ test('depot is an infrastructure node without platforms; station track height re
  assert.equal(rows.find(p=>p.trackId===2).left,'none')
  const reverse=buildRailNetwork([{name:'본선',stations:['B','역','A']},r[1]],save.railSegmentSettings,save.railNodeSettings)
  assert.deepEqual(nodePlatformRows(reverse,'역',station.platformTracks).filter(p=>p.sectionId===key),rows)
+})
+
+test('holding and turnback sidings are separate ordered nodes with independent capacity and direction settings',()=>{
+ const routes=[{name:'본선',stations:['A','종착','회차유치선']},{name:'유치 지선',stations:['종착','유치선']}]
+ const key=sectionKey('종착','회차유치선')
+ const tracks=defaultTrackConfig(2)
+ let save=updateTrackConfig({timeModel:'server-standard-v1'},key,{...tracks,endpoints:['종착','회차유치선']})
+ save=updateNodeConfig(save,'회차유치선',{type:'turnback',sidingCount:6,sidingConnections:[
+  {sectionId:key,trackId:1,direction:'toward'},
+  {sectionId:key,trackId:2,direction:'away'},
+  {sectionId:key,trackId:2,direction:'away'},
+ ]})
+ save=updateNodeConfig(save,'유치선',{type:'siding',sidingCount:3,platform:'high',platformCount:4})
+ save=exportBoardSave(save,Date.now())
+ const net=buildRailNetwork(routes,save.railSegmentSettings,save.railNodeSettings)
+ const node=net.stations.find(n=>n.name==='회차유치선')
+ assert.equal(node.type,'turnback');assert.equal(node.sidingCount,6)
+ assert.equal(node.sidingConnections.length,2)
+ assert.equal(net.sections.find(s=>s.id===key).trackCount,2)
+ assert.deepEqual(sidingAccessRows(net,node.name,node.sidingConnections).filter(r=>r.enabled).map(r=>r.label),['종착 → 회차유치선','회차유치선 → 종착'])
+ const other=net.stations.find(n=>n.name==='유치선')
+ assert.equal(other.type,'siding');assert.equal(other.sidingCount,3);assert.equal(other.platformCount,null)
+ const reverse=buildRailNetwork([{name:'본선',stations:['회차유치선','종착','A']},routes[1]],save.railSegmentSettings,save.railNodeSettings)
+ assert.deepEqual(sidingAccessRows(reverse,node.name,node.sidingConnections),sidingAccessRows(net,node.name,node.sidingConnections))
 })

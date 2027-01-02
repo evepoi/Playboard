@@ -1,10 +1,11 @@
 export const TRAIN_TYPES=['전철','일반열차','고속열차','초고속열차','화물열차']
 export const TRACK_LABELS={1:'단선',2:'복선',3:'3선',4:'복복선'}
 export const TRACK_DIRECTIONS=['forward','reverse','both']
-export const NODE_TYPES={station:'운영역',closed:'폐역',junction:'웨이포인트',depot:'차고지'}
+export const NODE_TYPES={station:'운영역',closed:'폐역',junction:'웨이포인트',depot:'차고지',siding:'유치선',turnback:'회차유치선'}
 export const PLATFORM_TYPES={unspecified:'미설정',high:'고상홈',low:'저상홈',mixed:'고상·저상홈'}
 export const TRACK_PLATFORM_TYPES={unspecified:'미설정',high:'고상홈',low:'저상홈',mixed:'고상·저상홈',none:'승강장 없음'}
 export const isStationType=type=>type==='station'||type==='closed'
+export const isSidingType=type=>type==='siding'||type==='turnback'
 export function sectionKey(a,b){return JSON.stringify([a,b].sort())}
 export function trackGroup(count,index){return count===4?(index===0||index===3?'outer':'inner'):'main'}
 export function defaultTrackConfig(count=2){
@@ -47,7 +48,15 @@ export function normalizeNodeConfig(input){
    if(index<0)platformTracks.push(item);else platformTracks[index]=item
   }
  }
- return {type,platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{})}
+ const sidingCount=Number(input?.sidingCount)
+ const sidingConnections=[]
+ if(isSidingType(type)&&Array.isArray(input?.sidingConnections)){
+  for(const c of input.sidingConnections){
+   if(typeof c?.sectionId!=='string'||!Number.isInteger(c.trackId)||c.trackId<1||c.trackId>4||!['toward','away'].includes(c.direction))continue
+   if(!sidingConnections.some(x=>x.sectionId===c.sectionId&&x.trackId===c.trackId&&x.direction===c.direction))sidingConnections.push({sectionId:c.sectionId,trackId:c.trackId,direction:c.direction})
+  }
+ }
+ return {type,platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{}),...(isSidingType(type)?{sidingCount:Number.isSafeInteger(sidingCount)&&sidingCount>=1?sidingCount:1,sidingConnections}:{})}
 }
 export function buildRailNetwork(routes,settings={},nodeSettings={}){
  const stations=new Map(),sections=new Map()
@@ -91,6 +100,9 @@ export function nodePlatformRows(network,name,assignments=[]){
   }
  }
  return rows
+}
+export function sidingAccessRows(network,name,connections=[]){
+ return nodePlatformRows(network,name).map(row=>({sectionId:row.sectionId,trackId:row.trackId,direction:row.direction,neighbor:row.neighbor,label:row.label,enabled:connections.some(c=>c.sectionId===row.sectionId&&c.trackId===row.trackId&&c.direction===row.direction)}))
 }
 export function updateTrackConfig(save,id,config){
  if(!id)throw Error('구간을 선택해 주세요.')
