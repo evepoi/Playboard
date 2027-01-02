@@ -321,3 +321,28 @@ test('invalid prior automatic route does not prevent registration of an unrelate
  const draft={...row,id:'new',path:['D','E','D'],legs:[{trackId:1,minutes:1},{trackId:2,minutes:1}],dwell:[0,0,0],turnIndex:1,departure:'',autoRoute:true,autoFleet:true}
  const saved=registerAutomaticRailOperation({railTimetables:[old]},draft,n,[model],at(9,0));assert.equal(saved.source.railTimetables.length,2);assert.equal(saved.skipped[0].id,'old');assert.equal(saved.schedule.id,'new');assert.equal(resolveRailTimetable(saved.schedule,n,[model]).error,undefined)
 })
+
+test('recalculation does not force a short independent railway to adopt a long corridor headway',()=>{
+ const routes=[{id:'a',name:'단선 장거리',stations:['A','B']},{id:'b',name:'복선 단거리',stations:['C','D']}]
+ const network=buildRailNetwork(routes,{[sectionKey('A','B')]:{...defaultTrackConfig(1),distanceKm:30},[sectionKey('C','D')]:{...defaultTrackConfig(2),distanceKm:2}})
+ const base={...row,departure:'',dwell:[0,0,0],turnIndex:1,turnMinutes:2,autoRoute:true,autoFleet:true,headway:60}
+ const slow={...base,id:'slow',name:'단선',path:['A','B','A'],legs:[{trackId:1,minutes:18,autoMinutes:true},{trackId:1,minutes:18,autoMinutes:true}]}
+ const fast={...base,id:'fast',name:'복선',path:['C','D','C'],legs:[{trackId:1,minutes:2,autoMinutes:true},{trackId:2,minutes:2,autoMinutes:true}]}
+ const result=rebalanceRailOperations({railTimetables:[slow,fast]},network,[model],at(9,0))
+ const plans=result.source.railTimetables.map(s=>resolveRailTimetable(s,network,[model]))
+ assert.ok(plans[0].headway>plans[1].headway)
+ assert.ok(plans[1].headway<10)
+ assert.equal(railTimetableConflicts(plans[0],[plans[1]]),null)
+ assert.equal(railTimetableConflicts(plans[1],[plans[0]]),null)
+})
+
+test('shared mixed corridor can retain single-track spacing while increasing a dedicated double-track service',()=>{
+ const names=['도라산','임진강','운천','문산','파주','월롱','금촌','금릉','서울역'],distances=[3,3,3,2,2.2,4.6,2,20],routes=[{id:'r',name:'경의선',stations:names}]
+ const settings=Object.fromEntries(names.slice(1).map((n,i)=>[sectionKey(names[i],n),{...defaultTrackConfig(i<3?1:2),distanceKm:distances[i]}]))
+ const net=buildRailNetwork(routes,settings),models=[{...model,id:'local',maxSpeed:100,cars:4},{...model,id:'express',kind:'metro-express',maxSpeed:120,cars:6}]
+ const spans=[[0,3,'local'],[0,3,'express'],[3,8,'local'],[3,8,'express'],[0,8,'local']]
+ const source={railTimetables:spans.map(([start,end,modelId],i)=>{const outward=names.slice(start,end+1),path=[...outward,...outward.slice(0,-1).reverse()];return {...row,id:'service'+i,name:'운행'+i,modelId,path,legs:path.slice(1).map(()=>({trackId:1,minutes:1,autoMinutes:true})),dwell:path.map(()=>0),turnIndex:outward.length-1,turnMode:'station',departure:'',autoRoute:true,autoFleet:true,headway:60}})}
+ const result=rebalanceRailOperations(source,net,models,at(19,18)),plans=result.source.railTimetables.map(r=>resolveRailTimetable(r,net,models))
+ assert.ok(plans[2].headway<60||plans[3].headway<60)
+ assert.ok(plans.every(p=>!railTimetableConflicts(p,plans.filter(q=>q!==p))))
+})

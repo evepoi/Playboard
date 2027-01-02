@@ -434,7 +434,8 @@ export function placeUntimedRailTimetable(draft,network,models,others,now){
   for(const [key,rows] of blockWindows(plan))if(occupied.has(key))shared.push([mergedWindows(rows),occupied.get(key)])
   // A quarter minute matches the finest clearance reservation in the model.
   // Search up to the next full day, retaining the original clock seconds.
-  const steps=automatic&&draft.departure===''?feasible:Array.from({length:draft.departure===''?DAY*4:1},(_,i)=>i)
+  const phaseSteps=draft.departure===''?(DAY%headway===0?headway*4:DAY*4):1
+  const steps=automatic&&draft.departure===''?feasible.filter(step=>step<phaseSteps):Array.from({length:phaseSteps},(_,i)=>i)
   for(const step of steps){
    const shift=step/4
    if(!shiftedFits(shared,shift))continue
@@ -490,35 +491,68 @@ export function rebalanceRailOperations(source,network,models,now,draft=null){
  const rows=readRailTimetables(source),all=draft?[...rows.filter(r=>r.id!==draft.id),{...draft,autoRoute:true,autoFleet:true}]:rows
  const automatic=all.filter(r=>r.autoRoute&&r.autoFleet&&r.enabled),manual=all.filter(r=>!automatic.includes(r))
  if(!automatic.length)return {source:{...source,railTimetables:all},schedule:draft?all.find(r=>r.id===draft.id):null}
- const old=new Map(rows.filter(r=>automatic.some(a=>a.id===r.id)).map(r=>[r.id,railRetirement(r,network,models,now)])),cutover=Math.max(now,...[...old.values()].filter(Boolean).map(r=>r.until))
+ const old=new Map(rows.filter(r=>automatic.some(a=>a.id===r.id)).map(r=>[r.id,railRetirement(r,network,models,now)]))
  const clean=[],skipped=[]
  for(const row of automatic){const r=cleanAutomaticOperation(row),plan=resolveRailTimetable({...r,headway:DAY},network,models);if(plan.error){if(row.id===draft?.id)throw Error(plan.error);skipped.push({id:row.id,name:row.name,error:plan.error});continue}clean.push({r,plan})}
  if(!clean.length)return {source:{...source,railTimetables:all},schedule:draft?all.find(r=>r.id===draft.id):null,skipped}
- const total=new Map()
- for(const {plan} of clean){
-  const own=new Map()
-  for(const w of planOccupancies(plan)){if(w.flex)continue;const list=own.get(w.key)??[];list.push({start:w.start,end:w.end});own.set(w.key,list)}
-  for(const [key,list] of own){list.sort((a,b)=>a.start-b.start);const time=mergedWindows(list).reduce((n,w)=>n+w.end-w.start,0);total.set(key,(total.get(key)??0)+time)}
+ // Routes on disjoint tracks should never inherit each other's slowest headway.
+ // Flexible station lanes are included so shared platforms still get coordinated.
+ const keys=entry=>new Set([...planOccupancies(entry.plan).map(w=>w.key),...(entry.plan.flexVisits??[]).flatMap(v=>v.candidates.map(c=>c.key))].filter(Boolean))
+ const groups=[]
+ for(const entry of clean){
+  const resources=keys(entry),touch=groups.filter(g=>[...resources].some(k=>g.resources.has(k)))
+  if(!touch.length)groups.push({entries:[entry],resources})
+  else{const first=touch[0];first.entries.push(entry);for(const k of resources)first.resources.add(k);for(const other of touch.slice(1)){first.entries.push(...other.entries);for(const k of other.resources)first.resources.add(k);groups.splice(groups.indexOf(other),1)}}
  }
- const first=Math.max(1,Math.min(DAY,Math.ceil(Math.max(1,...total.values())))),periods=new Set()
- for(let i=0;i<5&&first+i<DAY;i++)periods.add(first+i)
- for(let p=Math.ceil(first*1.25);p<DAY;p=Math.max(p+1,Math.ceil(p*1.35)))periods.add(p)
- periods.add(DAY)
- const order=[...clean].sort((a,b)=>b.plan.cycle-a.plan.cycle||a.r.id.localeCompare(b.r.id)),fixed=manual.map(r=>resolveRailTimetable(r,network,models))
- let reason='자동 배차 가능한 시간대를 찾지 못했습니다.'
- for(const headway of [...periods].sort((a,b)=>a-b)){
-  const accepted=[...fixed],result=new Map()
-  let failed=false
-  for(const {r} of order){
-   try{
-    let placed=placeUntimedRailTimetable({...r,headway},network,models,accepted,cutover)
-    const retiring=old.get(r.id);if(retiring)placed={...placed,retiring}
-    result.set(r.id,placed);accepted.push(resolveRailTimetable(placed,network,models))
-   }catch(e){reason=e.message;failed=true;break}
+ const fixed=manual.map(r=>resolveRailTimetable(r,network,models)),result=new Map()
+ for(const group of groups){
+  const entries=group.entries,cutover=Math.max(now,...entries.map(e=>old.get(e.r.id)?.until??now))
+  const total=new Map()
+  for(const {plan} of entries){
+   const own=new Map()
+   for(const w of planOccupancies(plan)){if(w.flex)continue;const list=own.get(w.key)??[];list.push({start:w.start,end:w.end});own.set(w.key,list)}
+   for(const [key,list] of own){list.sort((a,b)=>a.start-b.start);const time=mergedWindows(list).reduce((n,w)=>n+w.end-w.start,0);total.set(key,(total.get(key)??0)+time)}
   }
-  if(!failed){const newRows=all.map(r=>result.get(r.id)??r);return {source:{...source,railTimetables:newRows},schedule:draft?result.get(draft.id)??newRows.find(r=>r.id===draft.id):null,skipped}}
+  const first=Math.max(1,Math.min(DAY,Math.ceil(Math.max(1,...total.values())))),periods=new Set()
+  for(let i=0;i<8&&first+i<DAY;i++)periods.add(first+i)
+  for(let p=Math.ceil(first*1.2);p<DAY;p=Math.max(p+1,Math.ceil(p*1.25)))periods.add(p)
+  // Keep previously valid periods as candidates and include day divisors; the
+  // latter avoid wasteful gaps from midnight wrap and periodic phase alignment.
+  for(const {r} of entries){const previous=rows.find(x=>x.id===r.id),prior=previous&&resolveRailTimetable(previous,network,models);if(prior?.headway>=first)periods.add(prior.headway)}
+  for(let h=first;h<DAY;h++)if(DAY%h===0)periods.add(h)
+  periods.add(DAY)
+  const order=[...entries].sort((a,b)=>b.plan.cycle-a.plan.cycle||a.r.id.localeCompare(b.r.id))
+  let reason='자동 배차 가능한 시간대를 찾지 못했습니다.',solution=null
+  for(const headway of [...periods].sort((a,b)=>a-b)){
+   const accepted=[...fixed],candidate=new Map();let failed=false
+   for(const {r} of order){
+    try{const placed=placeUntimedRailTimetable({...r,headway},network,models,accepted,cutover);candidate.set(r.id,placed);accepted.push(resolveRailTimetable(placed,network,models))}
+    catch(e){reason=e.message;failed=true;break}
+   }
+   if(!failed){solution=candidate;break}
+  }
+  if(!solution)throw Error(reason)
+  // Starting with a fair feasible shared cadence, fill remaining capacity by
+  // subdividing the same periodic slots. Only keep faster schedules that pass
+  // the complete occupancy and flexible-lane conflict check.
+  for(const {r,plan:base} of order){
+   const placed=solution.get(r.id),period=placed.headway,minimum=Math.max(1,Math.ceil(Math.max(1,...planOccupancies(base).map(w=>w.end-w.start))))
+   const divisors=[]
+   for(let h=minimum;h<period;h++)if(period%h===0)divisors.push(h)
+   const others=[...fixed,...[...solution.values()].filter(s=>s.id!==r.id).map(s=>resolveRailTimetable(s,network,models))]
+   const dedicated=base.intervals.filter(i=>!i.dwell).every(i=>{const e=network.sections.find(e=>e.id===i.sectionId);return e?.trackCount>1&&e.tracks.find(t=>t.id===i.trackId)?.direction!=='both'})
+   let searched=0
+   for(const h of divisors){
+    const faster={...placed,headway:h},p=resolveRailTimetable(faster,network,models)
+    if(!p.error&&!railTimetableConflicts(p,others)){solution.set(r.id,p.row);break}
+    // A dedicated double-track service can usually use a different departure
+    // phase from a slow single-track through service; try those spare slots.
+    if(dedicated&&searched++<5){try{const shifted=placeUntimedRailTimetable({...r,headway:h},network,models,others,cutover);solution.set(r.id,shifted);break}catch{}}
+   }
+  }
+  for(const [id,placed] of solution){const retiring=old.get(id);result.set(id,retiring?{...placed,retiring}:placed)}
  }
- throw Error(reason)
+ const newRows=all.map(r=>result.get(r.id)??r);return {source:{...source,railTimetables:newRows},schedule:draft?result.get(draft.id)??newRows.find(r=>r.id===draft.id):null,skipped}
 }
 export function registerAutomaticRailOperation(source,draft,network,models,now){
  const rows=readRailTimetables(source),previous=rows.find(r=>r.id===draft.id),base={...cleanAutomaticOperation(draft),autoDispatch:true}
