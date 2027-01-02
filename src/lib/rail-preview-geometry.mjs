@@ -393,25 +393,48 @@ export function railPointOnPath(points,progress){
  }
  return {...points.at(-1),angle:lastAngle}
 }
-export function railTurnbackPosition(yard,arrival,departure,phase,progress){
- if(!yard||!arrival)return arrival
+export function railTurnbackPath(yard,arrival,departure,phase){
+ if(!yard||!arrival)return arrival?[arrival]:[]
  const next=departure??arrival
  const nearest=y=>[...(yard.connections??[])].sort((a,b)=>Math.abs(a.stationY-y)-Math.abs(b.stationY-y))[0]?.points??(yard.through?yard.points.slice(0,-1):yard.points)
  const outward=[arrival,...nearest(arrival.y)],back=[...nearest(next.y)].reverse().concat(next)
- if(phase==='enter')return railPointOnPath(outward,progress)
- if(phase==='wait')return railPointOnPath(back,0)
- if(phase==='exit')return railPointOnPath(back,progress)
- return railPointOnPath([...outward,...back],progress)
+ if(phase==='enter')return outward
+ if(phase==='wait'||phase==='exit')return back
+ return [...outward,...back]
 }
-export function railPreviewPosition(train,edges,point,profiles=null){
+export function railTurnbackPosition(yard,arrival,departure,phase,progress){
+ if(!yard||!arrival)return arrival
+ return railPointOnPath(railTurnbackPath(yard,arrival,departure,phase),phase==='wait'?0:progress)
+}
+export function railPreviewPath(train,edges,point,profiles=null){
  const leg=train.leg??train.lastLeg??train.paths[train.direction]?.[train.index]
- if(!leg)return null
+ if(!leg)return []
  const edge=edges.get(leg.sectionId)
- if(!edge)return null
+ if(!edge)return []
  const direction=train.leg?train.direction:train.lastLeg?train.lastDirection:train.direction
- const progress=train.leg?train.progress:train.lastLeg?1:0
  const explicitLoop=profiles&&direction==='forward'&&train.meeting&&profiles.get(train.meeting)?.tracks.some(t=>t.role==='loop')&&leg.trackCount===1?train.meeting:null
- return railPointOnPath(railLegPoints(edge,leg,point,explicitLoop??trainLoopStation(train,direction,point),profiles,null,train.model?.platform??'unspecified'),progress)
+ return railLegPoints(edge,leg,point,explicitLoop??trainLoopStation(train,direction,point),profiles,null,train.model?.platform??'unspecified')
+}
+
+export function railPreviewPosition(train,edges,point,profiles=null){
+ return railPointOnPath(railPreviewPath(train,edges,point,profiles),train.leg?train.progress:train.lastLeg?1:0)
+}
+
+// Use arc distance, not straight offsets, so every individual car stays on its track.
+// Join adjacent legs only when the station lane really connects; never invent a cross-track jump.
+export function railConsistMarkers(points,progress,cars,before=[],after=[]){
+ if(!points.length||!Number.isInteger(cars)||cars<1)return []
+ const length=p=>p.slice(1).reduce((n,v,i)=>n+Math.hypot(v.x-p[i].x,v.y-p[i].y),0)
+ const same=(a,b)=>a&&b&&Math.hypot(a.x-b.x,a.y-b.y)<1e-6
+ const previous=same(before.at(-1),points[0])?before:[],next=same(points.at(-1),after[0])?after:[]
+ const joined=[...previous.slice(0,-1),...points,...next.slice(1)],total=length(joined)
+ if(total<1e-6)return []
+ const pitch=Math.min(5,76/Math.max(1,cars-1),total/Math.max(1,cars)),half=(cars-1)*pitch/2
+ const center=Math.max(half,Math.min(total-half,length(previous)+length(points)*Math.max(0,Math.min(1,progress))))
+ const segments=[];let start=0
+ for(let i=1;i<joined.length;i++){const a=joined[i-1],b=joined[i],distance=Math.hypot(b.x-a.x,b.y-a.y);if(distance){segments.push({a,b,start,end:start+distance,distance,angle:Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI});start+=distance}}
+ let j=segments.length-1
+ return Array.from({length:cars},(_,index)=>{const d=center+half-index*pitch;while(j>0&&d<segments[j].start)j--;const s=segments[j],q=Math.max(0,Math.min(1,(d-s.start)/s.distance));return {x:s.a.x+(s.b.x-s.a.x)*q,y:s.a.y+(s.b.y-s.a.y)*q,angle:s.angle,index,pitch}})
 }
 
 // The topology is arranged in a logical left-to-right plane. Transpose the

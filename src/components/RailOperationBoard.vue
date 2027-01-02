@@ -2,7 +2,7 @@
 import {computed,ref,watch,onMounted,onBeforeUnmount,onUnmounted,nextTick} from 'vue'
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches,STATION_PLATFORM_SEQUENCES} from '../lib/rail-network.mjs'
 import {createRailPreview,reconcileRailPreview,advanceRailPreview,railPreviewBlockKey,previewTrainKind,railPreviewSignature,captureRailPreview,restoreRailPreview} from '../lib/rail-preview.mjs'
-import {railTrackPoints,railLegPoints,railPointOnPath,railTurnbackPosition,railStationProfiles,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPosition,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
+import {railTrackPoints,railLegPoints,railPointOnPath,railStationProfiles,RAIL_TRACK_SPACING,railStationDecorations,railPointsPath,railPreviewPath,railTurnbackPath,railConsistMarkers,verticalRailPoint,verticalRailMarker} from '../lib/rail-preview-geometry.mjs'
 import {resolveRailTimetable,activeRailTimetables,railTimetableConflicts,allocateRailFlexibleLanes,formatRailTime,nextRailTimetableCall} from '../lib/rail-timetable.mjs'
 import {railPreviewLegend} from '../lib/rail-trains.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
@@ -79,27 +79,34 @@ const timetablePlans=computed(()=>{
 const scheduled=computed(()=>{frame.value;return timetableMode.value?activeRailTimetables(timetablePlans.value.accepted,props.standardClock(),timetablePlans.value.allocation):[]})
 const blocks=computed(()=>{frame.value;return timetableMode.value?new Set(scheduled.value.map(t=>t.block).filter(Boolean)):new Set(preview.blocks.keys())})
 const edgeIndex=computed(()=>new Map(props.network.sections.map(e=>[e.id,e])))
+function legPath(leg,platform){const edge=leg&&edgeIndex.value.get(leg.sectionId);return edge?railLegPoints(edge,leg,point,null,profiles.value,leg.yard?new Map([[leg.yard,leg.yardTrack]]):null,platform):[]}
+function previewAdjacentPath(train,leg){return leg?railPreviewPath({...train,leg},edgeIndex.value,point,profiles.value):[]}
+function carMarkers(points,progress,cars,before=[],after=[]){return railConsistMarkers(points,progress,cars,before,after).map(p=>({...verticalRailMarker(p),index:p.index,pitch:p.pitch}))}
 const previewTrains=computed(()=>{
  frame.value
  if(timetableMode.value)return scheduled.value.map(t=>{
   const edge=edgeIndex.value.get(t.leg.sectionId);if(!edge)return null
   const overrides=t.leg.yard?new Map([[t.leg.yard,t.leg.yardTrack]]):null
-  let position=railPointOnPath(railLegPoints(edge,t.leg,point,null,profiles.value,overrides,t.platform),t.progress)
+  let points=railLegPoints(edge,t.leg,point,null,profiles.value,overrides,t.platform),progress=t.progress,before=legPath(t.previousLeg,t.platform),after=legPath(t.followingLeg,t.platform),position=railPointOnPath(points,progress)
   if(position&&(t.turn==='up'||t.turn==='down')){
    const yard=stationDecorations.value.turnbacks.find(x=>x.id===t.leg.to+':'+t.turn+':'+(t.turnTrack-1))
    if(yard){
     const edge2=t.nextLeg&&edgeIndex.value.get(t.nextLeg.sectionId),next=edge2?railLegPoints(edge2,t.nextLeg,point,null,profiles.value,null,t.platform)[0]:position
-    position=railTurnbackPosition(yard,position,next,t.turnPhase,t.dwellProgress)
+    points=railTurnbackPath(yard,position,next,t.turnPhase);progress=t.turnPhase==='wait'?0:t.dwellProgress;before=[];after=[];position=railPointOnPath(points,progress)
    }
   }
-  return position?{...t,kindLabel:previewTrainKind(t.kind).label,...verticalRailMarker(position)}:null
+  return position?{...t,kindLabel:previewTrainKind(t.kind).label,markers:carMarkers(points,progress,t.cars,before,after),...verticalRailMarker(position)}:null
  }).filter(Boolean)
  return preview.trains.filter(t=>t.wait!=='재출발 대기'&&(t.leg||t.stationSlot)).map(t=>{
-  let position=railPreviewPosition(t,edgeIndex.value,point,profiles.value)
-  if(position&&t.turnback){const yard=stationDecorations.value.turnbacks.find(x=>x.id===t.station+':'+t.turnback.direction+':'+(t.turnback.track-1)),elapsed=t.turnback.duration-t.dwell,phase=elapsed<.5?'enter':t.dwell<=.5?'exit':'wait',progress=phase==='enter'?elapsed/.5:phase==='exit'?1-t.dwell/.5:0;position=railTurnbackPosition(yard,position,position,phase,progress)}
-  return position?{id:t.id,route:t.route,destination:(t.paths[t.direction]?.at(-1)?.to??t.station)+'행',kind:t.kind,kindLabel:previewTrainKind(t.kind).label,modelName:t.model?.modelName??previewTrainKind(t.kind).label,cars:t.model?.cars,maxSpeed:t.model?.maxSpeed,wait:t.leg||t.wait==='진행 대기'?'운행 중':t.wait,...verticalRailMarker(position)}:null
+  let points=railPreviewPath(t,edgeIndex.value,point,profiles.value),progress=t.leg?t.progress:t.lastLeg?1:0,position=railPointOnPath(points,progress)
+  const current=t.leg??t.lastLeg??t.paths[t.direction]?.[t.index],path=t.paths[t.direction]??[],idx=path.findIndex(l=>l.sectionId===current?.sectionId&&l.from===current?.from&&l.to===current?.to)
+  const prev=t.leg&&t.lastLeg?.to===current?.from&&t.lastDirection===t.direction?t.lastLeg:idx>0?path[idx-1]:null,next=idx>=0?path[idx+1]:null
+  let before=previewAdjacentPath(t,prev?{...prev,arrivalStationTrack:current?.originStationTrack??prev.arrivalStationTrack}:null),after=previewAdjacentPath(t,next?{...next,originStationTrack:current?.arrivalStationTrack??next.originStationTrack}:null)
+  if(position&&t.turnback){const yard=stationDecorations.value.turnbacks.find(x=>x.id===t.station+':'+t.turnback.direction+':'+(t.turnback.track-1)),elapsed=t.turnback.duration-t.dwell,phase=elapsed<.5?'enter':t.dwell<=.5?'exit':'wait',progress=phase==='enter'?elapsed/.5:phase==='exit'?1-t.dwell/.5:0;if(yard){points=railTurnbackPath(yard,position,position,phase);before=[];after=[];position=railPointOnPath(points,phase==='wait'?0:progress);return markerRow(t,position,carMarkers(points,phase==='wait'?0:progress,t.model?.cars))}}
+  return markerRow(t,position,carMarkers(points,progress,t.model?.cars,before,after))
  }).filter(Boolean)
 })
+function markerRow(t,position,markers){return position?{id:t.id,route:t.route,destination:(t.paths[t.direction]?.at(-1)?.to??t.station)+'행',kind:t.kind,kindLabel:previewTrainKind(t.kind).label,modelName:t.model?.modelName??previewTrainKind(t.kind).label,cars:t.model?.cars,maxSpeed:t.model?.maxSpeed,wait:t.leg||t.wait==='진행 대기'?'운행 중':t.wait,markers,...verticalRailMarker(position)}:null}
 const directionWarnings=computed(()=>{frame.value;return timetableMode.value?timetablePlans.value.warnings:preview.warnings})
 const legendModels=computed(()=>{const rows=timetableMode.value?timetablePlans.value.accepted.map(p=>previewTrainKind(p.model.kind)):railPreviewLegend(props.trainModels,props.previewSettings);return [...new Map(rows.map(t=>[t.id,previewTrainKind(t.id)])).values()]})
 const stationClockMinute=computed(()=>{frame.value;return Math.floor(props.standardClock()/60000)})
@@ -153,8 +160,10 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
       <g class="station-geometry" aria-hidden="true"><path v-for="item in stationDecorations.platforms" :key="item.id" :class="'station-platform-'+item.kind" :d="localPath(item.points)" /></g>
      </svg>
      <svg class="train-overlay" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" :style="mapSize" aria-label="시범 열차">
-      <g v-for="t in previewTrains" :key="t.id" class="preview-train" :class="{waiting:t.wait!=='운행 중'}" :transform="'translate('+t.x+' '+t.y+') rotate('+t.angle+') scale(.8)'" :aria-label="(t.destination??t.route)+' · '+t.modelName+' · '+t.wait">
-       <title>{{t.destination??t.route}} · {{t.modelName}} · {{t.kindLabel}}{{t.maxSpeed?' · '+t.maxSpeed+'km/h':''}} · {{t.wait}}</title><RailPreviewGlyph :kind="t.kind" :waiting="t.wait!=='운행 중'" />
+      <g v-for="t in previewTrains" :key="t.id" class="preview-train" :class="{waiting:t.wait!=='운행 중'}" :aria-label="(t.destination??t.route)+' · '+t.modelName+' · '+t.wait">
+       <title>{{t.destination??t.route}} · {{t.modelName}} · {{t.kindLabel}}{{t.cars?' · '+t.cars+'량':''}}{{t.maxSpeed?' · '+t.maxSpeed+'km/h':''}} · {{t.wait}}</title>
+       <template v-if="t.markers?.length"><g v-for="car in t.markers" :key="car.index" class="consist-car" :transform="'translate('+car.x+' '+car.y+') rotate('+car.angle+') scale('+car.pitch/5+' 1)'" :style="{fill:previewTrainKind(t.kind).color,stroke:t.wait==='운행 중'?'#172131':'#ffd086'}"><path v-if="car.index===0" :d="['high-speed','super-high-speed','express'].includes(t.kind)?'M -2,-2.8 H .5 L 2.2,0 L .5,2.8 H -2 Z':'M -2,-2.8 H 1.4 Q 2.2,-2.8 2.2,0 Q 2.2,2.8 1.4,2.8 H -2 Z'"/><rect v-else x="-2" y="-2.8" width="4" height="5.6" rx=".55"/></g><text class="consist-label" :x="t.markers[0].x+6" :y="t.markers[0].y-4">{{t.modelName}} · {{t.destination}}</text></template>
+       <g v-else :transform="'translate('+t.x+' '+t.y+') rotate('+t.angle+') scale(.8)'"><RailPreviewGlyph :kind="t.kind" :waiting="t.wait!=='운행 중'" /></g>
       </g>
      </svg>
      <component :is="n.type==='station'?'button':'span'" v-for="n in network.stations" :key="n.name" :type="n.type==='station'?'button':undefined" class="station" :class="{'not-clickable':n.type!=='station',transfer:n.type==='station'&&(n.transfer??n.routes.length>1),'has-layout':profiles.has(n.name)&&!profiles.get(n.name)?.virtual,chosen:selected===n.name,closed:n.type==='closed',junction:n.type==='junction',passing:n.type==='passing',depot:n.type==='depot',siding:n.type==='siding',turnback:n.type==='turnback'}" :style="{left:boardPoint(n.name).x+'px',top:boardPoint(n.name).y+'px','--station-label-offset':labelOffset(n.name)}" :data-station-name="n.name" :aria-pressed="n.type==='station'?selected===n.name:undefined" @click="selectStation(n.name)"><span class="station-node" aria-hidden="true"></span><span>{{n.name}}<small v-if="n.type==='station'&&(n.transfer??n.routes.length>1)" class="transfer-label">환승역</small><small v-if="isSidingType(n.type)" class="siding-count">{{n.sidingCount}}선</small></span></component>
@@ -187,4 +196,5 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
 .track-map path.station-role-turnback,.track-map path.station-end-stop{stroke:#b8a4e1}.track-map path.station-platform-present{stroke:#b6c3d0;stroke-width:3}.track-map path.station-end-stop{stroke-width:2.4}
 .station.not-clickable,.station.not-clickable>span{pointer-events:none;cursor:default}.stopping-trains{display:grid;gap:7px}.station-call{display:flex;align-items:center;gap:7px 12px;flex-wrap:wrap;padding:6px 0;border-top:1px solid #344154;font-size:12px}.station-call svg{flex:none;width:36px;height:16px}.station-call>strong{color:#e8edf5}.station-call>span{color:#b9c7d8}
 .track-map path.station-crossover{stroke:#cbb6fa;stroke-width:1.8}
+.consist-car{stroke-width:.65;stroke-linejoin:round}.consist-label{font:500 9px system-ui;fill:#e8edf5;stroke:#172131;stroke-width:2.2;paint-order:stroke;stroke-linejoin:round;pointer-events:none}
 </style>

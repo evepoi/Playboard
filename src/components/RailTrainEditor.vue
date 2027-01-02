@@ -4,6 +4,7 @@ import {PREVIEW_TRAIN_KINDS,TRAIN_PLATFORM_LABELS,PREVIEW_DENSITY_LABELS,preview
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import RailPreviewGlyph from './RailPreviewGlyph.vue'
 const props=defineProps({models:{type:Array,required:true},settings:{type:Object,required:true},canEdit:Boolean,busy:Boolean,hasTimetables:Boolean,saveTrain:{type:Function,required:true},removeTrain:{type:Function,required:true},saveSettings:{type:Function,required:true}})
+const sortedModels=computed(()=>[...props.models].sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true,sensitivity:'base'})))
 const defaults=()=>({id:'',name:'',kind:'metro-local',formation:'fixed',cars:6,locomotives:1,coaches:5,maxSpeed:110,platform:'high',weight:3,enabled:true})
 const draft=ref(defaults()),original=ref(JSON.stringify(draft.value)),settingsDraft=ref({...props.settings}),notice=ref(''),error=ref('')
 const dirty=computed(()=>props.canEdit&&(JSON.stringify(draft.value)!==original.value||!props.hasTimetables&&JSON.stringify(settingsDraft.value)!==JSON.stringify(props.settings)))
@@ -39,7 +40,7 @@ async function applySettings(){if(!props.canEdit||props.busy||props.hasTimetable
    <div class="heading"><strong>등록 열차</strong><span>{{models.length}}종</span></div>
    <p v-if="!models.length" class="hint">등록된 열차가 없으면 기본 도식 7종으로 시범 운행합니다.</p>
    <div v-if="!models.length" class="default-kinds"><div v-for="kind in PREVIEW_TRAIN_KINDS" :key="kind.id"><svg width="36" height="16" viewBox="-18 -8 36 16" :style="{width:'36px',height:'16px'}" aria-hidden="true"><RailPreviewGlyph :kind="kind.id" /></svg>{{kind.label}}</div></div>
-   <div v-for="t in models" :key="t.id" class="saved-train">
+   <div v-for="t in sortedModels" :key="t.id" class="saved-train">
     <svg width="38" height="18" viewBox="-18 -8 36 16" :style="{width:'38px',height:'18px'}" aria-hidden="true"><RailPreviewGlyph :kind="t.kind" /></svg>
     <div class="train-meta"><strong>{{t.name}}</strong><small>{{previewTrainKind(t.kind).label}} · {{t.maxSpeed}}km/h<template v-if="t.cars"> · {{t.cars}}량</template><template v-if="!hasTimetables"> · {{t.enabled?'등장 허용':'등장 제외'}}</template></small></div>
     <button v-if="canEdit" type="button" :disabled="busy" @click="edit(t)">수정</button><button v-if="canEdit" type="button" :disabled="busy" @click="remove(t)">삭제</button>

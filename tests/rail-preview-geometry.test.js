@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions,railStationLaneKey} from '../src/lib/rail-preview-geometry.mjs'
+import {railConsistMarkers,railTurnbackPath,railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition,verticalRailPoint,verticalRailMarker,railStationProfiles,railStationDecorations,centralTurnbackLayout,terminalCrossoverPairs,terminalCrossoverTrack,stationTransitionPairs,railStationTrackOptions,railStationLaneKey} from '../src/lib/rail-preview-geometry.mjs'
 const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
 const point=name=>positions[name]
 const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
@@ -194,4 +194,32 @@ test('side turnbacks branch once from the merged single mainline, not directly f
  assert.equal(yards.length,2);assert.deepEqual(yards[0].points.slice(0,2),yards[1].points.slice(0,2));assert.ok(yards[0].points[0].x<point('B').x-20)
  assert.equal(yards[0].connections.length,6);assert.ok(yards[0].connections.every(c=>c.points.some(v=>v.x===yards[0].points[0].x&&v.y===yards[0].points[0].y)))
  assert.equal(g.fans.filter(v=>v.role==='turnback').length,0)
+})
+
+test('registered formations retain exactly their car count and follow individual curve tangents',()=>{
+ const points=[{x:0,y:0},{x:50,y:0},{x:50,y:60}]
+ for(const count of [1,4,10,20,200]){
+  const cars=railConsistMarkers(points,50/110,count)
+  assert.equal(cars.length,count)
+  assert.ok(cars.every(c=>c.x===50||c.y===0))
+  assert.equal(new Set(cars.map(c=>c.x+','+c.y)).size,count)
+  if(count>1){assert.equal(cars[0].angle,90);assert.equal(cars.at(-1).angle,0)}
+ }
+ const reversed=railConsistMarkers([...points].reverse(),60/110,10)
+ assert.equal(reversed.length,10);assert.equal(reversed[0].angle,180)
+})
+test('cars continue across matching station boundaries but not disconnected lanes',()=>{
+ const a=[{x:0,y:0},{x:50,y:0}],b=[{x:50,y:0},{x:50,y:50}]
+ const incoming=railConsistMarkers(a,1,10,[],b),outgoing=railConsistMarkers(b,0,10,a)
+ assert.deepEqual(incoming,outgoing)
+ const disconnected=railConsistMarkers(a,1,10,[],[{x:50,y:8},{x:100,y:8}])
+ assert.ok(disconnected.every(c=>c.y===0&&c.x<=50))
+ const noCount=railConsistMarkers(a,1,undefined);assert.deepEqual(noCount,[])
+})
+test('turnback formation follows side lead and reversing keeps the same occupied coordinates',()=>{
+ const yard={points:[{x:40,y:0},{x:50,y:10},{x:90,y:10}]},arrival={x:0,y:0}
+ const entry=railTurnbackPath(yard,arrival,arrival,'enter'),exit=railTurnbackPath(yard,arrival,arrival,'exit')
+ const atEnd=railConsistMarkers(entry,1,6),atStart=railConsistMarkers(exit,0,6)
+ assert.deepEqual(atEnd.map(c=>[c.x,c.y]).reverse(),atStart.map(c=>[c.x,c.y]))
+ assert.ok(atStart.every(c=>c.y===10))
 })
