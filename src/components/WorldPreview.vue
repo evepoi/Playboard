@@ -3,8 +3,6 @@ import {ref,computed,onMounted,onUnmounted,nextTick} from 'vue'
 import {beginProtectedRequest} from '../lib/update-safety.mjs'
 import projectEntries from '../data/project-entries.json'
 import LunaProjectCard from './LunaProjectCard.vue'
-import DtsGraphicsEditor from './DtsGraphicsEditor.vue'
-import RailFormationBoard from './RailFormationBoard.vue'
 import {visibleProjectQueue} from '../lib/luna-project-schedule.mjs'
 import lunaNpcs from '../data/luna-npcs.json'
 import lunaDialogues from '../data/luna-dialogues.json'
@@ -25,14 +23,14 @@ async function openNpcImage(npc){
 function closeNpcImage(){if(imageDialog.value?.open)imageDialog.value.close()}
 function onNpcImageClosed(){selectedNpc.value=null;releaseImagePreview?.();releaseImagePreview=null}
 
-const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean,railSignedIn:Boolean,railViewerKey:String,railCloudSave:Function,railCloudList:Function,railCloudDelete:Function})
+const props=defineProps({standardClock:{type:Function,required:true},clockMode:{type:String,default:'loading'},syncBusy:Boolean})
 const now=ref(props.standardClock()),world=ref(null)
 const visibleProjects=computed(()=>visibleProjectQueue(projectEntries,now.value))
 const currentDialogue=computed(()=>resolveLunaDialogue(lunaDialogues,lunaNpcs,visibleProjects.value,now.value))
 const minyoungPhotos=computed(()=>lunaPhotos.filter(photo=>photo.npcId==='park-min-young'&&photo.fictional===true&&Number.isFinite(Date.parse(photo.capturedAt))&&Date.parse(photo.capturedAt)<=now.value).sort((a,b)=>Date.parse(b.capturedAt)-Date.parse(a.capturedAt)))
 const menus=[
  {id:'rail',label:'철도',icon:'M6 19l-2 2m14-2 2 2M7 3h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-3 9h16M8 15h.01M16 15h.01'},
- {id:'rail-editor',label:'편성 에디터',title:'철도 편성 에디터',desktopOnly:true,icon:'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4'},
+ {id:'rail-editor',label:'노선 에디터',title:'철도 노선 에디터',desktopOnly:true,icon:'M4 4h16v16H4ZM8 8h8m-8 4h8m-8 4h4'},
  {id:'air',label:'항공',icon:'M12 2v20M12 7 3 13v3l9-3 9 3v-3l-9-6ZM12 18l-4 3m4-3 4 3'},
  {id:'ship',label:'선박',icon:'M4 13V8h16v5M8 8V4h8v4M3 17l-1-3 10-4 10 4-1 3M2 19c2 0 2 2 5 2s3-2 5-2 2 2 5 2 3-2 5-2'},
  {id:'luna',label:'루나 프로젝트',icon:'M6 5h3m6 0h3a2 2 0 0 1 2 2v13H4V7a2 2 0 0 1 2-2Zm3-2h6v4H9ZM8 11h8m-8 4h8'}
@@ -108,9 +106,7 @@ onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitych
       <LunaProjectCard v-for="(project,index) in visibleProjects" :key="project.id" :project="project" :now="now" :number="index+1" />
      </div>
     </template>
-    <DtsGraphicsEditor v-else-if="currentMenu==='rail-editor'" :signed-in="railSignedIn" :viewer-key="railViewerKey" :cloud-save="railCloudSave" :cloud-list="railCloudList" :cloud-delete="railCloudDelete" />
-    <RailFormationBoard v-else-if="currentMenu==='rail'" />
-    <div v-else class="project-empty"><p>준비 중</p></div>
+    <div v-else-if="currentMenu!=='rail'&&currentMenu!=='rail-editor'" class="project-empty"><p>준비 중</p></div>
     </div>
    </section>
   </main>
