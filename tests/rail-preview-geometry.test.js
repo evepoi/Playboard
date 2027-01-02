@@ -115,3 +115,11 @@ test('terminal extension is placed on the selected up/down side without inventin
  assert.ok(up.points.at(-1).x<point('A').x);assert.ok(down.points.at(-1).x>point('B').x);assert.equal(down.through,true)
  assert.equal(g.fans.filter(t=>t.id.includes(':extension:')).length,2);assert.equal(g.endStops.filter(t=>t.id.includes(':extension:')).length,2)
 })
+
+test('configured X crossover joins opposite station and approach lanes',()=>{
+ const edge={id:'AB',a:'A',b:'B',trackCount:2},network={sections:[edge],stations:[{name:'A'},{name:'B',type:'station',stationLayout:{tracks:[{id:1,role:'main'},{id:2,role:'main'}],turnbacks:{up:{count:1,approach:'AB',trackIds:[1,2],connection:'crossover',positions:[{position:'between:1',end:'terminal',order:1}]}}}}]}
+ const g=railStationDecorations(network,railStationProfiles(network,{includeLegacyAttached:true}),point),[a,b]=g.crossovers
+ assert.equal(g.crossovers.length,2);assert.ok(a.points[0].y<b.points[0].y);assert.ok(a.points[1].y>b.points[1].y)
+ assert.equal(g.turnbacks[0].connections.length,2);assert.equal(g.turnbacks[0].connections[0].points.at(-1).y,g.turnbacks[0].connections[1].points.at(-1).y)
+ network.stations[1].stationLayout.turnbacks.up.connection='branch';assert.equal(railStationDecorations(network,railStationProfiles(network,{includeLegacyAttached:true}),point).crossovers.length,0)
+})

@@ -34,6 +34,7 @@ function setTotal(d,value){const base=mainCount(d),n=Math.max(1,Math.min(8,Math.
 function setTerminalMain(d,value){const count=Math.max(0,Math.min(4,Math.trunc(Number(value)||0)));saveApproach(d,defaultApproachTracks(count,Math.max(1,layout.value.turnbacks[d].count)))}
 function setRole(d,index,role){const rows=approachRows(d);if(rows[index].role===role)return;let j=rows.map((t,i)=>({t,i})).filter(x=>x.t.role===role).sort((a,b)=>Math.abs(a.i-index)-Math.abs(b.i-index))[0]?.i;if(j===undefined)return;[rows[index],rows[j]]=[rows[j],rows[index]];saveApproach(d,rows)}
 function setEnd(d,index,end){const rows=approachRows(d);rows[index]={...rows[index],end};saveApproach(d,rows)}
+function setConnection(d,connection){const prior=layout.value.turnbacks[d],ids=prior.trackIds.length>=2?prior.trackIds:layout.value.tracks.filter(t=>['main','secondary','unspecified'].includes(t.role)).map(t=>t.id).slice(0,2);saveApproach(d,approachRows(d),{connection,trackIds:ids})}
 function toggleTrack(d,id,enabled){const ids=layout.value.turnbacks[d].trackIds;saveApproach(d,approachRows(d),{trackIds:enabled?[...ids,id]:ids.filter(x=>x!==id)})}
 function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return '좌 '+TRACK_PLATFORM_TYPES[s.left]+' · 우 '+TRACK_PLATFORM_TYPES[s.right]}
 </script>
@@ -77,6 +78,8 @@ function sideText(t,direction){const s=stationTrackPlatforms(t,direction);return
      <label>선로 구분<select :value="t.role" :disabled="mainCount(direction)===0" @change="setRole(direction,i,$event.target.value)"><option value="main">본선</option><option value="turnback">회차선</option></select></label>
      <label v-if="t.role==='turnback'">회차선 이후<select :value="t.end" @change="setEnd(direction,i,$event.target.value)"><option value="terminal">종단선</option><option value="through" :disabled="mainCount(direction)===0">본선 재연결</option></select></label>
     </div>
+    <label>회차구간 연결 방식<select :aria-label="STATION_DIRECTIONS[direction]+' 회차구간 연결 방식'" :value="layout.turnbacks[direction].connection??'branch'" @change="setConnection(direction,$event.target.value)"><option value="branch">일반 분기</option><option value="crossover" :disabled="layout.trackCount<2||approachRows(direction).length<2">X자 건넘선</option></select></label>
+    <p v-if="layout.turnbacks[direction].connection==='crossover'">역내 연결 선로 중 양쪽 선로를 X자로 교차 연결합니다.</p>
     <div class="connection-list"><span>연결 역내 선로</span><label v-for="t in layout.tracks" :key="t.id"><input type="checkbox" :aria-label="STATION_DIRECTIONS[direction]+' 회차선 '+t.id+'번 연결'" :checked="layout.turnbacks[direction].trackIds.includes(t.id)" @change="toggleTrack(direction,t.id,$event.target.checked)" />{{t.id}}번</label></div>
    </template>
   </div></template>

@@ -109,7 +109,8 @@ export function activeRailTimetables(plans,now){
   const block=JSON.stringify([i.sectionId,i.trackId])
   if(blocks.has(block))continue
   blocks.add(block)
-  result.push({id:plan.row.id,route:plan.row.name,kind:plan.model.kind,modelName:plan.model.name,platform:plan.model.platform,cars:plan.model.cars,maxSpeed:plan.model.maxSpeed,wait:i.turn?'회차 대기':i.dwell?'정차':'운행 중',leg:i,progress:i.dwell?1:(t-i.start)/(i.end-i.start),direction:i.direction,turn:i.turn,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
+  const nextLeg=i.turn?plan.intervals.find(l=>!l.dwell&&l.start>=i.end&&l.from===i.station)??null:null
+  result.push({nextLeg,id:plan.row.id,route:plan.row.name,kind:plan.model.kind,modelName:plan.model.name,platform:plan.model.platform,cars:plan.model.cars,maxSpeed:plan.model.maxSpeed,wait:i.turn?'회차 대기':i.dwell?'정차':'운행 중',leg:i,progress:i.dwell?1:(t-i.start)/(i.end-i.start),direction:i.direction,turn:i.turn,turnTrack:i.turnTrack,dwellProgress:i.dwell?(t-i.start)/(i.end-i.start):null,block})
  }
  return result
 }

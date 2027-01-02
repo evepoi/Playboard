@@ -85,7 +85,15 @@ const previewTrains=computed(()=>{
   const edge=edgeIndex.value.get(t.leg.sectionId);if(!edge)return null
   const overrides=t.leg.yard?new Map([[t.leg.yard,t.leg.yardTrack]]):null
   let position=railPointOnPath(railLegPoints(edge,t.leg,point,null,profiles.value,overrides,t.platform),t.progress)
-  if(position&&(t.turn==='up'||t.turn==='down')){const yard=stationDecorations.value.turnbacks.find(x=>x.id===t.leg.to+':'+t.turn+':'+(Math.min(t.turnTrack,8)-1));if(yard){const outward=[position,...(yard.through?yard.points.slice(0,-1):yard.points)],path=[...outward,...outward.slice(0,-1).reverse()];position=railPointOnPath(path,t.dwellProgress)}}
+  if(position&&(t.turn==='up'||t.turn==='down')){
+   const yard=stationDecorations.value.turnbacks.find(x=>x.id===t.leg.to+':'+t.turn+':'+(Math.min(t.turnTrack,8)-1))
+   if(yard){
+    const edge2=t.nextLeg&&edgeIndex.value.get(t.nextLeg.sectionId),next=edge2?railLegPoints(edge2,t.nextLeg,point,null,profiles.value,null,t.platform)[0]:position
+    const nearest=y=>[...(yard.connections??[])].sort((a,b)=>Math.abs(a.stationY-y)-Math.abs(b.stationY-y))[0]?.points??(yard.through?yard.points.slice(0,-1):yard.points)
+    const outward=[position,...nearest(position.y)],back=nearest(next.y).slice().reverse()
+    position=railPointOnPath([...outward,...back,next],t.dwellProgress)
+   }
+  }
   return position?{...t,kindLabel:previewTrainKind(t.kind).label,...verticalRailMarker(position)}:null
  }).filter(Boolean)
  return preview.trains.filter(t=>t.wait!=='재출발 대기'&&(t.leg||t.stationSlot)).map(t=>{
@@ -141,6 +149,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
        <path v-for="item in stationDecorations.fans" :key="item.id" :class="'station-role-'+item.role" :d="localPath(item.points)" />
        <path v-for="item in stationDecorations.tracks" :key="item.id" :class="'station-role-'+item.role" :d="localPath(item.points)" />
        <path v-for="item in stationDecorations.turnbacks" :key="item.id" class="station-turnback-line" :d="localPath(item.points)" />
+       <path v-for="item in stationDecorations.crossovers" :key="item.id" class="station-crossover" :d="localPath(item.points)" />
        <path v-for="item in stationDecorations.endStops" :key="item.id" class="station-end-stop" :d="localPath(item.points)" />
       </g>
       <g v-for="edge in network.sections" :key="edge.id" aria-hidden="true">
@@ -183,4 +192,5 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
 .track-map .station-geometry,.track-map .station-geometry path{pointer-events:none;cursor:default}.track-map .station-geometry path{stroke-width:1.7}.track-map path.station-role-loop,.track-map path.station-role-siding,.track-map path.station-turnback-line{stroke:#b8a4e1}.track-map path.station-role-passing{stroke:#8494a9}.track-map path.station-role-secondary{stroke:#9eafc4}.track-map path.station-platform-high{stroke:#d8b97e;stroke-width:2}.track-map path.station-platform-low{stroke:#78b9ec;stroke-width:2}.track-map path.station-platform-mixed{stroke:#a3d4b9;stroke-width:2}.station.has-layout .station-node,.station.has-layout.chosen .station-node{border:0;background:transparent;box-shadow:none}.station.has-layout .station-node::after{content:none}.station.has-layout.chosen>span:not(.station-node){color:#f2d69b;text-decoration:underline;text-underline-offset:3px}.station.has-layout .station-node{width:18px;height:18px}
 .track-map path.station-role-turnback,.track-map path.station-end-stop{stroke:#b8a4e1}.track-map path.station-platform-present{stroke:#b6c3d0;stroke-width:3}.track-map path.station-end-stop{stroke-width:2.4}
 .station.not-clickable,.station.not-clickable>span{pointer-events:none;cursor:default}.stopping-trains{display:grid;gap:7px}.station-call{display:flex;align-items:center;gap:7px 12px;flex-wrap:wrap;padding:6px 0;border-top:1px solid #344154;font-size:12px}.station-call svg{flex:none;width:36px;height:16px}.station-call>strong{color:#e8edf5}.station-call>span{color:#b9c7d8}
+.track-map path.station-crossover{stroke:#cbb6fa;stroke-width:1.8}
 </style>

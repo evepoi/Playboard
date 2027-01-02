@@ -84,7 +84,7 @@ export function railStationDecorations(network,profiles,point){
  for(const edge of network.sections)for(const name of [edge.a,edge.b]){
   const list=sectionsByNode.get(name)??[];list.push(edge);sectionsByNode.set(name,list)
  }
- const tracks=[],fans=[],platforms=[],turnbacks=[],endStops=[]
+ const tracks=[],fans=[],platforms=[],turnbacks=[],endStops=[],crossovers=[]
  for(const [name,profile] of profiles){
   const p=point(name),edges=sectionsByNode.get(name)??[]
   for(const t of profile.tracks){
@@ -122,10 +122,12 @@ export function railStationDecorations(network,profiles,point){
    if(!approach)continue
    const other=approach.a===name?approach.b:approach.a,side=virtual?(direction==='up'?-1:1):Math.sign(point(other).x-p.x)
    if(!side)continue
-   const from=profile.tracks.find(t=>config.trackIds?.includes(t.id))??profile.tracks.find(t=>t.role==='main')??profile.tracks[0]
+   const selectedTracks=profile.tracks.filter(t=>config.trackIds?.includes(t.id));const connected=selectedTracks.length?selectedTracks:[profile.tracks.find(t=>t.role==='main')??profile.tracks[0]]
+   if(config.connection==='crossover'&&connected.length<2){const otherTrack=profile.tracks.find(t=>t.id!==connected[0]?.id&&['main','secondary','unspecified'].includes(t.role))??profile.tracks.find(t=>t.id!==connected[0]?.id);if(otherTrack)connected.push(otherTrack)}
+   connected.sort((a,b)=>a.offset-b.offset);const from=connected[0]
    const central=centralTurnbackLayout(profile,approach)
    if(virtual){for(let i=0;i<approach.trackCount;i++){const offset=trackOffset(approach,i),track=mappedStationTrack(profile,approach,offset)??from;const y=p.y+offset,x=p.x+side*63;const mainPoints=[...stationEndpoint(p,p.x+side*66,offset,track.offset,widenedOffset(profile,approach,offset)),{x,y}];fans.push({id:name+':'+direction+':extension:'+i,name,role:'main',points:mainPoints});endStops.push({id:name+':'+direction+':extension:'+i+':end',points:[{x,y:y-2.5},{x,y:y+2.5}]})}}
-   const count=Math.min(config.count,8)
+   const count=Math.min(config.count,8),laneCenters=Array.from({length:approach.trackCount},(_,i)=>p.y+(central?.offsets[i]??trackOffset(approach,i)))
    for(let i=0;i<count;i++){
     const placement=config.positions?.[i],position=placement?.position??config.position??(direction==='up'?'left':'right'),order=position==='left'?-1:position==='right'?1:direction==='up'?-1:1
     const center=central?.turnbacks.get(direction+':'+i)
@@ -133,15 +135,22 @@ export function railStationDecorations(network,profiles,point){
     const ordinal=placement&&others.length?(order<0?others.length-1-others.indexOf(placement):others.indexOf(placement)):i
     const outer=p.y+(virtual&&approach.trackCount===0?(i-(count-1)/2)*RAIL_TRACK_SPACING:center??order*(profile.extent+10+Math.max(0,ordinal)*4))
     const distance=virtual?66:Math.abs(point(other).x-p.x)/2,enter=center===undefined?32:Math.min(32,distance*.7),end=center===undefined?48:Math.min(48,distance*.85)
+    laneCenters.push(outer)
     const points=[{x:p.x+side*STATION_HALF_LENGTH,y:p.y+from.offset},{x:p.x+side*enter,y:outer},{x:p.x+side*end,y:outer}]
+    const connections=connected.map(t=>({trackId:t.id,stationY:p.y+t.offset,points:[{x:p.x+side*STATION_HALF_LENGTH,y:p.y+t.offset},{x:p.x+side*enter,y:outer},{x:p.x+side*end,y:outer}]}))
+    for(const c of connections.slice(1))fans.push({id:name+':'+direction+':'+i+':connection:'+c.trackId,name,role:'turnback',points:c.points.slice(0,2)})
     const through=placement?.end==='through'
     if(through){const index=position==='left'?0:position==='right'?approach.trackCount-1:Math.max(0,Math.min(approach.trackCount-1,Number(position.split(':')[1])-1));points.push({x:p.x+side*Math.min(54,distance),y:p.y+trackOffset(approach,index)})}
-    turnbacks.push({id:name+':'+direction+':'+i,name,direction,count:config.count,through,points})
+    turnbacks.push({id:name+':'+direction+':'+i,name,direction,count:config.count,through,points,connections})
     if(!through)endStops.push({id:name+':'+direction+':'+i+':end',points:[{x:p.x+side*end,y:outer-2.5},{x:p.x+side*end,y:outer+2.5}]})
+   }
+   if(config.connection==='crossover'&&connected.length>=2&&laneCenters.length>=2){
+    const lanes=[...new Set(laneCenters)].sort((a,b)=>a-b),first=connected[0],last=connected.at(-1)
+    if(lanes.length>=2){const startX=p.x+side*STATION_HALF_LENGTH,endX=p.x+side*(virtual?48:Math.min(48,Math.abs(point(other).x-p.x)*.42));crossovers.push({id:name+':'+direction+':x1',name,direction,points:[{x:startX,y:p.y+first.offset},{x:endX,y:lanes.at(-1)}]},{id:name+':'+direction+':x2',name,direction,points:[{x:startX,y:p.y+last.offset},{x:endX,y:lanes[0]}]})}
    }
   }
  }
- return {tracks,fans,platforms,turnbacks,endStops}
+ return {tracks,fans,platforms,turnbacks,endStops,crossovers}
 }
 export function railLoopPoints(p){
  return [{x:p.x-LOOP_HALF_WIDTH,y:p.y},{x:p.x-LOOP_STRAIGHT_HALF,y:p.y+LOOP_OFFSET},{x:p.x+LOOP_STRAIGHT_HALF,y:p.y+LOOP_OFFSET},{x:p.x+LOOP_HALF_WIDTH,y:p.y}]

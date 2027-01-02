@@ -55,7 +55,7 @@ export function normalizeStationLayout(input,type='station'){
   const raw=input.turnbacks?.[direction],n=Number(raw?.count)
   const enabled=Number.isSafeInteger(n)&&n>0,approachTracks=enabled?normalizeApproachTracks(raw?.approachTracks):[]
   const count=enabled?Math.max(1,approachTracks.filter(t=>t.role==='turnback').length||Math.min(STATION_TRACK_MAX,n)):0
-  turnbacks[direction]={count,approach:count&&typeof raw?.approach==='string'?raw.approach:'',trackIds:count&&Array.isArray(raw?.trackIds)?[...new Set(raw.trackIds.filter(id=>Number.isInteger(id)&&id>=1&&id<=trackCount))].sort((a,b)=>a-b):[],...(count&&/^(left|right|between:[1-3])$/.test(raw?.position??'')?{position:raw.position}:{}),...(approachTracks.some(t=>t.role==='turnback')?{approachTracks}:{})}
+  turnbacks[direction]={count,approach:count&&typeof raw?.approach==='string'?raw.approach:'',trackIds:count&&Array.isArray(raw?.trackIds)?[...new Set(raw.trackIds.filter(id=>Number.isInteger(id)&&id>=1&&id<=trackCount))].sort((a,b)=>a-b):[],...(count&&/^(left|right|between:[1-3])$/.test(raw?.position??'')?{position:raw.position}:{}),...(approachTracks.some(t=>t.role==='turnback')?{approachTracks}:{}),...(count&&['branch','crossover'].includes(raw?.connection)?{connection:raw.connection}:{})}
  }
  return {trackCount,tracks,turnbacks,...(isStationType(type)&&Object.hasOwn(STATION_PLATFORM_SEQUENCES,input.platformSequence)?{platformSequence:input.platformSequence}:{})}
 }

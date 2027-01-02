@@ -43,3 +43,5 @@ test('start and destination stations automatically connect across common section
 })
 
 test('metro local defaults to a stop only on a compatible station lane',()=>{const node={type:'station',name:'역',platform:'high'},leg={sectionId:'a',trackCount:2,trackId:1,direction:'forward'};assert.equal(defaultRailDwell(node,model,leg),1);assert.equal(defaultRailDwell({...node,platform:'low'},model,leg),0);assert.equal(defaultRailDwell({...node,type:'junction'},model,leg),0);assert.equal(defaultRailDwell(node,{...model,kind:'metro-express'},leg),0)})
+
+test('scheduled turnback includes the actual departure leg for the reversing marker',()=>{const p=resolveRailTimetable(row,network,[model]),train=activeRailTimetables([p],at(9,8))[0];assert.equal(train.wait,'회차 대기');assert.equal(train.nextLeg.from,'B');assert.equal(train.nextLeg.to,'W');assert.equal(train.nextLeg.trackId,2)})

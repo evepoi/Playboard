@@ -175,3 +175,9 @@ test('directional turnback approaches default to the correct neighbor and retain
  assert.equal(b.up.approach,sectionKey('A','B'));assert.equal(b.down.approach,sectionKey('B','C'));assert.equal(b.up.positions[0].position,'between:1');assert.equal(b.up.positions[0].end,'through')
  assert.equal(c.approach,'@terminal:down');assert.equal(c.mainCount,0);assert.equal(c.positions[0].end,'terminal')
 })
+
+test('turnback connection configuration survives normalization and route resolution',()=>{
+ const routes=[{name:'본선',stations:['A','B']}],id=sectionKey('A','B'),layout={trackCount:2,turnbacks:{up:{count:1,connection:'crossover',trackIds:[1,2],approachTracks:[{role:'main'},{role:'turnback',end:'terminal'},{role:'main'}]}}}
+ const save=updateNodeConfig({},'B',{type:'station',stationLayout:layout}),b=buildRailNetwork(routes,{},save.railNodeSettings).stations[1]
+ assert.equal(b.stationLayout.turnbacks.up.connection,'crossover');assert.equal(b.stationLayout.turnbacks.up.approach,id)
+})
