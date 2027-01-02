@@ -32,3 +32,4 @@ test('depot and standalone holding tracks do not get passenger preview movements
  const p=createRailPreview(routes,buildRailNetwork(routes,{},nodes))
  assert.ok(p.trains.every(t=>Object.values(t.paths).flat().every(l=>l.to!=='D'&&l.from!=='D')))
 })
+

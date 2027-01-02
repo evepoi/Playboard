@@ -2,6 +2,7 @@
 import {computed,ref,watch,onMounted,onUnmounted} from 'vue'
 import {layoutRailNetwork,TRACK_LABELS,NODE_TYPES,PLATFORM_TYPES,TRACK_PLATFORM_TYPES,isStationType,nodePlatformRows,isSidingType,sidingAccessRows,STATION_TRACK_ROLES,STATION_DIRECTIONS,stationTrackPlatforms,stationApproaches} from '../lib/rail-network.mjs'
 import {createRailPreview,advanceRailPreview,railPreviewBlockKey} from '../lib/rail-preview.mjs'
+import {railTrackPoints,railLoopPoints,railPointsPath,railPreviewPosition} from '../lib/rail-preview-geometry.mjs'
 const props=defineProps({routes:{type:Array,required:true},network:{type:Object,required:true}})
 const layout=computed(()=>layoutRailNetwork(props.routes,props.network))
 const selected=ref(null),selectedSection=ref(null)
@@ -21,10 +22,7 @@ const stepX=142,stepY=100,padX=76,padY=44
 const width=computed(()=>Math.max(320,(layout.value.width-1)*stepX+2*padX))
 const height=computed(()=>Math.max(130,(layout.value.height-1)*stepY+2*padY+26))
 function point(name){const p=layout.value.positions.get(name);return {x:padX+(p?.x??0)*stepX,y:padY+(p?.y??0)*stepY}}
-function path(edge,offset){
- const a=point(edge.a),b=point(edge.b),mid=(a.x+b.x)/2+offset
- return 'M '+a.x+' '+(a.y+offset)+' H '+mid+' V '+(b.y+offset)+' H '+b.x
-}
+function path(edge,offset){return railPointsPath(railTrackPoints(edge,offset,point))}
 const offsets=n=>Array.from({length:n},(_,i)=>(i-(n-1)/2)*4)
 let preview=createRailPreview(props.routes,props.network),last=0,timer
 const frame=ref(0)
@@ -37,23 +35,8 @@ const edgeIndex=computed(()=>new Map(props.network.sections.map(e=>[e.id,e])))
 const previewTrains=computed(()=>{
  frame.value
  return preview.trains.map(t=>{
-  if(!t.leg){const p=point(t.station),side=t.direction==='forward'?-1:1;return {id:t.id,route:t.route,wait:t.wait,x:p.x+side*25,y:t.wait==='대피선 교행 대기'?(side===-1?p.y-13:p.y):p.y+side*13,angle:side===1?180:0}}
-  const edge=edgeIndex.value.get(t.leg.sectionId)
-  if(!edge)return null
-  const a=point(edge.a),b=point(edge.b),offset=offsets(edge.trackCount)[t.leg.trackId-1]??0,mid=(a.x+b.x)/2+offset
-  const points=[{x:a.x,y:a.y+offset},{x:mid,y:a.y+offset},{x:mid,y:b.y+offset},{x:b.x,y:b.y+offset}]
-  if(t.leg.from!==edge.a)points.reverse()
-  const lengths=points.slice(1).map((p,j)=>Math.hypot(p.x-points[j].x,p.y-points[j].y))
-  let remaining=lengths.reduce((sum,n)=>sum+n,0)*t.progress
-  for(let j=0;j<lengths.length;j++){
-   const length=lengths[j];if(!length)continue
-   if(remaining<=length||j===lengths.length-1){
-    const from=points[j],to=points[j+1],q=Math.min(1,remaining/length)
-    return {id:t.id,route:t.route,wait:'운행 중',x:from.x+(to.x-from.x)*q,y:from.y+(to.y-from.y)*q,angle:Math.atan2(to.y-from.y,to.x-from.x)*180/Math.PI}
-   }
-   remaining-=length
-  }
-  const end=points.at(-1);return {id:t.id,route:t.route,wait:'운행 중',x:end.x,y:end.y,angle:0}
+  const position=railPreviewPosition(t,edgeIndex.value,point)
+  return position?{id:t.id,route:t.route,wait:t.leg?'운행 중':t.wait,...position}:null
  }).filter(Boolean)
 })
 const waitingCount=computed(()=>previewTrains.value.filter(t=>t.wait!=='운행 중').length)
@@ -76,7 +59,9 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
        <path class="hit-track" :d="path(edge,0)" />
        <path v-for="(offset,index) in offsets(edge.trackCount)" :key="offset" :d="path(edge,offset)" :class="{'shared':edge.routes.length>1,active:selectedSection===edge.id,reserved:isBlockReserved(edge,index)}" />
       </g>
-      <path v-for="n in passingStations" :key="'loop:'+n.name" class="passing-loop" :d="'M '+(point(n.name).x-40)+' '+point(n.name).y+' L '+(point(n.name).x-30)+' '+(point(n.name).y-13)+' H '+(point(n.name).x+30)+' L '+(point(n.name).x+40)+' '+point(n.name).y" />
+      <path v-for="n in passingStations" :key="'loop:'+n.name" class="passing-loop" :d="railPointsPath(railLoopPoints(point(n.name)))" />
+     </svg>
+     <svg class="train-overlay" :width="width" :height="height" :viewBox="'0 0 '+width+' '+height" aria-label="시범 열차">
       <g v-for="t in previewTrains" :key="t.id" class="preview-train" :class="{waiting:t.wait!=='운행 중'}" :transform="'translate('+t.x+' '+t.y+') rotate('+t.angle+')'" :aria-label="t.route+' 시범 열차 · '+t.wait">
        <title>{{t.route}} · {{t.wait}}</title><rect x="-9" y="-4" width="16" height="8" rx="3"/><polygon points="7,-4 12,0 7,4"/>
       </g>
@@ -107,6 +92,7 @@ function isBlockReserved(edge,index){return blocks.value.has(railPreviewBlockKey
 .station.depot .station-node{border-radius:2px;border-color:#8fcbb6}.station.depot{color:#8fcbb6}.platform-summary{flex:1 0 100%;min-width:0;display:grid;gap:3px}
 .station.siding .station-node,.station.turnback .station-node{border-radius:2px;border-color:#b8a4e1;position:relative}.station.siding .station-node::after,.station.turnback .station-node::after{position:absolute;inset:-2px;text-align:center;font-size:13px;line-height:16px;color:#b8a4e1;content:'≡'}.station.turnback .station-node::after{content:'↔'}.station.siding,.station.turnback{color:#d3c5f3}.siding-count{display:block;font:500 11px/1.3 system-ui;color:#b8a4e1;margin:1px 0 0}
 .station-layout-summary{display:grid;gap:6px;flex:1 0 100%;min-width:0}.station-layout-summary>strong{font-size:13px;margin:3px 0}.station-track-view{display:grid;grid-template-columns:minmax(76px,1fr) minmax(100px,1.5fr) minmax(76px,1fr);align-items:center;gap:5px;padding:5px 0}.station-track-view .platform-side{background:#253347;border-radius:4px;padding:6px 4px;text-align:center;overflow-wrap:anywhere}.station-track-view .track-view{border-top:2px solid #7c9db9;border-bottom:2px solid #7c9db9;padding:5px 2px;text-align:center;font-size:12px}.station-track-view small{grid-column:1/-1;color:#aab8ca;font:11px/1.4 system-ui;margin:0;letter-spacing:normal}.turnback-view{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border-top:1px solid #344154;padding:8px 0}.turnback-view strong{font-size:12px;color:#d3c5f3}
-.preview-status{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font:12px system-ui;color:#aab8ca}.preview-status strong{color:#8fe1c8;font-size:12px}.preview-dot{width:8px;height:8px;border-radius:50%;background:#8fe1c8;box-shadow:0 0 5px #8fe1c877}.track-map path.reserved{stroke:#59d3bc;stroke-width:2.2}.track-map .preview-train{pointer-events:none;cursor:default;fill:#90ead0;stroke:#17352e;stroke-width:.8}.track-map .preview-train.waiting{fill:#f0bb71;stroke:#503a1a}.preview-train polygon{fill:inherit}
+.preview-status{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font:12px system-ui;color:#aab8ca}.preview-status strong{color:#8fe1c8;font-size:12px}.preview-dot{width:8px;height:8px;border-radius:50%;background:#8fe1c8;box-shadow:0 0 5px #8fe1c877}.track-map path.reserved{stroke:#59d3bc;stroke-width:2.2}.train-overlay .preview-train{pointer-events:none;cursor:default;fill:#90ead0;stroke:#17352e;stroke-width:.8}.train-overlay .preview-train.waiting{fill:#f0bb71;stroke:#503a1a}.preview-train polygon{fill:inherit}
 .track-map path.passing-loop{stroke:#d8b97e;stroke-width:1.6;pointer-events:none}
+.train-overlay{position:absolute;inset:0;max-width:none;overflow:visible;z-index:2;pointer-events:none}
 </style>

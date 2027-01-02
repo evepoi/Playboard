@@ -38,7 +38,7 @@ export function createRailPreview(routes,network){
  const trains=[],blocks=new Map(),seen=new Set()
  function add(plan,route,index,direction,pairId){
   const legs=plan.paths[direction],id=String(route.id??route.name)+':'+index+':'+direction
-  trains.push({id,route:route.name,direction,paths:plan.paths,index:0,station:legs[0].from,leg:null,progress:0,dwell:.4+(trains.length%5)*.4,wait:'출발 대기',meeting:pairId?plan.meeting:null,pairId,meetRound:0,held:[],heldThrough:-1})
+  trains.push({id,route:route.name,direction,paths:plan.paths,index:0,station:legs[0].from,leg:null,lastLeg:null,lastDirection:null,progress:0,dwell:.4+(trains.length%5)*.4,wait:'출발 대기',meeting:pairId?plan.meeting:null,pairId,meetRound:0,held:[],heldThrough:-1})
  }
  for(const route of routes){
   const parts=[];let part=[]
@@ -88,7 +88,7 @@ export function advanceRailPreview(preview,seconds){
   if(train.leg){
    train.progress=Math.min(1,train.progress+dt/train.leg.duration)
    if(train.progress<1)continue
-   train.station=train.leg.to;train.leg=null;train.progress=0
+   train.station=train.leg.to;train.lastLeg=train.leg;train.lastDirection=train.direction;train.leg=null;train.progress=0
    if(train.index>=train.heldThrough)release(preview,train)
    const reachedMeeting=train.meeting===train.station
    if(reachedMeeting)train.meetRound++
@@ -109,7 +109,7 @@ export function advanceRailPreview(preview,seconds){
    const other=preview.trains.find(t=>t.pairId===train.pairId&&t!==train)
    if(other&&other.meetRound<train.meetRound){train.wait='대피선 교행 대기';continue}
   }
-  if(train.wait==='재출발 대기')train.station=train.paths[train.direction][train.index].from
+  if(train.wait==='재출발 대기'){train.station=train.paths[train.direction][train.index].from;train.lastLeg=null;train.lastDirection=null}
   if(!startLeg(preview,train))train.wait='폐색 예약 대기'
  }
  return preview

@@ -1,0 +1,35 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {railTrackPoints,railLegPoints,railLoopPoints,railPointOnPath,railPreviewPosition} from '../src/lib/rail-preview-geometry.mjs'
+const positions={A:{x:76,y:44},B:{x:218,y:44},C:{x:360,y:44},D:{x:360,y:144}}
+const point=name=>positions[name]
+const edge={id:'AB',a:'A',b:'B',trackCount:2},leg={sectionId:'AB',trackId:2,trackCount:2,from:'A',to:'B'}
+test('stopped marker shares actual track endpoint; arrival does not jump off the line',()=>{
+ const train={leg,progress:1,direction:'forward',paths:{forward:[leg]}}
+ const moving=railPreviewPosition(train,new Map([['AB',edge]]),point)
+ const waiting=railPreviewPosition({...train,leg:null,lastLeg:leg,lastDirection:'forward',direction:'reverse'},new Map([['AB',edge]]),point)
+ assert.deepEqual(waiting,moving)
+ assert.deepEqual(waiting,{x:218,y:46,angle:0})
+ assert.deepEqual(railTrackPoints(edge,2,point).at(-1),{x:218,y:46})
+})
+test('arrival and departure both connect continuously to drawn passing loop',()=>{
+ const ab={id:'AB',a:'A',b:'B',trackCount:1},bc={id:'BC',a:'B',b:'C',trackCount:1}
+ const a={sectionId:'AB',trackId:1,trackCount:1,from:'A',to:'B'},b={sectionId:'BC',trackId:1,trackCount:1,from:'B',to:'C'}
+ const edges=new Map([['AB',ab],['BC',bc]]),train={meeting:'B',direction:'forward',paths:{forward:[a,b]},leg:a,progress:1}
+ const expected={x:218,y:31,angle:0}
+ assert.deepEqual(railPreviewPosition(train,edges,point),expected)
+ assert.deepEqual(railPreviewPosition({...train,leg:null,lastLeg:a,lastDirection:'forward'},edges,point),expected)
+ assert.deepEqual(railPreviewPosition({...train,leg:b,progress:0},edges,point),expected)
+ const loop=railLoopPoints(point('B'));const approach=railLegPoints(ab,a,point,'B')
+ assert.ok(approach.some(p=>p.x===loop[0].x&&p.y===loop[0].y))
+ assert.ok(approach.some(p=>p.x===loop[1].x&&p.y===loop[1].y))
+ assert.deepEqual(railPointOnPath(approach,1),expected)
+})
+test('reverse mainline and bending section wait at their exact drawn offsets',()=>{
+ const bent={id:'BD',a:'B',b:'D',trackCount:4},l={sectionId:'BD',trackId:4,trackCount:4,from:'D',to:'B'}
+ const edges=new Map([['BD',bent]])
+ const t={leg:l,direction:'reverse',progress:1,paths:{reverse:[l]}}
+ const end=railPreviewPosition(t,edges,point)
+ assert.deepEqual(end,{x:218,y:50,angle:180})
+ assert.deepEqual(railPreviewPosition({...t,leg:null,lastLeg:l,lastDirection:'reverse'},edges,point),end)
+})
