@@ -161,6 +161,9 @@ export function normalizeRailDistance(value){
  const km=Number(value)
  return Number.isFinite(km)&&km>=.001&&km<=20000?Math.round(km*1000)/1000:null
 }
+export const RAIL_WORLD_GRID=16
+export function normalizeRailWorldPosition(value){return Number.isInteger(value?.x)&&Number.isInteger(value?.y)&&value.x>=0&&value.y>=0&&value.x<=4096&&value.y<=4096?{x:value.x,y:value.y}:null}
+export function normalizeRailWorldBends(input){if(!Array.isArray(input))return [];const out=[];for(const raw of input.slice(0,256)){const p=normalizeRailWorldPosition(raw);if(p&&(!out.length||p.x!==out.at(-1).x||p.y!==out.at(-1).y))out.push(p)}return out}
 export function normalizeTrackConfig(input){
  const base=defaultTrackConfig(input?.trackCount)
  const tracks=base.tracks.map((t,i)=>{
@@ -171,13 +174,13 @@ export function normalizeTrackConfig(input){
   return {...t,direction:TRACK_DIRECTIONS.includes(old?.direction)?old.direction:t.direction,speed:Number.isFinite(speed)&&speed>0&&speed<=999?Math.round(speed):null,types:Array.isArray(source?.types)?TRAIN_TYPES.filter(type=>source.types.includes(type)):t.types}
  })
  const turnbackLayouts=normalizeTurnbackLayouts(input?.turnbackLayouts,base.trackCount)
- const distanceKm=normalizeRailDistance(input?.distanceKm)
- return {trackCount:base.trackCount,tracks,groups:trackGroups(base.trackCount,tracks),...(distanceKm===null?{}:{distanceKm}),...(turnbackLayouts.length?{turnbackLayouts}:{})}
+ const distanceKm=normalizeRailDistance(input?.distanceKm),worldBends=normalizeRailWorldBends(input?.worldBends)
+ return {trackCount:base.trackCount,tracks,groups:trackGroups(base.trackCount,tracks),...(worldBends.length?{worldBends}:{}),...(distanceKm===null?{}:{distanceKm}),...(turnbackLayouts.length?{turnbackLayouts}:{})}
 }
 export function resizeTrackConfig(previous,count){
  const base=defaultTrackConfig(count),old=normalizeTrackConfig(previous)
- if(base.trackCount===1&&old.trackCount>1){const speeds=old.tracks.map(t=>t.speed).filter(v=>Number.isFinite(v)&&v>0);return normalizeTrackConfig({...base,distanceKm:old.distanceKm,turnbackLayouts:old.turnbackLayouts,tracks:[{id:1,direction:'both',speed:speeds.length?Math.min(...speeds):null,types:TRAIN_TYPES.filter(type=>old.tracks.some(t=>t.types.includes(type)))}]})}
- return normalizeTrackConfig({...base,distanceKm:old.distanceKm,turnbackLayouts:old.turnbackLayouts,tracks:base.tracks.map(t=>{const found=old.tracks.find(x=>x.id===t.id);return found?{...t,direction:base.trackCount===1&&old.trackCount>1?'both':found.direction,speed:found.speed,...(old.trackCount===4||base.trackCount!==4?{types:found.types}:{})}:t})})
+ if(base.trackCount===1&&old.trackCount>1){const speeds=old.tracks.map(t=>t.speed).filter(v=>Number.isFinite(v)&&v>0);return normalizeTrackConfig({...base,distanceKm:old.distanceKm,worldBends:old.worldBends,turnbackLayouts:old.turnbackLayouts,tracks:[{id:1,direction:'both',speed:speeds.length?Math.min(...speeds):null,types:TRAIN_TYPES.filter(type=>old.tracks.some(t=>t.types.includes(type)))}]})}
+ return normalizeTrackConfig({...base,distanceKm:old.distanceKm,worldBends:old.worldBends,turnbackLayouts:old.turnbackLayouts,tracks:base.tracks.map(t=>{const found=old.tracks.find(x=>x.id===t.id);return found?{...t,direction:base.trackCount===1&&old.trackCount>1?'both':found.direction,speed:found.speed,...(old.trackCount===4||base.trackCount!==4?{types:found.types}:{})}:t})})
 }
 export function normalizeRailTransferGroup(value){
  const name=typeof value==='string'?value.trim():''
@@ -210,8 +213,9 @@ export function normalizeNodeConfig(input){
    if(!sidingConnections.some(x=>x.sectionId===c.sectionId&&x.trackId===c.trackId&&x.direction===c.direction))sidingConnections.push({sectionId:c.sectionId,trackId:c.trackId,direction:c.direction})
   }
  }
+ const worldPosition=normalizeRailWorldPosition(input?.worldPosition)
  const transferGroup=['station','construction'].includes(type)&&input?.transfer!==false?normalizeRailTransferGroup(input?.transferGroup):''
- return {type,...(transferGroup?{transfer:true,transferGroup}:['station','construction'].includes(type)&&typeof input?.transfer==='boolean'?{transfer:input.transfer}:{}),...(['station','construction','depot'].includes(type)&&typeof input?.formationAllowed==='boolean'?{formationAllowed:input.formationAllowed}:{}),...(['station','construction'].includes(type)&&Number.isInteger(input?.stopMinutes)&&input.stopMinutes>=1&&input.stopMinutes<=120?{stopMinutes:input.stopMinutes}:{}),...(['station','construction'].includes(type)&&Number.isInteger(input?.turnMinutes)&&input.turnMinutes>=1&&input.turnMinutes<=120?{turnMinutes:input.turnMinutes}:{}),platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{}),...(stationLayout?{stationLayout}:{}),...(isSidingType(type)?{sidingCount:type==='turnback'?stationLayout.trackCount:Number.isSafeInteger(sidingCount)&&sidingCount>=1?sidingCount:1,sidingConnections}:{})}
+ return {type,...(worldPosition?{worldPosition}:{}),...(transferGroup?{transfer:true,transferGroup}:['station','construction'].includes(type)&&typeof input?.transfer==='boolean'?{transfer:input.transfer}:{}),...(['station','construction','depot'].includes(type)&&typeof input?.formationAllowed==='boolean'?{formationAllowed:input.formationAllowed}:{}),...(['station','construction'].includes(type)&&Number.isInteger(input?.stopMinutes)&&input.stopMinutes>=1&&input.stopMinutes<=120?{stopMinutes:input.stopMinutes}:{}),...(['station','construction'].includes(type)&&Number.isInteger(input?.turnMinutes)&&input.turnMinutes>=1&&input.turnMinutes<=120?{turnMinutes:input.turnMinutes}:{}),platform:isStationType(type)&&Object.hasOwn(PLATFORM_TYPES,input?.platform)?input.platform:'unspecified',platformCount:isStationType(type)&&Number.isSafeInteger(count)&&count>=(type==='closed'?0:1)?count:null,...(platformTracks.length?{platformTracks}:{}),...(stationLayout?{stationLayout}:{}),...(isSidingType(type)?{sidingCount:type==='turnback'?stationLayout.trackCount:Number.isSafeInteger(sidingCount)&&sidingCount>=1?sidingCount:1,sidingConnections}:{})}
 }
 export function buildRailNetwork(routes,settings={},nodeSettings={}){
  const stations=new Map(),sections=new Map()
@@ -279,6 +283,7 @@ export function updateTrackConfig(save,id,config){
  if(!id)throw Error('구간을 선택해 주세요.')
  const existing=save?.railSegmentSettings
  const current=Array.isArray(config?.endpoints)?config.endpoints:null,physical=Array.isArray(config?.physicalEndpoints)?config.physicalEndpoints:current,endpoints=physical?{from:physical[0],to:physical[1]}:{}
+ if(!Object.hasOwn(config??{},'worldBends')&&existing?.[id]?.worldBends)config={...config,worldBends:existing[id].worldBends}
  let normalized=normalizeTrackConfig(config);if(current&&physical&&current[0]===physical[1]&&current[1]===physical[0])normalized={...normalized,tracks:normalized.tracks.map(t=>({...t,direction:t.direction==='forward'?'reverse':t.direction==='reverse'?'forward':'both'}))}
  return {...save,railSegmentSettings:{...(existing&&typeof existing==='object'&&!Array.isArray(existing)?existing:{}),[id]:{...normalized,...endpoints}}}
 }
@@ -288,6 +293,7 @@ export function updateNodeConfig(save,name,config,{transferOnly=false,layoutOnly
  const previous=Object.hasOwn(old??{},name)?old[name]:null
  if(transferOnly){const {transfer,transferGroup,...rest}=previous??{};config={...rest,transfer:config?.transfer,transferGroup:config?.transferGroup}}
  if(layoutOnly)config={...previous,type:config?.type??previous?.type??'station',stationLayout:config?.stationLayout}
+ if(!Object.hasOwn(config??{},'worldPosition')&&previous?.worldPosition)config={...config,worldPosition:previous.worldPosition}
  return {...save,railNodeSettings:{...(old&&typeof old==='object'&&!Array.isArray(old)?old:{}),[name]:normalizeNodeConfig(config)}}
 }
 // Transfer groups are visual-only relationships; never insert them in network.sections.

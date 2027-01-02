@@ -462,8 +462,8 @@ export function railPointOnPath(points,progress){
 export function railTurnbackPath(yard,arrival,departure,phase){
  if(!yard||!arrival)return arrival?[arrival]:[]
  const next=departure??arrival
- const nearest=y=>[...(yard.connections??[])].sort((a,b)=>Math.abs(a.stationY-y)-Math.abs(b.stationY-y))[0]?.points??(yard.through?yard.points.slice(0,-1):yard.points)
- const outward=[arrival,...nearest(arrival.y)],back=[...nearest(next.y)].reverse().concat(next)
+ const nearest=p=>{const distance=c=>c.points?.[0]?Math.hypot(c.points[0].x-p.x,c.points[0].y-p.y):Math.abs(c.stationY-p.y);return [...(yard.connections??[])].sort((a,b)=>distance(a)-distance(b))[0]?.points??(yard.through?yard.points.slice(0,-1):yard.points)}
+ const outward=[arrival,...nearest(arrival)],back=[...nearest(next)].reverse().concat(next)
  if(phase==='enter')return outward
  if(phase==='wait'||phase==='exit')return back
  return [...outward,...back]

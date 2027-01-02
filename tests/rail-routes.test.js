@@ -53,12 +53,24 @@ test('new appended or reverse-entered sections inherit the existing physical run
 
 test('the PC wiring board opens all editors inline and keeps the observation board read-only',async()=>{
  const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8'),board=await readFile(new URL('../src/components/RailOperationBoard.vue',import.meta.url),'utf8')
- assert.match(world,/key="rail-wiring" grid-mode :editable="railPublisher&&desktopMode"/)
+ assert.match(world,/key="rail-wiring" ref="worldBoardRef" grid-mode :editable="railPublisher&&desktopMode"/)
  assert.match(world,/@edit-node="editWorldNode" @edit-section="editWorldSection"/)
  for(const panel of ['routes','section','node','connections','trains','operations'])assert.ok(world.includes("worldPanel==='"+panel+"'"))
  assert.match(world,/hasUnsavedChanges/)
  assert.match(world,/key="rail-world" grid-mode :routes="railRoutes"/)
  assert.match(world,/key="rail-normal" :routes="railRoutes"/)
  assert.match(board,/<path v-if="editable" class="edit-hit"/)
- assert.match(board,/if\(props.editable\)\{emit\('edit-node',name\);return\}/)
+ assert.match(board,/if\(props.editable\)\{const p=boardPoint\(name\);emit\('edit-node',name,/)
+})
+
+test('PC grid drawing creates track geometry and handles mouse navigation directly',async()=>{
+ const world=await readFile(new URL('../src/components/WorldPreview.vue',import.meta.url),'utf8'),board=await readFile(new URL('../src/components/RailOperationBoard.vue',import.meta.url),'utf8')
+ assert.match(world,/applyRailWorldDrawing\(railSource.value/)
+ assert.match(world,/@grid-point="gridWorldPoint"/)
+ assert.match(world,/선로 그리기/)
+ assert.match(world,/분기점 삽입/)
+ assert.match(board,/@wheel="gridWheel"/)
+ assert.match(board,/@pointerdown="pointerDown"/)
+ assert.match(board,/event.button!==2/)
+ assert.match(board,/railWorldLegPoints/)
 })

@@ -117,7 +117,7 @@ export function upsertRailRoute(save,draft){
   if(!hasDistance&&(existing||sign>0&&!reference&&!split))continue
   const input=changes[key],km=hasDistance?normalizeRailDistance(input):normalizeRailDistance(old.distanceKm)
   if(hasDistance&&input!==''&&input!==null&&km===null)throw Error(a+' ↔ '+b+' 거리는 0.001~20,000km로 입력해 주세요.')
-  const config=split&&!existing?normalizeTrackConfig({...split.edge,tracks:split.edge.tracks.map(t=>({...t,direction:physicalTrackDirection(split.edge,t)})),turnbackLayouts:split.edge.turnbackLayouts?.filter(l=>l.name===a||l.name===b),distanceKm:km}):normalizeTrackConfig({...old,distanceKm:km})
+  const config=split&&!existing?normalizeTrackConfig({...split.edge,tracks:split.edge.tracks.map(t=>({...t,direction:physicalTrackDirection(split.edge,t)})),turnbackLayouts:split.edge.turnbackLayouts?.filter(l=>l.name===a||l.name===b),worldBends:undefined,distanceKm:km}):normalizeTrackConfig({...old,distanceKm:km})
   settings[key]={...(split&&!existing?config:inheritTrackDirections(config,reference)),from,to};changed=true
  }
  if(changed)result.railSegmentSettings=settings
